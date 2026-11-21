@@ -1,0 +1,137 @@
+from django import forms
+
+from apps.accommodations.models import Bed, Room
+from apps.bookings.models import BookingPeriod
+from apps.core.forms import OperationForm
+from django.utils import timezone
+
+
+class SoloBookingForm(OperationForm):
+    """Collect the room, booking period, and planned arrival date."""
+
+    room_id = forms.ModelChoiceField(
+        label="Room",
+        queryset=Room.objects.none(),
+    )
+    period_id = forms.ModelChoiceField(
+        label="Booking period",
+        queryset=BookingPeriod.objects.none(),
+    )
+    planned_check_in = forms.DateField(
+        label="Planned check-in",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    def __init__(self, *args, rooms, periods, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["room_id"].queryset = rooms
+        self.fields["period_id"].queryset = periods
+
+    def clean(self):
+        cleaned_data = super().clean()
+        room = cleaned_data.get("room_id")
+        period = cleaned_data.get("period_id")
+
+        if (
+            room is not None
+            and period is not None
+            and room.floor.building_id != period.building_id
+        ):
+            self.add_error(
+                "period_id",
+                "Select a booking period for the room's building.",
+            )
+
+        return cleaned_data
+
+
+class BookingApprovalForm(OperationForm):
+    """Collect the reservation schedule during booking approval."""
+
+    check_in_deadline = forms.DateField(
+        label="Check-in deadline",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    expected_check_out = forms.DateField(
+        label="Expected checkout",
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    grace_period_days = forms.IntegerField(
+        label="Grace period in days",
+        min_value=0,
+        required=False,
+        initial=0,
+    )
+    decision_notes = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+    def clean_grace_period_days(self):
+        days = self.cleaned_data["grace_period_days"]
+        return 0 if days is None else days
+
+
+class BookingReasonForm(OperationForm):
+    """Collect an optional reason for rejection or withdrawal."""
+
+    reason = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+
+class ManualBookingProposalForm(OperationForm):
+    """Collect the held bed selected by staff for a Manual allocation."""
+
+    selected_bed_id = forms.ModelChoiceField(
+        label="Held bed",
+        queryset=Bed.objects.none(),
+    )
+
+    def __init__(self, *args, held_beds, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["selected_bed_id"].queryset = held_beds
+
+
+class BookingAllocationConfirmationForm(OperationForm):
+    """Carry the exact bed shown during allocation review."""
+
+    expected_bed_id = forms.ModelChoiceField(
+        queryset=Bed.objects.none(),
+        widget=forms.HiddenInput(),
+    )
+
+    def __init__(self, *args, reviewable_beds, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["expected_bed_id"].queryset = reviewable_beds
+        
+class BookingPeriodForm(OperationForm):
+    """Collect booking window dates in the building's campus timezone."""
+
+    name = forms.CharField(
+        label="Period name",
+        max_length=BookingPeriod._meta.get_field("name").max_length,
+    )
+    opens_at = forms.DateTimeField(
+        label="Opens at",
+        widget=forms.DateTimeInput(
+            attrs={"type": "datetime-local", "step": 1},
+        ),
+    )
+    closes_at = forms.DateTimeField(
+        label="Closes at",
+        widget=forms.DateTimeInput(
+            attrs={"type": "datetime-local", "step": 1},
+        ),
+    )
+
+    def __init__(self, *args, campus_zone, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.campus_zone = campus_zone
+
+    def full_clean(self):
+        # DateTimeField interprets a datetime-local value during field cleaning.
+        with timezone.override(self.campus_zone):
+            super().full_clean()

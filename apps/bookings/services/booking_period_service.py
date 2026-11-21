@@ -1,0 +1,128 @@
+from datetime import datetime
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.utils import timezone
+
+# MODELS
+from apps.accommodations.models.building.building_model import Building
+from apps.bookings.models import BookingPeriod
+
+# LOCKING STRATEGY
+from apps.core.db.locking import get_locked_instance
+
+# APPLICATION EXCEPTIONS
+from apps.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDenied,
+    ValidationError,
+)
+
+# APPLICATION POLICIES
+from apps.core.policies.booking_policy import BookingPolicy
+
+
+def require_open_booking_period(*, period_id, building_id, at=None):
+    """Return the selected period if it accepts submissions for the building.
+
+    Call this inside the submission transaction after locking the building
+    and checking capacity. The building lock also coordinates changes to
+    the period's opening and closing times.
+    """
+    try:
+        period = BookingPeriod.objects.get(
+            pk=period_id,
+            building_id=building_id,
+        )
+    except BookingPeriod.DoesNotExist as exc:
+        raise NotFoundError(
+            "The selected booking period does not belong to this building."
+        ) from exc
+
+    now = timezone.now() if at is None else at
+
+    if now < period.opens_at:
+        raise ConflictError("This booking period has not opened yet.")
+
+    if now >= period.closes_at:
+        raise ConflictError("This booking period has closed.")
+
+    return period
+
+@transaction.atomic
+def create_booking_period(*, actor, building_id, name, opens_at, closes_at):
+    """Create an application window for one building."""
+    building = _lock_manageable_building(actor=actor, building_id=building_id)
+
+    return _save_period(
+        BookingPeriod(building=building),
+        name=name,
+        opens_at=opens_at,
+        closes_at=closes_at,
+    )
+
+
+@transaction.atomic
+def update_booking_period(
+    *, actor, building_id, period_id, name, opens_at, closes_at
+):
+    """Update the name and dates of a period in its existing building."""
+    building = _lock_manageable_building(actor=actor, building_id=building_id)
+
+    # Acquire the workflow row after the building, and scope it to that building.
+    try:
+        period = BookingPeriod.objects.select_for_update().get(
+            pk=period_id,
+            building_id=building.pk,
+        )
+    except BookingPeriod.DoesNotExist as exc:
+        raise NotFoundError(
+            "The booking period was not found in this building."
+        ) from exc
+
+    return _save_period(
+        period,
+        name=name,
+        opens_at=opens_at,
+        closes_at=closes_at,
+    )
+
+
+def _lock_manageable_building(*, actor, building_id):
+    # Submission takes a shared lock on the same building before reading its period.
+    try:
+        building = get_locked_instance(Building, building_id, mode="exclusive")
+    except Building.DoesNotExist as exc:
+        raise NotFoundError("The building was not found.") from exc
+
+    if not BookingPolicy.can_manage_periods(actor, building):
+        raise PermissionDenied(
+            "You do not have permission to manage booking periods for this building."
+        )
+
+    return building
+
+
+def _save_period(period, *, name, opens_at, closes_at):
+    if not isinstance(name, str):
+        raise ValidationError("Enter a name for the booking period.")
+
+    for label, value in (("Opening time", opens_at), ("Closing time", closes_at)):
+        if not isinstance(value, datetime) or timezone.is_naive(value):
+            raise ValidationError(f"{label} must include a timezone.")
+
+    if closes_at <= opens_at:
+        raise ValidationError("Closing time must be later than opening time.")
+
+    period.name = name.strip()
+    period.opens_at = opens_at
+    period.closes_at = closes_at
+
+    try:
+        period.full_clean()
+    except DjangoValidationError as exc:
+        raise ValidationError(" ".join(exc.messages)) from exc
+
+    period.save()
+    return period
