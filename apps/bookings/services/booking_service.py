@@ -61,12 +61,6 @@ class BookingService:
         ):
             raise ValidationError("Planned check-in must be a calendar date.")
 
-        hold_duration = getattr(settings, "BOOKING_HOLD_DURATION", timedelta(hours=48))
-        if not isinstance(hold_duration, timedelta) or hold_duration <= timedelta(0):
-            raise ImproperlyConfigured(
-                "BOOKING_HOLD_DURATION must be a positive timedelta."
-            )
-
         # These reads identify the rows to lock. The locked context and bed
         # selector verify the current accommodation hierarchy.
         try:
@@ -125,7 +119,7 @@ class BookingService:
             planned_check_in=planned_check_in,
             status=BookingRequest.Status.PENDING_ADMIN_REVIEW,
             submitted_at=submitted_at,
-            expires_at=submitted_at + hold_duration,
+            expires_at=_hold_expires_at(submitted_at),
         )
         participant = BookingParticipant.objects.create(
             booking=booking,
@@ -156,6 +150,9 @@ class BookingService:
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
             )
+        
+        if booking.roommate_group_id is not None:
+            raise ConflictError("Use the group allocation workflow for this booking.")
     
         if booking.status == BookingRequest.Status.APPROVED:
             return booking
@@ -219,13 +216,13 @@ class BookingService:
             raise ConflictError("This booking no longer has an open hold.") from exc
     
         gender = next(iter(students_by_gender))
-        allocation = AllocationService._start_locked_solo_booking_allocation(
+        allocation = AllocationService._start_locked_booking_allocation(
             actor=actor,
             booking=booking,
-            student=student,
+            students=[student],
             campus=campus,
             building=building,
-            bed=hold.bed,
+            beds_by_student={student.pk: hold.bed},
             gender=gender,
             now=now,
             check_in_deadline=check_in_deadline,
@@ -320,6 +317,9 @@ class BookingService:
             raise PermissionDenied(
                 "You do not have permission to prepare allocations for this building."
             )
+            
+        if booking.roommate_group_id is not None:
+            raise ConflictError("Use the group allocation workflow for this booking.")
 
         if (
             booking.status != BookingRequest.Status.APPROVED
@@ -369,6 +369,10 @@ class BookingService:
             raise PermissionDenied(
                 "You do not have permission to confirm bookings for this building."
             )
+            
+        if booking.roommate_group_id is not None:
+            raise ConflictError("Use the group allocation workflow for this booking.")
+        
         if booking.closed_at is not None and booking.status in (
             BookingRequest.Status.EXPIRED,
             BookingRequest.Status.INVALIDATED,
@@ -579,7 +583,293 @@ class BookingService:
         )
         return booking
     
-def _lock_solo_booking(booking_id):
+    @staticmethod
+    @transaction.atomic
+    def respond_to_group_invitation(*, actor, booking_id, accept):
+        """Record a roommate's response and hold every bed on final acceptance."""
+        if not BookingPolicy.is_student_account(actor):
+            raise PermissionDenied("Only active students can respond to invitations.")
+
+        if not isinstance(accept, bool):
+            raise ValidationError("Choose whether to accept or decline the invitation.")
+
+        try:
+            reference = BookingRequest.objects.select_related("room__floor").get(
+                pk=booking_id,
+                roommate_group__isnull=False,
+            )
+        except BookingRequest.DoesNotExist as exc:
+            raise NotFoundError("Roommate invitation not found.") from exc
+
+        participant_refs = list(
+            BookingParticipant.objects.filter(booking_id=reference.pk)
+            .order_by("student_id")
+            .values_list("student_id", "student__user_id")
+        )
+        invited_student_id = next(
+            (
+                student_id
+                for student_id, user_id in participant_refs
+                if user_id == actor.pk and student_id != reference.applicant_id
+            ),
+            None,
+        )
+        if invited_student_id is None:
+            raise NotFoundError("Roommate invitation not found.")
+
+        # Lock the roster snapshot's students in the existing allocation order.
+        # In particular, the organizer lock serializes replies with withdrawal
+        # and expiry, which already take that lock.
+        students, university, campus, building = _lock_allocation_context(
+            [student_id for student_id, _ in participant_refs],
+            reference.room.floor.building_id,
+        )
+        student_by_id = {student.pk: student for student in students}
+        student = student_by_id[invited_student_id]
+        if student.user_id != actor.pk:
+            raise NotFoundError("Roommate invitation not found.")
+
+        booking = BookingRequest.objects.get(pk=reference.pk)
+        participants = {
+            participant.student_id: participant
+            for participant in BookingParticipant.objects.filter(booking=booking)
+        }
+        if participants.keys() != student_by_id.keys():
+            raise ConflictError("The invitation roster changed. Reload and try again.")
+
+        participant = participants[student.pk]
+        consent = BookingParticipant.ConsentStatus
+        status = BookingRequest.Status
+        response = consent.ACCEPTED if accept else consent.DECLINED
+
+        if participant.consent_status == response:
+            return booking
+
+        if (
+            booking.closed_at is not None
+            or booking.status != status.AWAITING_STUDENT_CONFIRMATION
+            or participant.consent_status != consent.PENDING
+        ):
+            raise ConflictError("This invitation is no longer awaiting your response.")
+
+        final_acceptance = accept and all(
+            other.student_id == student.pk or other.consent_status == consent.ACCEPTED
+            for other in participants.values()
+        )
+
+        selected_beds = {}
+        if accept and booking.expires_at > timezone.now():
+            _require_operational_building(university, campus, building)
+
+            # Each acceptance checks the responder's commitments. The final
+            # response rechecks the entire group before requesting any beds.
+            students_to_validate = students if final_acceptance else [student]
+            genders = _validate_members(
+                students_to_validate,
+                campus,
+                building,
+                booking.planned_check_in,
+                allow_partial=False,
+                booking_request_id=booking.pk,
+            )
+
+            if final_acceptance:
+                selected_beds = _select_beds(
+                    building,
+                    genders,
+                    group_size=len(students),
+                    allow_partial=False,
+                    room_id=booking.room_id,
+                )
+
+        # Take the workflow row lock after any room and bed locks.
+        booking = get_locked_instance(BookingRequest, booking.pk, mode="exclusive")
+        responded_at = timezone.now()
+
+        if booking.expires_at <= responded_at:
+            return _release_booking(
+                booking,
+                status=status.EXPIRED,
+                reason="The roommate confirmation deadline passed.",
+                now=responded_at,
+            )
+
+        if final_acceptance:
+            if booking.planned_check_in < _campus_local_date(campus, responded_at):
+                raise ValidationError("Planned check-in cannot be in the past.")
+
+            require_open_booking_period(
+                period_id=booking.period_id,
+                building_id=building.pk,
+                at=responded_at,
+            )
+
+        participant.consent_status = response
+        participant.responded_at = responded_at
+        participant.save(update_fields=["consent_status", "responded_at"])
+
+        if not accept:
+            return _release_booking(
+                booking,
+                status=status.CANCELLED,
+                reason="A roommate declined the invitation.",
+                now=responded_at,
+            )
+
+        if final_acceptance:
+            BookingHold.objects.bulk_create(
+                [
+                    BookingHold(
+                        participant=participants[student_id],
+                        bed=bed,
+                    )
+                    for student_id, bed in selected_beds.items()
+                ]
+            )
+            booking.status = status.PENDING_ADMIN_REVIEW
+            booking.expires_at = _hold_expires_at(responded_at)
+            booking.save(update_fields=["status", "expires_at"])
+
+        return booking
+
+    @staticmethod
+    @transaction.atomic
+    def approve_group_automatic(
+        *,
+        actor,
+        booking_id,
+        check_in_deadline,
+        expected_check_out=None,
+        grace_period_days=0,
+        decision_notes="",
+    ):
+        """Approve a roommate application and reserve the group's held beds."""
+        booking, students, building = _lock_booking_context(booking_id)
+
+        if not BookingPolicy.can_review_booking(actor, building):
+            raise PermissionDenied(
+                "You do not have permission to review bookings for this building."
+            )
+
+        if booking.roommate_group_id is None:
+            raise ConflictError("This booking has no roommate group.")
+
+        status = BookingRequest.Status
+        if booking.closed_at is not None and booking.status in (
+            status.APPROVED,
+            status.EXPIRED,
+            status.INVALIDATED,
+        ):
+            return booking
+
+        if booking.closed_at is not None or booking.status != status.PENDING_ADMIN_REVIEW:
+            raise ConflictError("This group booking is no longer pending review.")
+
+        now = timezone.now()
+        if booking.expires_at <= now:
+            return _release_booking(
+                booking,
+                status=status.EXPIRED,
+                reason="The booking hold expired.",
+                now=now,
+            )
+
+        if building.allocation_strategy != AllocationRequest.AllocationStrategy.AUTOMATIC:
+            raise ConflictError(
+                "This group's allocation requires separate preparation and confirmation."
+            )
+
+        if not isinstance(decision_notes, str):
+            raise ValidationError("Decision notes must be text.")
+
+        campus = building.campus
+        _require_operational_building(campus.university, campus, building)
+
+        if booking.planned_check_in < _campus_local_date(campus, now):
+            return _release_booking(
+                booking,
+                status=status.INVALIDATED,
+                reason="The planned check-in date has passed.",
+                now=now,
+            )
+
+        student_ids = {student.pk for student in students}
+        accepted_ids = set(
+            BookingParticipant.objects.filter(
+                booking=booking,
+                consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
+            ).values_list("student_id", flat=True)
+        )
+        if accepted_ids != student_ids:
+            raise ConflictError("Every roommate must accept before approval.")
+
+        try:
+            students_by_gender = _validate_members(
+                students,
+                campus,
+                building,
+                booking.planned_check_in,
+                allow_partial=False,
+                booking_request_id=booking.pk,
+            )
+        except ValidationError as exc:
+            return _release_booking(
+                booking,
+                status=status.INVALIDATED,
+                reason=exc.message,
+                now=now,
+            )
+
+        open_holds = BookingHold.objects.filter(
+            participant__booking=booking,
+            closed_at__isnull=True,
+        )
+        holds = list(
+            open_holds.select_related("participant", "bed__room__floor")
+        )
+        beds_by_student = {
+            hold.participant.student_id: hold.bed for hold in holds
+        }
+        if len(holds) != len(students) or beds_by_student.keys() != student_ids:
+            raise ConflictError("The group no longer has one open hold per roommate.")
+
+        AllocationService._start_locked_booking_allocation(
+            actor=actor,
+            booking=booking,
+            students=students,
+            campus=campus,
+            building=building,
+            beds_by_student=beds_by_student,
+            gender=next(iter(students_by_gender)),
+            now=now,
+            check_in_deadline=check_in_deadline,
+            expected_check_out=expected_check_out,
+            grace_period_days=grace_period_days,
+        )
+
+        open_holds.update(
+            closed_at=now,
+            closure_reason=BookingHold.ClosureReason.CONSUMED,
+        )
+        booking.status = status.APPROVED
+        booking.decided_by = actor
+        booking.decided_at = now
+        booking.decision_notes = decision_notes.strip()
+        booking.closed_at = now
+        booking.closure_reason = "Group reservations created."
+        booking.save(
+            update_fields=[
+                "status",
+                "decided_by",
+                "decided_at",
+                "decision_notes",
+                "closed_at",
+                "closure_reason",
+            ]
+        )
+        return booking
+    
+def _lock_booking_context(booking_id):
     """Lock the applicant, accommodation path, held beds, and booking."""
     try:
         reference = BookingRequest.objects.select_related("room__floor").get(
@@ -588,10 +878,24 @@ def _lock_solo_booking(booking_id):
         floor_id = reference.room.floor_id
         building_id = reference.room.floor.building_id
 
+        student_ids = [reference.applicant_id]
+        if reference.roommate_group_id is not None:
+            # Use the roster recorded at submission for this booking.
+            student_ids = list(
+                BookingParticipant.objects.filter(booking_id=reference.pk)
+                .order_by("student_id")
+                .values_list("student_id", flat=True)
+            )
+            if len(student_ids) < 2 or reference.applicant_id not in student_ids:
+                raise ConflictError("This group booking has an invalid roster.")
+
         students, _, _, building = _lock_allocation_context(
-            [reference.applicant_id], building_id
+            student_ids, building_id
         )
-        applicant = students[0]
+        applicant = next(
+            student for student in students if student.pk == reference.applicant_id
+        )
+        
         floor = get_locked_instance(Floor, floor_id, mode="shared")
         room = get_locked_instance(Room, reference.room_id, mode="exclusive")
 
@@ -620,6 +924,13 @@ def _lock_solo_booking(booking_id):
     if booking.applicant_id != applicant.pk or booking.room_id != room.pk:
         raise ConflictError("The booking changed. Please retry.")
 
+    return booking, students, building
+
+def _lock_solo_booking(booking_id):
+    booking, students, building = _lock_booking_context(booking_id)
+    applicant = next(
+        student for student in students if student.pk == booking.applicant_id
+    )
     return booking, applicant, building
 
 def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
@@ -726,3 +1037,12 @@ def _lock_solo_allocation_member(allocation, student):
         raise ConflictError(
             "The allocation has no member for this booking."
         ) from exc 
+        
+def _hold_expires_at(now):
+    """Return the expiry for a new booking hold."""
+    hold_duration = getattr(settings, "BOOKING_HOLD_DURATION", timedelta(hours=48))
+    if not isinstance(hold_duration, timedelta) or hold_duration <= timedelta(0):
+        raise ImproperlyConfigured(
+            "BOOKING_HOLD_DURATION must be a positive timedelta."
+        )
+    return now + hold_duration

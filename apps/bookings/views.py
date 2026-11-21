@@ -302,11 +302,12 @@ class StaffBookingApproveView(StaffBookingOperationView):
     heading = "Approve booking"
 
     def form_valid(self, form):
-        return self.submit_operation(
-            form, 
-            BookingService.approve_solo, 
-            **form.cleaned_data
+        operation = (
+            BookingService.approve_group_automatic
+            if self.booking.roommate_group_id is not None
+            else BookingService.approve_solo
         )
+        return self.submit_operation(form, operation, **form.cleaned_data)
 
 
 class StaffBookingRejectView(StaffBookingOperationView):

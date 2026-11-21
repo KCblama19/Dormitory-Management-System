@@ -671,21 +671,21 @@ class AllocationService:
     """Prepare and finalize administrative accommodation allocations."""
 
     @staticmethod
-    def _start_locked_solo_booking_allocation(
+    def _start_locked_booking_allocation(
         *,
         actor,
         booking,
-        student,
+        students,
         campus,
         building,
-        bed,
+        beds_by_student,
         gender,
         now,
         check_in_deadline,
         expected_check_out=None,
         grace_period_days=0,
-    ) -> Assignment:
-        """Reserve the held bed inside Booking's locked approval transaction."""
+    ) -> AllocationRequest:
+        """Start a booking allocation under the caller's transaction and locks."""
         strategies = AllocationRequest.AllocationStrategy
         strategy = building.allocation_strategy
 
@@ -707,11 +707,25 @@ class AllocationService:
             local_today=_campus_local_date(campus, now),
         )
         
-        _validate_locked_solo_booking_bed(booking, building, bed, gender)
+        student_ids = {student.pk for student in students}
+        if (
+            not student_ids
+            or beds_by_student.keys() != student_ids
+            or len({bed.pk for bed in beds_by_student.values()}) != len(student_ids)
+        ):
+            raise ConflictError("The booking must hold a distinct bed for every student.")
 
+        for bed in beds_by_student.values():
+            _validate_locked_solo_booking_bed(booking, building, bed, gender)
+        
+        request_type=(
+            AllocationRequest.RequestType.INDIVIDUAL
+            if len(students) == 1
+            else AllocationRequest.RequestType.GROUP
+        )
         request = AssignmentService._save_workflow_request(
             AllocationRequest(
-                request_type=AllocationRequest.RequestType.INDIVIDUAL,
+                request_type=request_type,
                 source=AllocationRequest.Source.BOOKING,
                 booking_request=booking,
                 allocation_strategy=strategy,
@@ -722,14 +736,18 @@ class AllocationService:
                 **schedule,
             )
         )
-        member = AssignmentService._save_workflow_request(
-            AllocationRequestMember(
-                allocation_request=request,
-                student=student,
+        members = [
+            AssignmentService._save_workflow_request(
+                AllocationRequestMember(
+                    allocation_request=request,
+                    student=student,
+                )
             )
-        )
+            for student in students
+        ]
+
         if strategy == strategies.AUTOMATIC:
-            _finalize(request, [member], {student.pk: bed}, schedule, actor, now)
+            _finalize(request, members, beds_by_student, schedule, actor, now)
 
         return request
 
