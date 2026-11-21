@@ -7,7 +7,12 @@ from django.utils import timezone
 
 # MODELS
 from apps.accommodations.models import Bed, Floor, Room
-from apps.bookings.models import BookingHold, BookingParticipant, BookingRequest
+from apps.bookings.models.booking_models import (
+    BookingHold,
+    BookingParticipant,
+    BookingRequest,
+)
+from apps.bookings.models.roommates_models import RoommateGroup
 from apps.profiles.student.models.student_models import Student
 from apps.assignments.models import AllocationRequest, AllocationRequestMember
 
@@ -42,7 +47,6 @@ from apps.core.policies.allocation_policy import AllocationPolicy
 
 class BookingService:
     """Create and manage student accommodation applications."""
-    
     
     
     @staticmethod
@@ -292,6 +296,7 @@ class BookingService:
             or booking.status not in (
                 BookingRequest.Status.PENDING_ADMIN_REVIEW,
                 BookingRequest.Status.APPROVED,
+                BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
             )
             or booking.expires_at > now
         ):
@@ -457,6 +462,123 @@ class BookingService:
         booking.save(update_fields=["closed_at", "closure_reason"])
         return booking
     
+    @staticmethod
+    @transaction.atomic
+    def submit_group(*, actor, group_id, room_id, period_id, planned_check_in):
+        """Submit a roommate application and snapshot the students who must consent."""
+        if not BookingPolicy.is_student_account(actor):
+            raise PermissionDenied("Only active student accounts can submit bookings.")
+
+        if not isinstance(planned_check_in, date) or isinstance(
+            planned_check_in, datetime
+        ):
+            raise ValidationError("Planned check-in must be a calendar date.")
+
+        try:
+            applicant_id = Student.objects.values_list("pk", flat=True).get(
+                user_id=actor.pk,
+            )
+        except Student.DoesNotExist as exc:
+            raise PermissionDenied("A student profile is required to book a room.") from exc
+
+        try:
+            reference = Room.objects.select_related("floor").get(pk=room_id)
+        except Room.DoesNotExist as exc:
+            raise NotFoundError("The selected room was not found.") from exc
+
+        students, university, campus, building = _lock_allocation_context(
+            [applicant_id],
+            reference.floor.building_id,
+        )
+        applicant = students[0]
+        if applicant.user_id != actor.pk:
+            raise PermissionDenied("You can only submit as your own student profile.")
+
+        _require_operational_building(university, campus, building)
+        _validate_members(
+            students,
+            campus,
+            building,
+            planned_check_in,
+            allow_partial=False,
+        )
+
+        try:
+            floor = get_locked_instance(Floor, reference.floor_id, mode="shared")
+            room = get_locked_instance(Room, reference.pk, mode="shared")
+        except ObjectDoesNotExist as exc:
+            raise NotFoundError("The selected room was not found.") from exc
+
+        if (
+            floor.building_id != building.pk
+            or room.floor_id != floor.pk
+            or floor.status != Floor.FloorStatus.ACTIVE
+            or floor.is_restricted
+        ):
+            raise ConflictError("The selected room is no longer open for booking.")
+
+        # Roster writers must lock this row before changing memberships.
+        try:
+            group = RoommateGroup.objects.select_for_update().get(
+                pk=group_id,
+                organizer_id=applicant.pk,
+            )
+        except RoommateGroup.DoesNotExist as exc:
+            raise NotFoundError("No roommate group you organize matches this ID.") from exc
+
+        if BookingRequest.objects.filter(
+            roommate_group=group,
+            closed_at__isnull=True,
+        ).exists():
+            raise ConflictError("This roommate group already has a live booking.")
+
+        student_ids = list(
+            group.memberships.order_by("student_id").values_list(
+                "student_id", flat=True
+            )
+        )
+        if applicant.pk not in student_ids or len(student_ids) < 2:
+            raise ValidationError(
+                "The group must include its organizer and at least one roommate."
+            )
+
+        submitted_at = timezone.now()
+        if planned_check_in < _campus_local_date(campus, submitted_at):
+            raise ValidationError("Planned check-in cannot be in the past.")
+
+        period = require_open_booking_period(
+            period_id=period_id,
+            building_id=building.pk,
+            at=submitted_at,
+        )
+
+        booking = BookingRequest.objects.create(
+            applicant=applicant,
+            roommate_group=group,
+            room=room,
+            period=period,
+            planned_check_in=planned_check_in,
+            status=BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
+            submitted_at=submitted_at,
+            expires_at=period.closes_at,
+        )
+
+        consent = BookingParticipant.ConsentStatus
+        BookingParticipant.objects.bulk_create(
+            [
+                BookingParticipant(
+                    booking=booking,
+                    student_id=student_id,
+                    consent_status=(
+                        consent.ACCEPTED if student_id == applicant.pk else consent.PENDING
+                    ),
+                    responded_at=submitted_at if student_id == applicant.pk else None,
+                )
+                for student_id in student_ids
+            ]
+        )
+        return booking
+    
 def _lock_solo_booking(booking_id):
     """Lock the applicant, accommodation path, held beds, and booking."""
     try:
@@ -500,7 +622,6 @@ def _lock_solo_booking(booking_id):
 
     return booking, applicant, building
 
-
 def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
     """Apply a withdrawal or rejection, giving a due expiry precedence."""
     if booking.closed_at is not None and booking.status == status:
@@ -508,7 +629,10 @@ def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
 
     allowed_statuses = (BookingRequest.Status.PENDING_ADMIN_REVIEW,)
     if status == BookingRequest.Status.CANCELLED:
-        allowed_statuses += (BookingRequest.Status.APPROVED,)
+        allowed_statuses += (
+            BookingRequest.Status.APPROVED,
+            BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
+        )
 
     if booking.closed_at is not None or booking.status not in allowed_statuses:
         raise ConflictError("This booking is no longer open for this action.")
@@ -531,7 +655,6 @@ def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
         now=now,
         reviewer=reviewer,
     )
-
 
 def _release_booking(booking, *, status, reason, now, reviewer=None):
     """Close the request and release its open holds under the caller's locks."""
@@ -580,7 +703,6 @@ def _lock_booking_allocation(booking, building):
         )
     except AllocationRequest.DoesNotExist as exc:
         raise ConflictError("This booking has no linked allocation in this building.") from exc
-
 
 def _get_open_solo_hold(booking, student):
     """Return the current hold for this booking's student."""

@@ -6,7 +6,7 @@ from django.utils import timezone
 
 # MODELS
 from apps.accommodations.models.building.building_model import Building
-from apps.bookings.models import BookingPeriod
+from apps.bookings.models.booking_models import BookingPeriod
 
 # LOCKING STRATEGY
 from apps.core.db.locking import get_locked_instance

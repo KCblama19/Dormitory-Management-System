@@ -1,7 +1,12 @@
-from django.db.models import Q, OuterRef
+from django.db.models import Exists, OuterRef, Q
 
 from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
+from apps.bookings.models.booking_models import BookingHold
 
+
+def open_booking_holds():
+    """Return bed holds whose capacity has not yet been released."""
+    return BookingHold.objects.filter(closed_at__isnull=True)
 
 def campus_has_unresolved_commitments(*, campus_id):
     """Check campus commitments while the caller holds the campus lock."""
@@ -16,6 +21,11 @@ def campus_has_unresolved_commitments(*, campus_id):
 
     if AllocationRequest.objects.unresolved().filter(
         building__campus_id=campus_id,
+    ).exists():
+        return True
+    
+    if open_booking_holds().filter(
+        bed__room__floor__building__campus_id=campus_id,
     ).exists():
         return True
 
@@ -86,6 +96,11 @@ def building_has_unresolved_commitments(*, building_id):
         .exists()
     ):
         return True
+    
+    if open_booking_holds().filter(
+        bed__room__floor__building_id=building_id,
+    ).exists():
+        return True
 
     return TransferRequest.objects.filter(
         Q(source_assignment__bed__room__floor__building_id=building_id)
@@ -97,17 +112,53 @@ def building_has_unresolved_commitments(*, building_id):
     ).exists()
     
 def beds_requiring_valid_position(beds):
-    """Return the beds whose positions must fit the current configuration.
-
-    Retired beds keep their old positions for history. If an older record
-    still has a live assignment, protect that commitment until it is resolved.
-    """
+    """Return beds whose positions must fit the current configuration."""
     from apps.accommodations.models import Bed
 
     active_assignment = active_housing_assignments().filter(
         bed_id=OuterRef("pk"),
     )
-
-    return beds.filter(
-        ~Q(status=Bed.Status.RETIRED) | Exists(active_assignment)
+    open_hold = open_booking_holds().filter(
+        bed_id=OuterRef("pk"),
     )
+
+    # Retired beds can keep their historical positions once all claims are closed.
+    return beds.filter(
+        ~Q(status=Bed.Status.RETIRED)
+        | Exists(active_assignment)
+        | Exists(open_hold)
+    )
+    
+def beds_with_housing_commitments(*, bed_ids):
+    """Return supplied bed IDs with an active Assignment or open Booking hold."""
+    from apps.accommodations.models import Bed
+
+    active_assignment = active_housing_assignments().filter(
+        bed_id=OuterRef("pk"),
+    )
+    open_hold = open_booking_holds().filter(
+        bed_id=OuterRef("pk"),
+    )
+
+    return set(
+        Bed.objects.filter(pk__in=bed_ids)
+        .filter(Exists(active_assignment) | Exists(open_hold))
+        .order_by()
+        .values_list("pk", flat=True)
+    )
+
+
+def floor_has_housing_commitments(*, floor_id):
+    """Check Assignments and holds while the caller holds the floor lock."""
+    return floor_has_active_assignments(floor_id=floor_id) or (
+        open_booking_holds()
+        .filter(bed__room__floor_id=floor_id)
+        .exists()
+    )
+    
+def exclude_committed_beds(beds):
+    """Filter a bed queryset to beds with no Assignment or open Booking hold."""
+    assignment_bed_ids = active_housing_assignments().order_by().values("bed_id")
+    held_bed_ids = open_booking_holds().order_by().values("bed_id")
+
+    return beds.exclude(pk__in=assignment_bed_ids).exclude(pk__in=held_bed_ids)

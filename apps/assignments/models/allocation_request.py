@@ -2,7 +2,6 @@
 import uuid
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
@@ -48,8 +47,10 @@ class AllocationRequest(TimeStampModel):
                 ]
 
         BOOKING:
-            Reserved for future integration with the Booking module.
-            Booking-originated requests are not supported yet.
+            Booking-originated requests are also handled.
+            A Booking request originate from a Student or delegate(
+                this feature to allow delegate booking has not been 
+                implemented yet.).
 
     Important:
         The selected allocation strategy is stored on this record.
@@ -113,7 +114,15 @@ class AllocationRequest(TimeStampModel):
             "an administrative operation or a Booking request."
         ),
     )
-
+    
+    booking_request = models.OneToOneField(
+        "bookings.BookingRequest",
+        on_delete=models.PROTECT,
+        related_name="allocation_request",
+        null=True,
+        blank=True,
+    )
+        
     allocation_strategy = models.CharField(
         _("Allocation strategy"),
         max_length=20,
@@ -241,7 +250,7 @@ class AllocationRequest(TimeStampModel):
             # Booking-originated allocations are intentionally
             # disabled until the Booking module is implemented.
             models.CheckConstraint(
-                condition=Q(source="ADMINISTRATIVE"),
+                condition=Q(source__in=["ADMINISTRATIVE", "BOOKING"]),
                 name="allocation_req_source_admin",
             ),
 
@@ -255,6 +264,16 @@ class AllocationRequest(TimeStampModel):
                 ),
                 name="allocation_req_strategy_valid",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(source="BOOKING", booking_request__isnull=False)
+                    | (
+                        ~models.Q(source="BOOKING")
+                        & models.Q(booking_request__isnull=True)
+                    )
+                ),
+                name="allocation_booking_source_matches_link",
+            ),    
 
             models.CheckConstraint(
                 condition=Q(
@@ -297,22 +316,6 @@ class AllocationRequest(TimeStampModel):
             ),
         ]
 
-    def clean(self):
-        """
-        Validate AllocationRequest-specific rules.
-
-        Aggregate rules involving AllocationRequestMember records
-        are deliberately handled by transactional services.
-        """
-        super().clean()
-
-        if self.source == self.Source.BOOKING:
-            raise ValidationError({
-                "source": _(
-                    "Booking-originated allocations are not supported "
-                    "until the Booking module is implemented."
-                )
-            })
 
     def __str__(self):
         return (

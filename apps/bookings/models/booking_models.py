@@ -6,6 +6,7 @@ from apps.accommodations.models.bed.bed_model import Bed
 from apps.accommodations.models.building.building_model import Building
 from apps.accommodations.models.room.room_model import Room
 from apps.profiles.student.models.student_models import Student
+from apps.bookings.models.roommates_models import RoommateGroup
 
 
 class BookingPeriod(models.Model):
@@ -59,6 +60,13 @@ class BookingRequest(models.Model):
         on_delete=models.PROTECT,
         related_name="booking_requests",
     )
+    roommate_group = models.ForeignKey(
+        RoommateGroup,
+        on_delete=models.PROTECT,
+        related_name="booking_requests",
+        null=True,
+        blank=True,
+    )
     planned_check_in = models.DateField()
     status = models.CharField(
         max_length=32,
@@ -94,6 +102,14 @@ class BookingRequest(models.Model):
                 fields=["applicant"],
                 condition=models.Q(closed_at__isnull=True),
                 name="booking_one_live_request_per_applicant",
+            ),
+            models.UniqueConstraint(
+                fields=["roommate_group"],
+                condition=models.Q(
+                    roommate_group__isnull=False,
+                    closed_at__isnull=True,
+                ),
+                name="booking_one_live_request_per_group",
             ),
             models.CheckConstraint(
                 condition=models.Q(expires_at__gt=models.F("submitted_at")),
@@ -140,7 +156,6 @@ class BookingParticipant(models.Model):
 
     def __str__(self):
         return f"Student {self.student_id} on booking {self.booking_id}"
-
 
 class BookingHold(models.Model):
     """A temporary claim on one bed for a booking participant."""

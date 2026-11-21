@@ -11,7 +11,7 @@ from django.core.exceptions import (
     ValidationError as DjangoValidationError,
 )
 
-# MODELS AND METHODS
+# MODELS AND hELPERS
 from apps.accommodations.models import Bed, Building, Floor
 from apps.assignments.models import Assignment, TransferRequest
 from apps.assignments.services.assignment_service import (
@@ -19,6 +19,9 @@ from apps.assignments.services.assignment_service import (
     _campus_local_date,
     _last_check_in_date,
 )
+
+# SERVICES
+from apps.assignments.services.commitment_queries import open_booking_holds
 
 # APPLICATION DB LOCKING 
 from apps.core.db.locking import get_locked_instance, lock_rows
@@ -228,6 +231,18 @@ def _validate_destination(source, destination, *, destination_reservation=None):
         student__gender__code=gender_code,
     ).exists():
         raise ConflictError("The destination room has incompatible active assignments.")
+    
+    room_holds = open_booking_holds().filter(bed__room_id=room.pk)
+
+    if room_holds.filter(bed_id=destination.pk).exists():
+        raise ConflictError("The destination bed is held for a booking request.")
+
+    if room_holds.exclude(
+        participant__student__gender__code=gender_code,
+    ).exists():
+        raise ConflictError(
+            "The destination room has incompatible booking participants."
+        )
 
 
 def _validate_move_date(move_date, *, local_date):

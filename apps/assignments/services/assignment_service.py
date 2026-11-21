@@ -31,7 +31,7 @@ from apps.core.exceptions import (
 )
 
 # POLICIES
-from dorm_system.apps.core.policies.assignment_policy import AssignmentPolicy
+from apps.core.policies.assignment_policy import AssignmentPolicy
 
 
 def _campus_local_date(campus, instant):

@@ -1,7 +1,7 @@
 from django import forms
 
 from apps.accommodations.models import Bed, Room
-from apps.bookings.models import BookingPeriod
+from apps.bookings.models.booking_models import BookingPeriod
 from apps.core.forms import OperationForm
 from django.utils import timezone
 

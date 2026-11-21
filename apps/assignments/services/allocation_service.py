@@ -7,19 +7,39 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+# MODELS
 from apps.accommodations.models import Bed, Building, Floor, Room
 from apps.accommodations.models.campus.campus_model import Campus
 from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment
+from apps.profiles.student.models.campus_assignment import StudentAssignCampus
+from apps.profiles.student.models.student_models import Student
+from apps.university.models import University
+from apps.bookings.models.booking_models import BookingParticipant
+
+# SERVICES AND HELPERS
 from apps.assignments.services.assignment_service import (
     AssignmentService,
     _campus_local_date,
 )
+from apps.assignments.services.commitment_queries import (
+    beds_with_housing_commitments,
+    exclude_committed_beds,
+    open_booking_holds,
+)
+
+# LOCKING STRATEGY
 from apps.core.db.locking import get_locked_instance
-from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
+
+# APPLICATION EXCEPTIONS
+from apps.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDenied,
+    ValidationError,
+)
+
+# APPLICATION POLICIES
 from apps.core.policies.allocation_policy import AllocationPolicy
-from apps.profiles.student.models.campus_assignment import StudentAssignCampus
-from apps.profiles.student.models.student_models import Student
-from apps.university.models import University
 
 
 ACTIVE_ASSIGNMENT_STATUSES = (Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN)
@@ -46,7 +66,6 @@ def _lock_allocation_context(student_ids, building_id):
             pk: get_locked_instance(Student, pk, mode="exclusive")
             for pk in sorted(student_ids)
         }
-
         # The first read tells us which parent rows to lock. Verify the path
         # again after those locks are in place.
         reference = Building.objects.select_related("campus").get(pk=building_id)
@@ -94,13 +113,10 @@ def _validate_dates(
 
     if type(grace_period_days) is not int or grace_period_days < 0:
         raise ValidationError("Grace period days must be a non-negative integer.")
-
     if expected_check_in < local_today:
         raise ValidationError("Expected check-in cannot be in the past.")
-
     if check_in_deadline < expected_check_in:
         raise ValidationError("The check-in deadline cannot precede expected check-in.")
-
     if expected_check_out is not None and expected_check_out <= expected_check_in:
         raise ValidationError("Expected checkout must be after expected check-in.")
 
@@ -169,7 +185,16 @@ def _validate_student(student, campus, building, start_date):
     return gender
 
 
-def _validate_members(students, campus, building, start_date, allow_partial, *, request_id=None):
+def _validate_members(
+    students,
+    campus,
+    building,
+    start_date,
+    allow_partial,
+    *,
+    request_id=None,
+    booking_request_id=None,
+):
     """Check each member and group together students who can share a room."""
     students_by_gender = {}
     for student in students:
@@ -196,7 +221,6 @@ def _validate_members(students, campus, building, start_date, allow_partial, *, 
     unresolved = AllocationRequestMember.objects.unresolved().filter(student_id__in=student_ids)
     if request_id is not None:
         unresolved = unresolved.exclude(allocation_request_id=request_id)
-
     if unresolved.exists():
         message = (
             "The student already has an unresolved allocation request."
@@ -205,6 +229,18 @@ def _validate_members(students, campus, building, start_date, allow_partial, *, 
         )
         raise ConflictError(message)
 
+    live_bookings = BookingParticipant.objects.filter(
+        student_id__in=student_ids,
+        booking__closed_at__isnull=True,
+        consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
+    )
+    if booking_request_id is not None:
+        live_bookings = live_bookings.exclude(booking_id=booking_request_id)
+    if live_bookings.exists():
+        raise ConflictError(
+            "A selected student already participates in a live booking request."
+        )
+
     return students_by_gender
 
 
@@ -212,6 +248,11 @@ def _lock_room_inventory(building, floor_id, room_id):
     """Lock the floor and room before checking occupants or touching beds."""
     floor = get_locked_instance(Floor, floor_id, mode="shared")
     room = get_locked_instance(Room, room_id, mode="exclusive")
+    return _room_inventory(building, floor, room)
+
+
+def _room_inventory(building, floor, room):
+    """Read room restrictions and commitments under the caller's locks."""
     if (
         floor.building_id != building.pk
         or room.floor_id != floor.pk
@@ -236,6 +277,15 @@ def _lock_room_inventory(building, floor_id, room_id):
     roommate_genders = set(
         commitments.order_by().values_list("student__gender__code", flat=True).distinct()
     )
+
+    roommate_genders.update(
+        open_booking_holds()
+        .filter(bed__room_id=room.pk)
+        .order_by()
+        .values_list("participant__student__gender__code", flat=True)
+        .distinct()
+    )
+
     return room, floor_gender, roommate_genders, commitments
 
 
@@ -247,28 +297,29 @@ def _lock_beds(room, bed_ids):
     }
     if any(bed.room_id != room.pk or bed.status != Bed.Status.AVAILABLE for bed in beds.values()):
         raise _RoomUnavailable
-
-    if Assignment.objects.filter(
-        bed_id__in=beds,
-        status__in=ACTIVE_ASSIGNMENT_STATUSES,
-    ).exists():
+    if beds_with_housing_commitments(bed_ids=beds):
         raise _RoomUnavailable
     return beds
 
 
-def _select_beds(building, students_by_gender, group_size, allow_partial):
+def _select_beds(
+    building, students_by_gender, group_size, allow_partial, *, room_id=None
+):
     """Find the largest permitted group of beds together in one room."""
-    active_assignments = Assignment.objects.filter(status__in=ACTIVE_ASSIGNMENT_STATUSES)
     minimum_beds = 1 if allow_partial else group_size
+    eligible_beds = Bed.objects.filter(
+        room__floor__building_id=building.pk,
+        room__floor__status=Floor.FloorStatus.ACTIVE,
+        room__floor__is_restricted=False,
+        status=Bed.Status.AVAILABLE,
+    )
+    if room_id is not None:
+        eligible_beds = eligible_beds.filter(room_id=room_id)
+
+    available_beds = exclude_committed_beds(eligible_beds)
+    
     candidates = list(
-        Bed.objects.filter(
-            room__floor__building_id=building.pk,
-            room__floor__status=Floor.FloorStatus.ACTIVE,
-            room__floor__is_restricted=False,
-            status=Bed.Status.AVAILABLE,
-        )
-        .exclude(pk__in=active_assignments.order_by().values("bed_id"))
-        .values("room__floor_id", "room_id")
+        available_beds.values("room__floor_id", "room_id")
         .annotate(available_count=Count("pk"))
         .filter(available_count__gte=minimum_beds)
         .order_by("room__floor_id", "room_id")
@@ -288,7 +339,7 @@ def _select_beds(building, students_by_gender, group_size, allow_partial):
 
             try:
                 with transaction.atomic():
-                    room, floor_gender, roommates, commitments = _lock_room_inventory(
+                    room, floor_gender, roommates, _ = _lock_room_inventory(
                         building, floor_id, room_id
                     )
                     matching = next(
@@ -304,9 +355,15 @@ def _select_beds(building, students_by_gender, group_size, allow_partial):
                     if matching is None:
                         raise _RoomUnavailable
 
+                    # Commitments may have changed since the candidate count.
+                    # Read the available bed IDs again with the room locked.
                     bed_ids = list(
-                        Bed.objects.filter(room_id=room.pk, status=Bed.Status.AVAILABLE)
-                        .exclude(pk__in=commitments.order_by().values("bed_id"))
+                        exclude_committed_beds(
+                            Bed.objects.filter(
+                                room_id=room.pk,
+                                status=Bed.Status.AVAILABLE,
+                            )
+                        )
                         .order_by("pk")
                         .values_list("pk", flat=True)[:required_beds]
                     )
@@ -323,11 +380,10 @@ def _select_beds(building, students_by_gender, group_size, allow_partial):
                 continue
 
     if group_size == 1:
-        raise ConflictError("No compatible bed is available in this building.")
-
+        location = "this room" if room_id is not None else "this building"
+        raise ConflictError(f"No compatible bed is available in {location}.")
     if allow_partial:
         raise ConflictError("No room can accommodate any members of this group.")
-
     raise ConflictError("No compatible room has enough available beds for the entire group.")
 
 
@@ -354,7 +410,6 @@ def _lock_proposed_beds(building, proposals, students_by_gender):
             for gender, student_ids in students_by_gender.items()
         ):
             raise _RoomUnavailable
-
         beds = _lock_beds(room, proposed_ids)
     except (_RoomUnavailable, ObjectDoesNotExist) as exc:
         raise ConflictError(
@@ -386,6 +441,7 @@ def _prepare_manual_beds(building, selection, students_by_gender, allow_partial)
         unique_bed_ids = set(proposals.values())
     except (DjangoValidationError, TypeError, ValueError) as exc:
         raise ValidationError("Select beds using their primary keys.") from exc
+
     if None in unique_bed_ids or len(unique_bed_ids) != len(proposals):
         raise ValidationError("Select a distinct saved bed for each selected student.")
 
@@ -427,7 +483,6 @@ def _finalize(request, members, beds_by_student, schedule, actor, now):
         for member in members
         if member.student_id in beds_by_student
     ]
-
     _save_request_outcome(request, members, actor, now)
     return reservations
 
@@ -565,7 +620,6 @@ def _lock_workflow(request, members):
         "check_in_deadline",
         "grace_period_days",
     )
-
     try:
         locked_request = get_locked_instance(AllocationRequest, request.pk, mode="exclusive")
     except AllocationRequest.DoesNotExist as exc:
@@ -594,9 +648,90 @@ def _local_write_time(campus, expected_check_in):
         raise ValidationError("Expected check-in cannot be in the past.")
     return now
 
+def _validate_locked_solo_booking_bed(booking, building, bed, gender):
+        """Recheck the held bed and room under the caller's inventory locks."""
+        if bed.room_id != booking.room_id or bed.status != Bed.Status.AVAILABLE:
+            raise ConflictError("The held bed is no longer suitable for reservation.")
+
+        room = bed.room
+        try:
+            _, floor_gender, roommates, commitments = _room_inventory(
+                building, room.floor, room
+            )
+        except _RoomUnavailable as exc:
+            raise ConflictError("The booking room is no longer suitable.") from exc
+
+        if floor_gender not in (None, gender) or not roommates <= {gender}:
+            raise ConflictError("The booking room is no longer compatible.")
+
+        if commitments.filter(bed_id=bed.pk).exists():
+            raise ConflictError("The held bed already has an active assignment.")
 
 class AllocationService:
     """Prepare and finalize administrative accommodation allocations."""
+
+    @staticmethod
+    def _start_locked_solo_booking_allocation(
+        *,
+        actor,
+        booking,
+        student,
+        campus,
+        building,
+        bed,
+        gender,
+        now,
+        check_in_deadline,
+        expected_check_out=None,
+        grace_period_days=0,
+    ) -> Assignment:
+        """Reserve the held bed inside Booking's locked approval transaction."""
+        strategies = AllocationRequest.AllocationStrategy
+        strategy = building.allocation_strategy
+
+        if strategy not in (
+            strategies.AUTOMATIC,
+            strategies.RECOMMENDED,
+            strategies.MANUAL,
+        ):
+            raise ConflictError("This building has no supported allocation strategy.")
+
+        schedule = {
+            "expected_check_in": booking.planned_check_in,
+            "expected_check_out": expected_check_out,
+            "check_in_deadline": check_in_deadline,
+            "grace_period_days": grace_period_days,
+        }
+        _validate_dates(
+            **schedule,
+            local_today=_campus_local_date(campus, now),
+        )
+        
+        _validate_locked_solo_booking_bed(booking, building, bed, gender)
+
+        request = AssignmentService._save_workflow_request(
+            AllocationRequest(
+                request_type=AllocationRequest.RequestType.INDIVIDUAL,
+                source=AllocationRequest.Source.BOOKING,
+                booking_request=booking,
+                allocation_strategy=strategy,
+                allow_partial=False,
+                building=building,
+                requested_by=actor,
+                notes="",
+                **schedule,
+            )
+        )
+        member = AssignmentService._save_workflow_request(
+            AllocationRequestMember(
+                allocation_request=request,
+                student=student,
+            )
+        )
+        if strategy == strategies.AUTOMATIC:
+            _finalize(request, [member], {student.pk: bed}, schedule, actor, now)
+
+        return request
 
     @staticmethod
     def execute_automatic_allocation(
@@ -753,6 +888,7 @@ class AllocationService:
             raise PermissionDenied("You do not have permission to start this allocation.")
 
         _require_operational_building(university, campus, building)
+
         if building.allocation_strategy != strategy:
             label = AllocationRequest.AllocationStrategy(strategy).label
             raise ValidationError(f"This building does not use {str(label).lower()} allocation.")
@@ -761,14 +897,15 @@ class AllocationService:
         students_by_gender = _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial
         )
+
         if strategy == strategies.MANUAL:
             beds = _prepare_manual_beds(
                 building, selected_beds_by_student, students_by_gender, allow_partial
             )
         else:
             beds = _select_beds(building, students_by_gender, len(students), allow_partial)
-        now = _local_write_time(campus, schedule["expected_check_in"])
 
+        now = _local_write_time(campus, schedule["expected_check_in"])
         request_type = (
             AllocationRequest.RequestType.INDIVIDUAL
             if len(students) == 1
@@ -786,6 +923,7 @@ class AllocationService:
                 **schedule,
             )
         )
+
         members = [
             AssignmentService._save_workflow_request(
                 AllocationRequestMember(allocation_request=request, student=student)
@@ -849,6 +987,7 @@ class AllocationService:
         _require_open_proposal(request, strategy)
         _require_operational_building(university, campus, building)
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
+
         pending_members = _open_members(members)
         _proposal_state(pending_members)
         pending_student_ids = {member.student_id for member in pending_members}
@@ -860,12 +999,14 @@ class AllocationService:
             students, campus, building, schedule["expected_check_in"], request.allow_partial,
             request_id=request.pk,
         )
+
         if is_manual:
             beds = _prepare_manual_beds(
                 building, selected_beds_by_student, students_by_gender, request.allow_partial
             )
         else:
             beds = _select_beds(building, students_by_gender, len(students), request.allow_partial)
+
         request, members = _lock_workflow(request, members)
         _local_write_time(campus, schedule["expected_check_in"])
         return _write_proposals(request, members, beds)
@@ -886,7 +1027,7 @@ class AllocationService:
             strategy=AllocationRequest.AllocationStrategy.RECOMMENDED,
             expected_beds_by_student=expected_beds_by_student,
         )
-
+        
     @staticmethod
     def approve_manual_allocation(
         *, actor, allocation_request, expected_beds_by_student,
@@ -923,14 +1064,13 @@ class AllocationService:
         _require_open_proposal(request, strategy)
         _require_operational_building(university, campus, building)
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
+
         pending_members = _open_members(members)
         proposals = _proposal_state(pending_members)
         if proposals != expected_beds_by_student:
             raise ConflictError("The selected beds changed. Review the current proposal.")
-
         if not proposals:
             raise ConflictError("Prepare a bed proposal before requesting approval.")
-
         if len(proposals) != len(pending_members) and not request.allow_partial:
             raise ConflictError("This proposal must include a bed for every remaining member.")
 
@@ -942,7 +1082,6 @@ class AllocationService:
         )
         beds = _lock_proposed_beds(building, proposals, students_by_gender)
         request, members = _lock_workflow(request, members)
-
         now = _local_write_time(campus, schedule["expected_check_in"])
         return _finalize(request, members, beds, schedule, actor, now)
 
@@ -992,6 +1131,7 @@ class AllocationService:
 
         request, members, _, _, _, building, _ = _request_context(request_id)
         can_manage = AllocationPolicy.can_approve_allocation(actor, building)
+
         if member_status == AllocationRequestMember.Status.REJECTED:
             if not can_manage:
                 raise PermissionDenied("You do not have permission to reject this request.")
@@ -1032,3 +1172,95 @@ class AllocationService:
             )
 
         return _save_request_outcome(request, members, actor, now)
+    
+    @staticmethod
+    def _prepare_locked_solo_booking_proposal(*, allocation, member, bed):
+        """Save the held bed as the proposal under Booking's existing locks."""
+        if allocation.status not in (
+            AllocationRequest.Status.PENDING,
+            AllocationRequest.Status.AWAITING_CONFIRMATION,
+        ):
+            raise ConflictError("This allocation is no longer open for preparation.")
+
+        proposal = _proposal_state([member])
+        expected_proposal = {member.student_id: bed.pk}
+
+        if proposal and proposal != expected_proposal:
+            raise ConflictError("The saved proposal does not match the booking hold.")
+
+        if (
+            allocation.status == AllocationRequest.Status.AWAITING_CONFIRMATION
+            and proposal == expected_proposal
+        ):
+            return allocation
+
+        return _write_proposals(allocation, [member], {member.student_id: bed})  
+    
+    @staticmethod
+    def _confirm_locked_solo_booking_proposal(
+        *,
+        actor,
+        booking,
+        allocation,
+        member,
+        campus,
+        building,
+        bed,
+        gender,
+        expected_bed_id,
+        now,
+    ):
+        """Reserve the exact held bed reviewed by the confirming manager."""
+        if allocation.status != AllocationRequest.Status.AWAITING_CONFIRMATION:
+            raise ConflictError("Prepare the allocation proposal before confirming it.")
+
+        if (
+            expected_bed_id != bed.pk
+            or _proposal_state([member]) != {member.student_id: bed.pk}
+        ):
+            raise ConflictError("The proposal does not match the reviewed bed and hold.")
+
+        if allocation.expected_check_in != booking.planned_check_in:
+            raise ConflictError("The allocation and booking check-in dates differ.")
+
+        schedule = {
+            "expected_check_in": allocation.expected_check_in,
+            "expected_check_out": allocation.expected_check_out,
+            "check_in_deadline": allocation.check_in_deadline,
+            "grace_period_days": allocation.grace_period_days,
+        }
+        _validate_dates(
+            **schedule,
+            local_today=_campus_local_date(campus, now),
+        )
+        _validate_locked_solo_booking_bed(booking, building, bed, gender)
+
+        return _finalize(
+            allocation, [member], {member.student_id: bed}, schedule, actor, now
+        )[0]  
+        
+    @staticmethod
+    def _cancel_locked_solo_booking_allocation(*, allocation, member, reason, now):
+        """Close an unfulfilled allocation after Booking has locked both rows."""
+        if (
+            allocation.source != AllocationRequest.Source.BOOKING
+            or allocation.status not in (
+                AllocationRequest.Status.PENDING,
+                AllocationRequest.Status.AWAITING_CONFIRMATION,
+            )
+            or member.status not in AllocationRequestMember.UNRESOLVED_STATUSES
+        ):
+            raise ConflictError("This booking allocation can no longer be cancelled.")
+
+        member.assigned_bed = None
+        member.status = AllocationRequestMember.Status.WITHDRAWN
+        member.reason = reason
+        member.resolved_at = now
+        AssignmentService._save_workflow_request(
+            member,
+            update_fields=["assigned_bed", "status", "reason", "resolved_at"],
+        )
+
+        # Booking closure cancels this allocation as a system action.
+        return _save_request_outcome(allocation, [member], None, now)
+    

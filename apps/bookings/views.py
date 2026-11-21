@@ -1,5 +1,9 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import (
+    PermissionDenied, 
+    ValidationError, 
+    ImproperlyConfigured,
+)
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -9,8 +13,13 @@ from django.views.generic import DetailView, FormView, ListView
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # MODELS
-from apps.accommodations.models import Floor, Room
-from apps.bookings.models import (
+from apps.accommodations.models import (
+    Building,
+    Floor,
+    Room, 
+    Bed,
+)
+from apps.bookings.models.booking_models import (
     BookingPeriod,
     BookingRequest,
     BookingHold,
@@ -20,6 +29,7 @@ from apps.assignments.models import AllocationRequest
 
 # FORMS
 from apps.bookings.forms import (
+    BookingPeriodForm,
     BookingReasonForm, 
     BookingApprovalForm,
     SoloBookingForm,
