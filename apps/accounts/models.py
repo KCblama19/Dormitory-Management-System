@@ -166,9 +166,9 @@ class User(AbstractUser):
 
         Helps with admin panel, logs, and debugging.
         """
-        if self.role == self.AccountType.STUDENT:
+        if self.account_type == self.AccountType.STUDENT:
             return f"Student ({self.student_id})"
-        if self.role == self.AccountType.STAFF:
+        if self.account_type == self.AccountType.STAFF:
             return f"Staff {self.staff_id} ({self.email})"
         
         return f"Admin {self.staff_id} ({self.email})"

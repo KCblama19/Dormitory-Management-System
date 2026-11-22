@@ -1,6 +1,9 @@
 from django.db import transaction
 
-from apps.bookings.models import RoommateGroup, RoommateGroupMembership
+from apps.bookings.models.roommates_models import (
+    RoommateGroup, 
+    RoommateGroupMembership
+)
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies.booking_policy import BookingPolicy

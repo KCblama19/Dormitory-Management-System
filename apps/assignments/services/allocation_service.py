@@ -1265,7 +1265,8 @@ class AllocationService:
 
         return _finalize(
             allocation, members, beds_by_student, schedule, actor, now
-        ) 
+        )
+         
         
     @staticmethod
     def _cancel_locked_booking_allocation(*, allocation, members, reason, now):
