@@ -24,6 +24,7 @@ urlpatterns = [
     path("", LandingPageView.as_view(),  name="landing_page"),
     path('accounts/', include("apps.accounts.urls")),
     path('profiles/', include("apps.profiles.urls")),
-    path('accommodation/', include("apps.accommodation.urls")),
+    path('accommodation/', include("apps.accommodations.urls")),
+    path("bookings/", include("apps.bookings.urls")),
     path('admin/', admin.site.urls)
 ]

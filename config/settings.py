@@ -54,9 +54,9 @@ INSTALLED_APPS = [
     'apps.accounts',
     'apps.profiles',
     'apps.university',
-    'apps.accommodation',
-    # 'roomates'
-    # 'bookings',
+    'apps.accommodations',
+    'apps.assignments',
+    'apps.bookings',
     # 'admin_panel'
 ]
 
