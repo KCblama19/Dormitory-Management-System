@@ -1,35 +1,14 @@
-from django.db import models
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
-# Abstract Models
 from apps.core.abstract_models.timestamp_models import TimeStampModel
-from apps.core.models.gender_model import Gender
-
-# Dormitory Models
-from apps.accommodations.models.building.building_model import Building
-
-# QUERYSETS
 from apps.profiles.staff.models.managers.staffQuerySet import StaffQuerySet
 
+
 class Staff(TimeStampModel):
-    """
-    Represents a staff member responsible for the day-to-day management
-    of a dormitory building.
-
-    A staff member belongs to exactly one building and has one of two
-    responsibilities:
-
-    - Building Manager: Full operational and configuration authority
-      over the assigned building.
-    - Building Staff: Operational authority, but no configuration
-      authority.
-
-    Authentication and account credentials are handled by the project's
-    User model. This model only stores staff-specific information.
-    """
+    """Store a staff member's profile and responsibility for one building."""
 
     class Role(models.TextChoices):
         BUILDING_MANAGER = "BUILDING_MANAGER", _("Building Manager")
@@ -54,24 +33,15 @@ class Staff(TimeStampModel):
         db_index=True,
         help_text=_("Unique institutional staff identifier."),
     )
-    first_name = models.CharField(
-        _("Staff first name"),
-        max_length=50,
-    )
-    middle_name = models.CharField(
-        _("Staff middle name"),
-        max_length=50,
-    )
-    last_name = models.CharField(
-        _("Staff last name"),
-        max_length=50,
-    )
+    first_name = models.CharField(_("Staff first name"), max_length=50)
+    middle_name = models.CharField(_("Staff middle name"), max_length=50)
+    last_name = models.CharField(_("Staff last name"), max_length=50)
     gender = models.ForeignKey(
         "core.Gender",
         max_length=3,
         verbose_name=_("Staff Gender"),
         on_delete=models.PROTECT,
-        related_name="staffs"
+        related_name="staffs",
     )
     building = models.ForeignKey(
         "accommodations.Building",
@@ -94,49 +64,32 @@ class Staff(TimeStampModel):
         verbose_name=_("status"),
         help_text=_("Whether the staff member is currently active."),
     )
-    
+
     objects = StaffQuerySet.as_manager()
 
     class Meta:
         app_label = "profiles"
-        
         ordering = ["building", "role", "user"]
         verbose_name = _("staff member")
         verbose_name_plural = _("staff members")
         constraints = [
             models.UniqueConstraint(
                 fields=["building"],
-                condition=Q(
-                    role="BUILDING_MANAGER",
-                    status="ACTIVE",
-                ),
+                condition=Q(role="BUILDING_MANAGER", status="ACTIVE"),
                 name="unique_active_building_manager",
             ),
         ]
         indexes = [
-            models.Index(
-                fields=["building", "status"],
-                name="staff_building_status_idx",
-            ),
-            models.Index(
-                fields=["building", "role"],
-                name="staff_building_role_idx",
-            ),
+            models.Index(fields=["building", "status"], name="staff_building_status_idx"),
+            models.Index(fields=["building", "role"], name="staff_building_role_idx"),
         ]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.user} - {self.get_role_display()} - {self.building}"
-    
-    # Derived Fields
+
     @property
-    def full_name(self):
-        """Generate the full name of the staff"""
-        names = [
-            self.first_name,
-            self.middle_name,
-            self.last_name
-        ]
-        
+    def full_name(self) -> str:
+        """Return the staff member's display name."""
         return " ".join(
-            name for name in names if name
+            name for name in (self.first_name, self.middle_name, self.last_name) if name
         ).strip()

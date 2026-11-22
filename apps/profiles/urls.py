@@ -19,6 +19,17 @@ from apps.profiles.views.student.student_views import (
     StudentUpdateView,
 )
 
+# STAFF VIEWS
+from apps.profiles.views.staff.staff_views import (
+    StaffCreateView,
+    StaffDetailView,
+    StaffListView,
+    StaffPlacementView,
+    StaffRoleView,
+    StaffStatusView,
+    StaffUpdateView,
+)
+
 # ENROLLMENT VIEWS
 from apps.profiles.views.student.enrollment_views import (
     EnrollmentCreateView,
@@ -104,6 +115,34 @@ urlpatterns = [
         "<int:pk>/account/restore/",
         StudentStatusView.as_view(action="restore-account"),
         name="student-restore-account",
+    ),
+    
+    # STAFF URLS
+    
+    path("", StaffListView.as_view(), name="staff-list"),
+    path("new/", StaffCreateView.as_view(), name="staff-create"),
+    path("<int:pk>/", StaffDetailView.as_view(), name="staff-detail"),
+    path("<int:pk>/edit/", StaffUpdateView.as_view(), name="staff-update"),
+    path("<int:pk>/role/", StaffRoleView.as_view(), name="staff-role"),
+    path(
+        "<int:pk>/assign/",
+        StaffPlacementView.as_view(action="assign", extra_context={"title": "Assign staff"}),
+        name="staff-assign",
+    ),
+    path(
+        "<int:pk>/transfer/",
+        StaffPlacementView.as_view(action="transfer", extra_context={"title": "Transfer staff"}),
+        name="staff-transfer",
+    ),
+    path(
+        "<int:pk>/activate/",
+        StaffStatusView.as_view(action="activate"),
+        name="staff-activate",
+    ),
+    path(
+        "<int:pk>/deactivate/",
+        StaffStatusView.as_view(action="deactivate"),
+        name="staff-deactivate",
     ),
     
     # ENROLLMENT URL
