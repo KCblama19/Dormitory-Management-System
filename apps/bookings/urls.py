@@ -18,6 +18,8 @@ from apps.bookings.views import (
     StaffGroupBookingConfirmView,
     StudentGroupBookingCreateView,
     StudentBookingInvitationView,
+    StudentRoommateGroupListView,
+    StudentRoommateGroupFormView
 )
 
 
@@ -26,6 +28,21 @@ app_name = "bookings"
 urlpatterns = [
     path("", StudentBookingListView.as_view(), name="student_booking_list"),
     path("new/", StudentBookingCreateView.as_view(), name="student_booking_create"),
+    path(
+        "roommate-groups/",
+        StudentRoommateGroupListView.as_view(),
+        name="student_roommate_group_list",
+    ),
+    path(
+        "roommate-groups/new/",
+        StudentRoommateGroupFormView.as_view(),
+        name="student_roommate_group_create",
+    ),
+    path(
+        "roommate-groups/<str:group_pk>/edit/",
+        StudentRoommateGroupFormView.as_view(),
+        name="student_roommate_group_update",
+    ),
     path(
         "<str:pk>/",
         StudentBookingDetailView.as_view(),
@@ -96,4 +113,5 @@ urlpatterns = [
         StudentBookingInvitationView.as_view(),
         name="student_booking_invitation",
     ),
+    
 ]

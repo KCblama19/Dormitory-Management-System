@@ -216,3 +216,27 @@ class BookingInvitationResponseForm(OperationForm):
         choices=(("accept", "Accept"), ("decline", "Decline")),
         widget=forms.RadioSelect,
     )
+    
+class RoommateGroupForm(OperationForm):
+    """Collect a group name and the student numbers of the other roommates."""
+
+    name = forms.CharField(
+        label="Group name",
+        max_length=RoommateGroup._meta.get_field("name").max_length,
+    )
+    roommate_numbers = forms.CharField(
+        label="Roommate student numbers",
+        help_text="Enter one student number per line or separate them with commas.",
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+    def clean_roommate_numbers(self):
+        raw = self.cleaned_data["roommate_numbers"]
+        numbers = {
+            value.strip()
+            for value in raw.replace(",", "\n").splitlines()
+            if value.strip()
+        }
+        if not numbers:
+            raise forms.ValidationError("Enter at least one roommate's student number.")
+        return numbers

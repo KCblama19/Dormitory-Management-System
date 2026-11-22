@@ -41,15 +41,21 @@ from apps.bookings.forms import (
     ManualBookingProposalForm,
     GroupBookingAllocationConfirmationForm,
     BookingInvitationResponseForm,
-    GroupBookingForm
+    GroupBookingForm,
+    RoommateGroupForm,
 )
 from apps.core.forms import OperationForm
 
 # SERVICES
-from apps.bookings.services.booking_service import BookingService
+from apps.bookings.services.booking_service import (
+    BookingService,
+)
 from apps.bookings.services.booking_period_service import (
     create_booking_period,
     update_booking_period,
+)
+from apps.bookings.services.roommate_group_service import (
+    save_roommate_group,
 )
 
 # POLICIES
@@ -718,3 +724,64 @@ class StudentBookingInvitationView(StudentBookingMixin, FormView):
             "bookings:student_booking_detail",
             kwargs={"pk": self.booking.pk},
         )
+        
+class StudentRoommateGroupListView(StudentBookingMixin, ListView):
+    template_name = "bookings/student/roommate_group_list.html"
+    context_object_name = "groups"
+
+    def get_queryset(self):
+        return RoommateGroup.objects.filter(
+            organizer__user_id=self.request.user.pk,
+        ).order_by("name", "pk")
+
+
+class StudentRoommateGroupFormView(StudentBookingMixin, FormView):
+    template_name = "bookings/student/roommate_group_form.html"
+    form_class = RoommateGroupForm
+
+    @cached_property
+    def group(self):
+        group_pk = self.kwargs.get("group_pk")
+        if group_pk is None:
+            return None
+
+        try:
+            return get_object_or_404(
+                RoommateGroup,
+                pk=group_pk,
+                organizer__user_id=self.request.user.pk,
+            )
+        except (ValidationError, ValueError) as exc:
+            raise Http404("Roommate group not found.") from exc
+
+    def get_initial(self):
+        initial = super().get_initial()
+        if self.group is not None:
+            numbers = (
+                self.group.memberships.exclude(student_id=self.group.organizer_id)
+                .order_by("student__student_id")
+                .values_list("student__student_id", flat=True)
+            )
+            initial.update(
+                name=self.group.name,
+                roommate_numbers="\n".join(str(number) for number in numbers),
+            )
+        return initial
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(group=self.group, **kwargs)
+
+    def form_valid(self, form):
+        try:
+            save_roommate_group(
+                actor=self.request.user,
+                group_id=self.group.pk if self.group is not None else None,
+                **form.cleaned_data,
+            )
+        except DomainError as exc:
+            return self.handle_booking_error(form, exc)
+
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse("bookings:student_roommate_group_list")
