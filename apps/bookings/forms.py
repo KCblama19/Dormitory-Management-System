@@ -1,9 +1,19 @@
 from django import forms
-
-from apps.accommodations.models import Bed, Room
-from apps.bookings.models.booking_models import BookingPeriod
-from apps.core.forms import OperationForm
+from django.core import signing
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
+
+# MODELS
+from apps.profiles.student.models.student_models import Student
+from apps.accommodations.models import Bed, Room
+from apps.bookings.models.booking_models import (
+    BookingPeriod,
+    RoommateGroup,
+)
+
+# FORMS
+from apps.core.forms import OperationForm
+
 
 
 class SoloBookingForm(OperationForm):
@@ -135,3 +145,74 @@ class BookingPeriodForm(OperationForm):
         # DateTimeField interprets a datetime-local value during field cleaning.
         with timezone.override(self.campus_zone):
             super().full_clean()
+
+class GroupBookingAllocationConfirmationForm(OperationForm):
+    """Carry the complete proposal displayed to the reviewer."""
+
+    reviewed_proposal = forms.CharField(widget=forms.HiddenInput())
+    signing_salt = "bookings.group-allocation-confirmation"
+
+    def __init__(self, *args, booking_id, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.booking_id = str(booking_id)
+
+    @classmethod
+    def sign_proposal(cls, *, booking_id, members):
+        return signing.dumps(
+            {
+                "booking_id": str(booking_id),
+                "beds": {
+                    str(member.student_id): str(member.assigned_bed_id)
+                    for member in members
+                },
+            },
+            salt=cls.signing_salt,
+        )
+
+    def clean_reviewed_proposal(self):
+        invalid_message = "Reload the booking and review the proposal again."
+
+        try:
+            payload = signing.loads(
+                self.cleaned_data["reviewed_proposal"],
+                salt=self.signing_salt,
+            )
+        except signing.BadSignature as exc:
+            raise forms.ValidationError(invalid_message) from exc
+
+        if not isinstance(payload, dict) or payload.get("booking_id") != self.booking_id:
+            raise forms.ValidationError(invalid_message)
+
+        beds = payload.get("beds")
+        if not isinstance(beds, dict) or not beds:
+            raise forms.ValidationError(invalid_message)
+
+        try:
+            return {
+                Student._meta.pk.to_python(student_id): Bed._meta.pk.to_python(bed_id)
+                for student_id, bed_id in beds.items()
+            }
+        except (DjangoValidationError, TypeError, ValueError) as exc:
+            raise forms.ValidationError(invalid_message) from exc
+        
+class GroupBookingForm(SoloBookingForm):
+    """Apply for a room with a roommate group the student organizes."""
+
+    group_id = forms.ModelChoiceField(
+        label="Roommate group",
+        queryset=RoommateGroup.objects.none(),
+    )
+    field_order = ["group_id", "room_id", "period_id", "planned_check_in"]
+
+    def __init__(self, *args, groups, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group_id"].queryset = groups
+
+
+class BookingInvitationResponseForm(OperationForm):
+    """Collect an explicit acceptance or decline."""
+
+    response = forms.ChoiceField(
+        choices=(("accept", "Accept"), ("decline", "Decline")),
+        widget=forms.RadioSelect,
+    )

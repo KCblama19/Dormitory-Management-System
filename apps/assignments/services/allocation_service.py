@@ -748,6 +748,9 @@ class AllocationService:
 
         if strategy == strategies.AUTOMATIC:
             _finalize(request, members, beds_by_student, schedule, actor, now)
+        elif booking.roommate_group_id is not None:
+            # Group holds already identify the exact bed for each student.
+            return _write_proposals(request, members, beds_by_student)
 
         return request
 
@@ -1215,28 +1218,36 @@ class AllocationService:
         return _write_proposals(allocation, [member], {member.student_id: bed})  
     
     @staticmethod
-    def _confirm_locked_solo_booking_proposal(
+    def _confirm_locked_booking_proposal(
         *,
         actor,
         booking,
         allocation,
-        member,
+        members,
         campus,
         building,
-        bed,
+        beds_by_student,
         gender,
-        expected_bed_id,
+        expected_beds_by_student,
         now,
     ):
-        """Reserve the exact held bed reviewed by the confirming manager."""
+        """Reserve every held bed in the exact proposal the reviewer saw."""
         if allocation.status != AllocationRequest.Status.AWAITING_CONFIRMATION:
             raise ConflictError("Prepare the allocation proposal before confirming it.")
 
+        held_bed_ids = {
+            student_id: bed.pk for student_id, bed in beds_by_student.items()
+        }
         if (
-            expected_bed_id != bed.pk
-            or _proposal_state([member]) != {member.student_id: bed.pk}
+            not held_bed_ids
+            or len(members) != len(held_bed_ids)
+            or expected_beds_by_student != held_bed_ids
+            or _proposal_state(members) != held_bed_ids
         ):
-            raise ConflictError("The proposal does not match the reviewed bed and hold.")
+            raise ConflictError(
+                "The reviewed beds no longer match the complete booking proposal. "
+                "Reload the booking and review it again."
+            )
 
         if allocation.expected_check_in != booking.planned_check_in:
             raise ConflictError("The allocation and booking check-in dates differ.")
@@ -1247,38 +1258,44 @@ class AllocationService:
             "check_in_deadline": allocation.check_in_deadline,
             "grace_period_days": allocation.grace_period_days,
         }
-        _validate_dates(
-            **schedule,
-            local_today=_campus_local_date(campus, now),
-        )
-        _validate_locked_solo_booking_bed(booking, building, bed, gender)
+        _validate_dates(**schedule, local_today=_campus_local_date(campus, now))
+
+        for bed in beds_by_student.values():
+            _validate_locked_solo_booking_bed(booking, building, bed, gender)
 
         return _finalize(
-            allocation, [member], {member.student_id: bed}, schedule, actor, now
-        )[0]  
+            allocation, members, beds_by_student, schedule, actor, now
+        ) 
         
     @staticmethod
-    def _cancel_locked_solo_booking_allocation(*, allocation, member, reason, now):
-        """Close an unfulfilled allocation after Booking has locked both rows."""
+    def _cancel_locked_booking_allocation(*, allocation, members, reason, now):
+        """Close a booking-origin allocation before any reservations are created."""
         if (
             allocation.source != AllocationRequest.Source.BOOKING
             or allocation.status not in (
                 AllocationRequest.Status.PENDING,
                 AllocationRequest.Status.AWAITING_CONFIRMATION,
             )
-            or member.status not in AllocationRequestMember.UNRESOLVED_STATUSES
         ):
             raise ConflictError("This booking allocation can no longer be cancelled.")
 
-        member.assigned_bed = None
-        member.status = AllocationRequestMember.Status.WITHDRAWN
-        member.reason = reason
-        member.resolved_at = now
-        AssignmentService._save_workflow_request(
-            member,
-            update_fields=["assigned_bed", "status", "reason", "resolved_at"],
-        )
+        if not members or any(
+            member.allocation_request_id != allocation.pk
+            or member.status not in AllocationRequestMember.UNRESOLVED_STATUSES
+            for member in members
+        ):
+            raise ConflictError("This booking allocation has an invalid member state.")
 
-        # Booking closure cancels this allocation as a system action.
-        return _save_request_outcome(allocation, [member], None, now)
-    
+        for member in members:
+            member.assigned_bed = None
+            member.status = AllocationRequestMember.Status.WITHDRAWN
+            member.reason = reason
+            member.resolved_at = now
+            AssignmentService._save_workflow_request(
+                member,
+                update_fields=["assigned_bed", "status", "reason", "resolved_at"],
+            )
+
+        # The booking retains its original approval record. The allocation
+        # closes as a consequence of the booking's withdrawal or expiry.
+        return _save_request_outcome(allocation, members, None, now)

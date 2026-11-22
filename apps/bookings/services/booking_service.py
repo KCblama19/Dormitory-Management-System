@@ -444,16 +444,16 @@ class BookingService:
         
         hold = _get_open_solo_hold(booking, student)
 
-        AllocationService._confirm_locked_solo_booking_proposal(
+        AllocationService._confirm_locked_booking_proposal(
             actor=actor,
             booking=booking,
             allocation=allocation,
-            member=member,
+            member=[member],
             campus=campus,
             building=building,
-            bed=hold.bed,
+            beds_by_student={student.pk: hold.bed},
             gender=next(iter(students_by_gender)),
-            expected_bed_id=expected_bed_id,
+            expected_beds_by_student={student.pk: expected_bed_id},
             now=now,
         )
 
@@ -734,7 +734,7 @@ class BookingService:
 
     @staticmethod
     @transaction.atomic
-    def approve_group_automatic(
+    def approve_group(
         *,
         actor,
         booking_id,
@@ -755,8 +755,10 @@ class BookingService:
             raise ConflictError("This booking has no roommate group.")
 
         status = BookingRequest.Status
+        if booking.status == status.APPROVED:
+            return booking
+        
         if booking.closed_at is not None and booking.status in (
-            status.APPROVED,
             status.EXPIRED,
             status.INVALIDATED,
         ):
@@ -772,11 +774,6 @@ class BookingService:
                 status=status.EXPIRED,
                 reason="The booking hold expired.",
                 now=now,
-            )
-
-        if building.allocation_strategy != AllocationRequest.AllocationStrategy.AUTOMATIC:
-            raise ConflictError(
-                "This group's allocation requires separate preparation and confirmation."
             )
 
         if not isinstance(decision_notes, str):
@@ -833,7 +830,7 @@ class BookingService:
         if len(holds) != len(students) or beds_by_student.keys() != student_ids:
             raise ConflictError("The group no longer has one open hold per roommate.")
 
-        AllocationService._start_locked_booking_allocation(
+        allocation = AllocationService._start_locked_booking_allocation(
             actor=actor,
             booking=booking,
             students=students,
@@ -855,19 +852,150 @@ class BookingService:
         booking.decided_by = actor
         booking.decided_at = now
         booking.decision_notes = decision_notes.strip()
+        fields = ["status", "decided_by", "decided_at", "decision_notes"]
+
+        if allocation.allocation_strategy == AllocationRequest.AllocationStrategy.AUTOMATIC:
+            open_holds.update(
+                closed_at=now,
+                closure_reason=BookingHold.ClosureReason.CONSUMED,
+            )
+            booking.closed_at = now
+            booking.closure_reason = "Group reservations created."
+            fields.extend(["closed_at", "closure_reason"])
+
+        booking.save(update_fields=fields)
+        return booking
+    
+    
+    @staticmethod
+    @transaction.atomic
+    def confirm_group_allocation(*, actor, booking_id, expected_beds_by_student):
+        """Confirm every reservation in a reviewed roommate allocation."""
+        booking, students, building = _lock_booking_context(booking_id)
+
+        if not BookingPolicy.can_review_booking(actor, building):
+            raise PermissionDenied(
+                "You do not have permission to confirm bookings for this building."
+            )
+
+        if booking.roommate_group_id is None:
+            raise ConflictError("This booking has no roommate group.")
+
+        status = BookingRequest.Status
+        if booking.closed_at is not None and booking.status in (
+            status.EXPIRED,
+            status.INVALIDATED,
+        ):
+            return booking
+
+        if booking.status != status.APPROVED:
+            raise ConflictError("This group booking is no longer awaiting allocation.")
+
+        allocation = _lock_booking_allocation(booking, building)
+        strategies = AllocationRequest.AllocationStrategy
+
+        if allocation.allocation_strategy == strategies.RECOMMENDED:
+            can_confirm = AllocationPolicy.can_confirm_recommended_allocation
+        elif allocation.allocation_strategy == strategies.MANUAL:
+            can_confirm = AllocationPolicy.can_confirm_manual_allocation
+        else:
+            raise ConflictError("This group allocation does not require confirmation.")
+
+        if not can_confirm(actor, building):
+            raise PermissionDenied(
+                "You do not have permission to confirm this allocation."
+            )
+
+        if booking.closed_at is not None:
+            if allocation.status == AllocationRequest.Status.COMPLETED:
+                return booking
+            raise ConflictError("This group booking has already closed.")
+
+        now = timezone.now()
+        if booking.expires_at <= now:
+            return _release_booking(
+                booking,
+                status=status.EXPIRED,
+                reason="The booking hold expired.",
+                now=now,
+            )
+
+        campus = building.campus
+        _require_operational_building(campus.university, campus, building)
+
+        if booking.planned_check_in < _campus_local_date(campus, now):
+            return _release_booking(
+                booking,
+                status=status.INVALIDATED,
+                reason="The planned check-in date has passed.",
+                now=now,
+            )
+
+        try:
+            students_by_gender = _validate_members(
+                students,
+                campus,
+                building,
+                booking.planned_check_in,
+                allow_partial=False,
+                request_id=allocation.pk,
+                booking_request_id=booking.pk,
+            )
+        except ValidationError as exc:
+            return _release_booking(
+                booking,
+                status=status.INVALIDATED,
+                reason=exc.message,
+                now=now,
+            )
+
+        members = list(allocation.members.select_for_update().order_by("pk"))
+        open_holds = BookingHold.objects.filter(
+            participant__booking=booking,
+            closed_at__isnull=True,
+        )
+        holds = list(
+            open_holds.select_related("participant", "bed__room__floor")
+        )
+        beds_by_student = {
+            hold.participant.student_id: hold.bed for hold in holds
+        }
+        student_ids = {student.pk for student in students}
+
+        if (
+            len(holds) != len(students)
+            or beds_by_student.keys() != student_ids
+            or any(
+                hold.participant.consent_status
+                != BookingParticipant.ConsentStatus.ACCEPTED
+                for hold in holds
+            )
+        ):
+            raise ConflictError(
+                "The group must have one open hold for every confirmed roommate."
+            )
+
+        AllocationService._confirm_locked_booking_proposal(
+            actor=actor,
+            booking=booking,
+            allocation=allocation,
+            members=members,
+            campus=campus,
+            building=building,
+            beds_by_student=beds_by_student,
+            gender=next(iter(students_by_gender)),
+            expected_beds_by_student=expected_beds_by_student,
+            now=now,
+        )
+
+        open_holds.update(
+            closed_at=now,
+            closure_reason=BookingHold.ClosureReason.CONSUMED,
+        )
         booking.closed_at = now
         booking.closure_reason = "Group reservations created."
-        booking.save(
-            update_fields=[
-                "status",
-                "decided_by",
-                "decided_at",
-                "decision_notes",
-                "closed_at",
-                "closure_reason",
-            ]
-        )
-        return booking
+        booking.save(update_fields=["closed_at", "closure_reason"])
+        return booking   
     
 def _lock_booking_context(booking_id):
     """Lock the applicant, accommodation path, held beds, and booking."""
@@ -972,12 +1100,15 @@ def _release_booking(booking, *, status, reason, now, reviewer=None):
     if booking.status == BookingRequest.Status.APPROVED:
         # The caller already holds the student, inventory, and booking locks.
         allocation = _lock_booking_allocation(
-            booking, booking.room.floor.building
+            booking,
+            booking.room.floor.building,
         )
-        member = _lock_solo_allocation_member(allocation, booking.applicant)
-        AllocationService._cancel_locked_solo_booking_allocation(
+        members = list(
+            allocation.members.select_for_update().order_by("pk")
+        )
+        AllocationService._cancel_locked_booking_allocation(
             allocation=allocation,
-            member=member,
+            members=members,
             reason=reason,
             now=now,
         )

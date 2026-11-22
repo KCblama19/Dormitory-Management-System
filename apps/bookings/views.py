@@ -11,6 +11,8 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, FormView, ListView
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from django.db.models import Exists, OuterRef, Q
+
 
 # MODELS
 from apps.accommodations.models import (
@@ -23,6 +25,8 @@ from apps.bookings.models.booking_models import (
     BookingPeriod,
     BookingRequest,
     BookingHold,
+    BookingParticipant,
+    RoommateGroup,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.assignments.models import AllocationRequest
@@ -35,6 +39,9 @@ from apps.bookings.forms import (
     SoloBookingForm,
     BookingAllocationConfirmationForm,
     ManualBookingProposalForm,
+    GroupBookingAllocationConfirmationForm,
+    BookingInvitationResponseForm,
+    GroupBookingForm
 )
 from apps.core.forms import OperationForm
 
@@ -67,10 +74,23 @@ class StudentBookingMixin(LoginRequiredMixin):
             raise PermissionDenied("An active student account is required.")
         return super().dispatch(request, *args, **kwargs)
 
+    include_invitations = False
+
     def get_student_bookings(self):
-        return BookingRequest.objects.filter(
-            applicant__user_id=self.request.user.pk,
-        ).select_related("room__floor__building", "period")
+        user_id = self.request.user.pk
+        visible = Q(applicant__user_id=user_id)
+
+        if self.include_invitations:
+            invitation = BookingParticipant.objects.filter(
+                booking_id=OuterRef("pk"),
+                student__user_id=user_id,
+            )
+            visible |= Q(Exists(invitation))
+
+        return BookingRequest.objects.filter(visible).select_related(
+            "room__floor__building",
+            "period",
+        )
 
     @cached_property
     def booking(self):
@@ -94,7 +114,9 @@ class StudentBookingListView(StudentBookingMixin, ListView):
     template_name = "bookings/student/booking_list.html"
     context_object_name = "bookings"
     paginate_by = 25
-
+    
+    include_invitations = True
+    
     def get_queryset(self):
         return self.get_student_bookings().order_by("-submitted_at", "-pk")
 
@@ -102,7 +124,38 @@ class StudentBookingListView(StudentBookingMixin, ListView):
 class StudentBookingDetailView(StudentBookingMixin, DetailView):
     template_name = "bookings/student/booking_detail.html"
     context_object_name = "booking"
+    
+    include_invitations = True
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        booking = self.object
+        user_id = self.request.user.pk
+        is_applicant = booking.applicant.user_id == user_id
+        status = BookingRequest.Status
 
+        context["can_withdraw"] = (
+            is_applicant
+            and booking.closed_at is None
+            and booking.status in (
+                status.AWAITING_STUDENT_CONFIRMATION,
+                status.PENDING_ADMIN_REVIEW,
+                status.APPROVED,
+            )
+        )
+        context["can_respond_to_invitation"] = (
+            not is_applicant
+            and booking.roommate_group_id is not None
+            and booking.closed_at is None
+            and booking.status == status.AWAITING_STUDENT_CONFIRMATION
+            and BookingParticipant.objects.filter(
+                booking=booking,
+                student__user_id=user_id,
+                consent_status=BookingParticipant.ConsentStatus.PENDING,
+            ).exists()
+        )
+        return context
+    
     def get_object(self, queryset=None):
         return self.booking
 
@@ -303,7 +356,7 @@ class StaffBookingApproveView(StaffBookingOperationView):
 
     def form_valid(self, form):
         operation = (
-            BookingService.approve_group_automatic
+            BookingService.approve_group
             if self.booking.roommate_group_id is not None
             else BookingService.approve_solo
         )
@@ -434,7 +487,66 @@ class StaffBookingConfirmView(StaffBookingAllocationView):
             BookingService.confirm_solo_allocation,
             expected_bed_id=form.cleaned_data["expected_bed_id"].pk,
         )
-        
+  
+class StaffGroupBookingConfirmView(StaffBookingAllocationView):
+    heading = "Confirm group booking allocation"
+    form_class = GroupBookingAllocationConfirmationForm
+    strategy_permissions = StaffBookingConfirmView.strategy_permissions
+
+    @cached_property
+    def proposed_members(self):
+        return list(
+            self.allocation.members.select_related("student", "assigned_bed")
+            .order_by("pk")
+        )
+
+    def get_form_kwargs(self):
+        if self.booking.roommate_group_id is None:
+            raise Http404("This booking has no roommate group.")
+
+        kwargs = super().get_form_kwargs()
+        kwargs["booking_id"] = self.booking.pk
+        return kwargs
+
+    def get_initial(self):
+        initial = super().get_initial()
+
+        if self.request.method == "POST":
+            return initial
+
+        if (
+            self.booking.status != BookingRequest.Status.APPROVED
+            or self.booking.closed_at is not None
+            or self.allocation.status != AllocationRequest.Status.AWAITING_CONFIRMATION
+        ):
+            raise Http404("This group booking has no proposal awaiting confirmation.")
+
+        members = self.proposed_members
+        if len(members) < 2 or any(member.assigned_bed_id is None for member in members):
+            raise Http404("This group booking has no complete proposal to review.")
+
+        initial["reviewed_proposal"] = self.form_class.sign_proposal(
+            booking_id=self.booking.pk,
+            members=members,
+        )
+        return initial
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            group_confirmation=True,
+            proposed_members=(
+                self.proposed_members if self.request.method == "GET" else ()
+            ),
+            **kwargs,
+        )
+
+    def form_valid(self, form):
+        return self.submit_operation(
+            form,
+            BookingService.confirm_group_allocation,
+            expected_beds_by_student=form.cleaned_data["reviewed_proposal"],
+        )
+              
 class StaffBookingPeriodListView(StaffBookingMixin, ListView):
     """Show the booking periods for a building the signed-in staff can access."""
 
@@ -547,4 +659,62 @@ class StaffBookingPeriodUpdateView(StaffBookingPeriodFormView):
             building_id=self.building.pk,
             period_id=self.period.pk,
             **data,
+        )
+        
+class StudentGroupBookingCreateView(StudentBookingCreateView):
+    form_class = GroupBookingForm
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["groups"] = RoommateGroup.objects.filter(
+            organizer__user_id=self.request.user.pk,
+        ).order_by("name", "pk")
+        return kwargs
+
+    def form_valid(self, form):
+        data = form.cleaned_data
+        try:
+            self.created_booking = BookingService.submit_group(
+                actor=self.request.user,
+                group_id=data["group_id"].pk,
+                room_id=data["room_id"].pk,
+                period_id=data["period_id"].pk,
+                planned_check_in=data["planned_check_in"],
+            )
+        except DomainError as exc:
+            return self.handle_booking_error(form, exc)
+
+        # Redirect using the created booking, as the existing create view does.
+        return FormView.form_valid(self, form)
+
+
+class StudentBookingInvitationView(StudentBookingMixin, FormView):
+    template_name = "bookings/student/booking_invitation.html"
+    form_class = BookingInvitationResponseForm
+    include_invitations = True
+
+    def get_student_bookings(self):
+        return super().get_student_bookings().filter(
+            roommate_group__isnull=False,
+        ).exclude(applicant__user_id=self.request.user.pk)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(booking=self.booking, **kwargs)
+
+    def form_valid(self, form):
+        try:
+            BookingService.respond_to_group_invitation(
+                actor=self.request.user,
+                booking_id=self.booking.pk,
+                accept=form.cleaned_data["response"] == "accept",
+            )
+        except DomainError as exc:
+            return self.handle_booking_error(form, exc)
+
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse(
+            "bookings:student_booking_detail",
+            kwargs={"pk": self.booking.pk},
         )

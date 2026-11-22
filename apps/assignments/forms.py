@@ -2,6 +2,7 @@ from django import forms
 from django.forms import BaseFormSet, formset_factory
 from django.core import signing
 
+# MODELS
 from apps.accommodations.models import Bed, Building
 from apps.profiles.student.models.student_models import Student
 

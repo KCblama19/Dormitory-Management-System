@@ -27,3 +27,9 @@ staticfiles/
 
 # CSV files
 student.csv
+
+# Agents & Skills
+.agents/
+.agents
+.skills-lock.json
+skills-lock.json

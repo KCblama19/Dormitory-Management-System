@@ -15,6 +15,9 @@ from apps.bookings.views import (
     StaffBookingPeriodListView,
     StaffBookingPeriodCreateView,
     StaffBookingPeriodUpdateView,
+    StaffGroupBookingConfirmView,
+    StudentGroupBookingCreateView,
+    StudentBookingInvitationView,
 )
 
 
@@ -77,5 +80,20 @@ urlpatterns = [
         "staff/buildings/<str:building_pk>/periods/<str:period_pk>/edit/",
         StaffBookingPeriodUpdateView.as_view(),
         name="staff_booking_period_update",
+    ),
+    path(
+        "staff/buildings/<str:building_pk>/<str:pk>/confirm-group/",
+        StaffGroupBookingConfirmView.as_view(),
+        name="staff_booking_confirm_group",
+    ),
+        path(
+        "group/new/",
+        StudentGroupBookingCreateView.as_view(),
+        name="student_group_booking_create",
+    ),
+    path(
+        "<str:pk>/invitation/",
+        StudentBookingInvitationView.as_view(),
+        name="student_booking_invitation",
     ),
 ]
