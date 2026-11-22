@@ -40,6 +40,16 @@ from apps.profiles.views.student.enrollment_views import (
     EnrollmentUpdateView,
 )
 
+# CAMPUS ASSIGNMENT VIES
+from apps.profiles.views.student.campus_assignment_views import (
+    CampusArrivalView,
+    CampusAssignmentCreateView,
+    CampusAssignmentDetailView,
+    CampusAssignmentEndView,
+    CampusAssignmentListView,
+    CampusAssignmentTransferView,
+)
+
 app_name = "profiles"
 
 urlpatterns = [
@@ -180,4 +190,16 @@ urlpatterns = [
         EnrollmentEndView.as_view(action="withdraw"),
         name="enrollment-withdraw",
     ),
+    
+    # CAMPUS ASSIGNMENT
+    path("", CampusAssignmentListView.as_view(), name="campus-assignment-list"),
+    path("new/", CampusAssignmentCreateView.as_view(), name="campus-assignment-create"),
+    path("<int:pk>/", CampusAssignmentDetailView.as_view(), name="campus-assignment-detail"),
+    path(
+        "<int:pk>/transfer/",
+        CampusAssignmentTransferView.as_view(),
+        name="campus-assignment-transfer",
+    ),
+    path("<int:pk>/end/", CampusAssignmentEndView.as_view(), name="campus-assignment-end"),
+    path("<int:pk>/arrival/", CampusArrivalView.as_view(), name="campus-assignment-arrival"),
 ]

@@ -1,215 +1,220 @@
-from typing import Any
-from django.db import transaction
+from datetime import date, datetime
+
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 
-# MODELS
-from apps.profiles.student.models.campus_assignment import StudentAssignCampus
-
-# POLICIES
+from apps.accounts.models import User
+from apps.accommodations.models import Campus
+from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
-
-# APPLICATION EXCEPTIONS
-from apps.core.exceptions import (
-    ValidationError,
-    ConflictError,
-    PermissionDenied,
-)
+from apps.profiles.student.models.academic_year import AcademicYear
+from apps.profiles.student.models.campus_assignment import StudentAssignCampus
+from apps.profiles.student.models.student_models import Student
 
 
 class CampusAssignmentService:
+    """Manage academic campus placement and actual arrival records."""
 
     @staticmethod
     @transaction.atomic
     def assign_student(
         *,
-        actor: Any,
-        student: Any,
-        campus: Any,
-        academic_year: str,
-        start_date: Any,
-        campus_arrival_date: Any,
-        reason: str="",
+        actor: User,
+        student: Student,
+        campus: Campus,
+        academic_year: AcademicYear,
+        start_date: date,
+        campus_arrival_date: datetime | None = None,
+        reason: str = "",
     ) -> StudentAssignCampus:
-        """
-        Assign a student to a campus for a specific academic 
-        year.
-        
-        Raises:
-            ConflictError: If the student already has an
-                           active assignment.
-            ValidationError: If model field validation fails.
-        """
-        if not AcademicPolicy.can_create_campus_assignment(
-            actor
-        ):
-            raise PermissionDenied(
-                "This action is reserve for admin"
-            )
-            
-        existing = (
-            StudentAssignCampus.objects
-            .for_student(student)
-            .for_academic_year(academic_year)
-            .active()
-            .first()
+        """Create a campus placement, with arrival left blank until known."""
+        if not AcademicPolicy.can_create_campus_assignment(actor):
+            raise PermissionDenied("You do not have permission to assign students to a campus.")
+
+        CampusAssignmentService._lock_student(student.pk)
+        CampusAssignmentService._validate_arrival(campus_arrival_date)
+        if not AcademicYear.objects.active().filter(pk=academic_year.pk).exists():
+            raise ValidationError({"academic_year": ["Select an active academic year."]})
+        if not Campus.objects.active().filter(pk=campus.pk).exists():
+            raise ValidationError({"campus": ["Select an active campus."]})
+
+        assignments = StudentAssignCampus.objects.for_student(student).for_academic_year(
+            academic_year
         )
+        if assignments.active().exists():
+            raise ConflictError("This student already has an active campus assignment for this year.")
 
-        if existing:
-            raise ConflictError(
-                "Student already has an active campus assignment "
-                "for this academic year."
+        return CampusAssignmentService._save(
+            StudentAssignCampus(
+                student=student,
+                campus=campus,
+                academic_year=academic_year,
+                start_date=start_date,
+                campus_arrival_date=campus_arrival_date,
+                reason=reason.strip(),
             )
-
-        assignment = StudentAssignCampus(
-            student=student,
-            campus=campus,
-            academic_year=academic_year,
-            start_date=start_date,
-            campus_arrival_date=campus_arrival_date,
-            status=StudentAssignCampus.AssignmentStatus.ACTIVE,
-            reason=reason,
         )
-
-        try:
-            assignment.full_clean()
-            assignment.save()
-        except DjangoValidationError as exc:
-            raise ValidationError(exc.message_dict)
-
-        return assignment
 
     @staticmethod
     @transaction.atomic
     def transfer_student(
         *,
-        actor,
-        student,
-        new_campus,
-        academic_year,
-        start_date,
-        campus_arrival_date,
-        reason="",
-    ):
-        """
-        Transfers a student from their current campus to a
-        new campus.
-        Uses select_for_related() to prevent concurrent
-        modification race conditions.
-        
-        Raises:
-            ConflictError: If student has no active assignment
-                           or is already on the target campus
-            ValidationError: If model field validation fails 
-        """
-        if not AcademicPolicy.can_transfer_campus_assignment(
-            actor,
-        ):
-            raise PermissionDenied(
-                "This action is reserve for admin"
-            )
-        
+        actor: User,
+        student: Student,
+        new_campus: Campus,
+        academic_year: AcademicYear,
+        start_date: date,
+        campus_arrival_date: datetime | None = None,
+        reason: str = "",
+        expected_assignment_id: int | None = None,
+    ) -> StudentAssignCampus:
+        """Close the current placement and create the destination placement atomically."""
+        if not AcademicPolicy.is_global_admin(actor):
+            raise PermissionDenied("You do not have permission to transfer campus assignments.")
+
+        CampusAssignmentService._lock_student(student.pk)
         current = (
-            StudentAssignCampus.objects
-            .for_student(student)
+            StudentAssignCampus.objects.for_student(student)
             .for_academic_year(academic_year)
             .active()
             .select_for_update()
             .first()
         )
-
-        if not current:
-            raise ConflictError(
-                "Student does not have an active campus assignment."
-            )
-
+        if current is None:
+            raise ConflictError("This student no longer has an active campus assignment for this year.")
+        if not AcademicPolicy.can_transfer_campus_assignment(actor, current):
+            raise PermissionDenied("You do not have permission to transfer this campus assignment.")
+        if expected_assignment_id is not None and current.pk != expected_assignment_id:
+            raise ConflictError("This campus assignment has changed. Open the current assignment.")
         if current.campus_id == new_campus.pk:
-            raise ConflictError(
-                "Student is already assigned to this campus."
+            raise ConflictError("This student is already assigned to the destination campus.")
+        if start_date <= current.start_date:
+            raise ValidationError(
+                {"start_date": ["The transfer date must be after the current assignment start date."]}
             )
+        if not Campus.objects.active().filter(pk=new_campus.pk).exists():
+            raise ValidationError({"new_campus": ["Select an active destination campus."]})
+        CampusAssignmentService._validate_arrival(campus_arrival_date)
 
-        current.status = (
-            StudentAssignCampus.AssignmentStatus.TRANSFERRED
-        )
+        current.status = StudentAssignCampus.AssignmentStatus.TRANSFERRED
         current.end_date = start_date
+        CampusAssignmentService._save(current, ("status", "end_date"))
 
-        current.full_clean()
-        current.save(
-            update_fields=[
-                "status",
-                "end_date",
-            ]
+        return CampusAssignmentService._save(
+            StudentAssignCampus(
+                student=student,
+                campus=new_campus,
+                academic_year=academic_year,
+                start_date=start_date,
+                campus_arrival_date=campus_arrival_date,
+                reason=reason.strip(),
+            )
         )
-
-        new_assignment = StudentAssignCampus(
-            student=student,
-            campus=new_campus,
-            academic_year=academic_year,
-            start_date=start_date,
-            campus_arrival_date=campus_arrival_date,
-            status=StudentAssignCampus.AssignmentStatus.ACTIVE,
-            reason=reason,
-        )
-
-        try:
-            new_assignment.full_clean()
-            new_assignment.save()
-        except DjangoValidationError as exc:
-            raise ValidationError(exc.message_dict)
-
-        return new_assignment
 
     @staticmethod
     @transaction.atomic
     def end_assignment(
         *,
-        actor,
-        assignment,
-        end_date,
-        reason=None,
-    ):
-        """
-        Ends an active campus assignment.
-        
-        Raises:
-            ConflictError: If the assignment is not currently
-                           active.
-            ValidationError: If the end date is before or
-                             equal to the start date.
-        """
-        if not AcademicPolicy.can_end_campus_assignment(
-            actor,
-        ):
-            raise PermissionDenied(
-                "This action is reserved for admin"
-            )
-            
-        if assignment.status != (
-            StudentAssignCampus.AssignmentStatus.ACTIVE
-        ):
-            raise ConflictError(
-                "Only active campus assignments can be ended."
-            )
+        actor: User,
+        assignment: StudentAssignCampus,
+        end_date: date,
+        reason: str | None = None,
+    ) -> StudentAssignCampus:
+        """End an active placement on its effective end date."""
+        if not AcademicPolicy.can_end_campus_assignment(actor, assignment):
+            raise PermissionDenied("You do not have permission to end this campus assignment.")
 
-        if end_date <= assignment.start_date:
+        assignment = CampusAssignmentService._lock_assignment(assignment)
+        if assignment.status != StudentAssignCampus.AssignmentStatus.ACTIVE:
+            raise ConflictError("Only active campus assignments can be ended.")
+        if end_date is None or end_date <= assignment.start_date:
             raise ValidationError(
-                "Assignment end date must be after start date."
+                {"end_date": ["Assignment end date must be after the assignment start date."]}
             )
 
-        assignment.status = (
-            StudentAssignCampus.AssignmentStatus.ENDED
-        )
+        assignment.status = StudentAssignCampus.AssignmentStatus.ENDED
         assignment.end_date = end_date
-        
         if reason is not None:
             assignment.reason = reason.strip()
 
-        assignment.full_clean()
-        assignment.save(
-            update_fields=[
-                "status",
-                "end_date",
-                "reason",
-            ]
-        )
+        return CampusAssignmentService._save(assignment, ("status", "end_date", "reason"))
+
+    @staticmethod
+    @transaction.atomic
+    def record_arrival(
+        *,
+        actor: User,
+        assignment: StudentAssignCampus,
+        campus_arrival_date: datetime,
+    ) -> StudentAssignCampus:
+        """Record or correct the time a student actually arrived at the campus."""
+        if not AcademicPolicy.can_record_campus_arrival(actor, assignment):
+            raise PermissionDenied("You do not have permission to record this campus arrival.")
+        if campus_arrival_date is None:
+            raise ValidationError({"campus_arrival_date": ["Enter the actual arrival date and time."]})
+        CampusAssignmentService._validate_arrival(campus_arrival_date)
+
+        assignment = CampusAssignmentService._lock_assignment(assignment)
+        if assignment.campus_arrival_date == campus_arrival_date:
+            return assignment
+
+        assignment.campus_arrival_date = campus_arrival_date
+        return CampusAssignmentService._save(assignment, ("campus_arrival_date",))
+
+    @staticmethod
+    def _validate_arrival(value: datetime | None) -> None:
+        """Accept an actual timestamp in the project's timezone configuration."""
+        if value is None:
+            return
+        if not isinstance(value, datetime):
+            raise ValidationError({"campus_arrival_date": ["Enter both the arrival date and time."]})
+
+        now = timezone.now()
+        if timezone.is_aware(value) != timezone.is_aware(now):
+            raise ValidationError(
+                {"campus_arrival_date": ["Use an arrival time with the project's timezone setting."]}
+            )
+        if value > now:
+            raise ValidationError({"campus_arrival_date": ["Actual arrival cannot be in the future."]})
+
+    @staticmethod
+    def _lock_student(student_id: int) -> None:
+        """Serialize campus assignment changes for a student."""
+        try:
+            Student.objects.select_for_update().only("pk").get(pk=student_id)
+        except Student.DoesNotExist as exc:
+            raise NotFoundError("This student no longer exists.") from exc
+
+    @staticmethod
+    def _lock_assignment(assignment: StudentAssignCampus) -> StudentAssignCampus:
+        """Lock the student before locking and reloading the campus assignment."""
+        CampusAssignmentService._lock_student(assignment.student_id)
+        try:
+            return StudentAssignCampus.objects.select_for_update().get(
+                pk=assignment.pk, student_id=assignment.student_id
+            )
+        except StudentAssignCampus.DoesNotExist as exc:
+            raise NotFoundError("This campus assignment no longer exists.") from exc
+
+    @staticmethod
+    def _save(
+        assignment: StudentAssignCampus, fields: tuple[str, ...] = ()
+    ) -> StudentAssignCampus:
+        """Validate the assignment and report a concurrent active-placement conflict."""
+        try:
+            assignment.full_clean()
+            assignment.save(update_fields=(*fields, "updated_at") if fields else None)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
+        except IntegrityError as exc:
+            diagnostics = getattr(exc.__cause__, "diag", None)
+            if getattr(diagnostics, "constraint_name", None) == (
+                "one_active_campus_per_student_per_year"
+            ):
+                raise ConflictError(
+                    "This student already has an active campus assignment for this year."
+                ) from exc
+            raise
 
         return assignment
