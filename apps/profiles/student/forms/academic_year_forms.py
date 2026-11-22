@@ -1,58 +1,33 @@
 from django import forms
 
-# MODELS
+from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.academic_year import AcademicYear
-
-# SHARED UTILITY FORM
-from apps.core.forms import StyledFormMixin, OperationForm
 
 
 class AcademicYearForm(StyledFormMixin, forms.ModelForm):
-    """
-    Create or edit an academic year.
-
-    Cross-field date validation is performed here for immediate user
-    feedback. The model and database constraints remain authoritative.
-    """
+    """Edit academic year data, including flags for existing callers."""
 
     class Meta:
         model = AcademicYear
-        fields = (
-            "name",
-            "start_date",
-            "end_date",
-            "is_current",
-            "is_active",
-        )
+        fields = ("name", "start_date", "end_date", "is_current", "is_active")
         widgets = {
             "start_date": forms.DateInput(
-                attrs={"type": "date"},
+                format="%Y-%m-%d", attrs={"type": "date"}
             ),
             "end_date": forms.DateInput(
-                attrs={"type": "date"},
+                format="%Y-%m-%d", attrs={"type": "date"}
             ),
         }
 
-    def clean(self):
-        cleaned_data = super().clean()
 
-        start_date = cleaned_data.get("start_date")
-        end_date = cleaned_data.get("end_date")
+class AcademicYearDetailsForm(AcademicYearForm):
+    """Collect the name and dates for the academic year management pages."""
 
-        if start_date and end_date and end_date <= start_date:
-            self.add_error(
-                "end_date",
-                "The end date must be after the start date.",
-            )
-
-        return cleaned_data
+    class Meta(AcademicYearForm.Meta):
+        fields = ("name", "start_date", "end_date")
 
 
 class SetAcademicYearCurrentForm(OperationForm):
-    """
-    Form for explicitly making an academic year current.
-    """
+    """Select an active academic year in workflows that use a picker."""
 
-    academic_year = forms.ModelChoiceField(
-        queryset=AcademicYear.objects.active(),
-    )
+    academic_year = forms.ModelChoiceField(queryset=AcademicYear.objects.active())

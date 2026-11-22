@@ -3,6 +3,18 @@ from django.urls import path
 from apps.profiles.views.student.academic_year_views import (
     AcademicYearListView,
     AcademicYearCreateView,
+    AcademicYearStatusView,
+    AcademicYearUpdateView,
+)
+
+from apps.profiles.views.student.student_views import (
+    StudentCreateView,
+    StudentDetailView,
+    StudentEligibilityView,
+    StudentListView,
+    StudentSelfView,
+    StudentStatusView,
+    StudentUpdateView,
 )
 
 app_name = "profiles"
@@ -17,5 +29,68 @@ urlpatterns = [
         "academic-years/create",
         AcademicYearCreateView.as_view(),
         name="academic_year_create",
-    )
+    ),
+    path(
+        "academic-years/<int:pk>/edit/",
+        AcademicYearUpdateView.as_view(),
+        name="academic-year-update",
+    ),
+    path(
+        "academic-years/<int:pk>/activate/",
+        AcademicYearStatusView.as_view(action="activate"),
+        name="academic-year-activate",
+    ),
+    path(
+        "academic-years/<int:pk>/deactivate/",
+        AcademicYearStatusView.as_view(action="deactivate"),
+        name="academic-year-deactivate",
+    ),
+    path(
+        "academic-years/<int:pk>/set-current/",
+        AcademicYearStatusView.as_view(action="set-current"),
+        name="academic-year-set-current",
+    ),
+    
+    # STUDENT URLS
+    path("", StudentListView.as_view(), name="student-list"),
+    path("me/", StudentSelfView.as_view(), name="student-self"),
+    path("new/", StudentCreateView.as_view(), name="student-create"),
+    path("<int:pk>/", StudentDetailView.as_view(), name="student-detail"),
+    path("<int:pk>/edit/", StudentUpdateView.as_view(), name="student-update"),
+    path("<int:pk>/eligibility/", StudentEligibilityView.as_view(), name="student-eligibility"),
+    path(
+        "<int:pk>/accept/",
+        StudentStatusView.as_view(action="accept"),
+        name="student-accept",
+    ),
+    path(
+        "<int:pk>/reject/",
+        StudentStatusView.as_view(action="reject"),
+        name="student-reject",
+    ),
+    path(
+        "<int:pk>/withdraw/",
+        StudentStatusView.as_view(action="withdraw"),
+        name="student-withdraw",
+    ),
+    path(
+        "<int:pk>/account/activate/",
+        StudentStatusView.as_view(action="activate-account"),
+        name="student-activate-account",
+    ),
+    path(
+        "<int:pk>/account/deactivate/",
+        StudentStatusView.as_view(action="deactivate-account"),
+        name="student-deactivate-account",
+    ),
+    path(
+        "<int:pk>/account/suspend/",
+        StudentStatusView.as_view(action="suspend-account"),
+        name="student-suspend-account",
+    ),
+    path(
+        "<int:pk>/account/restore/",
+        StudentStatusView.as_view(action="restore-account"),
+        name="student-restore-account",
+    ),
 ]

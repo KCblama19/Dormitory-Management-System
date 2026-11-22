@@ -11,6 +11,8 @@ from apps.core.models.gender_model import Gender
 # Dormitory Models
 from apps.accommodations.models.building.building_model import Building
 
+# QUERYSETS
+from apps.profiles.staff.models.managers.staffQuerySet import StaffQuerySet
 
 class Staff(TimeStampModel):
     """
@@ -92,6 +94,8 @@ class Staff(TimeStampModel):
         verbose_name=_("status"),
         help_text=_("Whether the staff member is currently active."),
     )
+    
+    objects = StaffQuerySet.as_manager()
 
     class Meta:
         app_label = "profiles"

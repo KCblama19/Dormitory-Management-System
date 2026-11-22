@@ -118,28 +118,22 @@ class StudentQueryset(models.QuerySet):
         )
         
     def for_campus(self, campus):
-        """
-        Return students currently assigned to the
-        specified campus
-        """
-        campus_id = getattr(campus, "pk", campus)
+        """Return students with an active assignment to the given campus."""
         
+        campus_id = getattr(campus, "pk", campus)
         return self.filter(
             campus_assignments__campus_id=campus_id,
-            campus_assignments_status="ACTIVE",
-        ).distinct()
-        
-    def for_academic_year(self, academic_year):
-        """
-        Return students with an active campus assignment
-        for the specified academic year.
-        """
-        academic_year_id = getattr(academic_year, "pk", academic_year)
-        
-        return self.filter(
-            campus_assignments_academic_year_id=academic_year_id,
             campus_assignments__status="ACTIVE",
-        )
+        ).distinct()
+
+    def for_academic_year(self, academic_year):
+        """Return students with an active assignment in the given year."""
+        
+        academic_year_id = getattr(academic_year, "pk", academic_year)
+        return self.filter(
+            campus_assignments__academic_year_id=academic_year_id,
+            campus_assignments__status="ACTIVE",
+        ).distinct()
         
     def search(self, term):
         """

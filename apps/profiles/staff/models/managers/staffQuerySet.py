@@ -65,6 +65,7 @@ class StaffQuerySet(models.QuerySet):
         )
 
     def with_user(self):
+        """Load the account associated with each staff profile."""
         return self.select_related(
             "user", None,
         )

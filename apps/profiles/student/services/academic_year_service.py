@@ -1,137 +1,169 @@
-from django.db import transaction
+from datetime import date
+
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 
-# MODELS
-from apps.profiles.student.models.academic_year import AcademicYear
-
-# POLICIES
-from apps.core.policies import AcademicPolicy
-
-# Application Exceptions
 from apps.core.exceptions import (
-    ValidationError,
     ConflictError,
     NotFoundError,
     PermissionDenied,
+    ValidationError,
 )
+from apps.core.policies import AcademicPolicy
+from apps.profiles.student.models.academic_year import AcademicYear
 
 
 class AcademicYearService:
+    """Manage academic years and their administrative status changes."""
 
     @staticmethod
     @transaction.atomic
-    def create(*, actor,
-        name,
-        start_date,
-        end_date,
-        is_active=True,
-        is_current=False,
-    ):
+    def create(
+        *,
+        actor: AbstractBaseUser,
+        name: str,
+        start_date: date,
+        end_date: date,
+        is_active: bool = True,
+        is_current: bool = False,
+    ) -> AcademicYear:
+        """Create an academic year and optionally make it current."""
         if not AcademicPolicy.can_create_academic_year(actor):
-            raise PermissionDenied(
-                "You do not have permission to create academic years"
-            )
-            
-        if not name or not name.strip():
-            raise ValidationError("Academic year name is required.")
+            raise PermissionDenied("You do not have permission to create academic years.")
 
-        if end_date <= start_date:
-            raise ValidationError(
-                "Academic year end date must be after start date."
-            )
+        year = AcademicYear(
+            name=(name or "").strip(),
+            start_date=start_date,
+            end_date=end_date,
+            is_active=is_active,
+        )
+        AcademicYearService._save_details(year)
 
-        if AcademicYear.objects.filter(name=name).exists():
-            raise ConflictError(
-                f"Academic year '{name}' already exists."
-            )
+        if is_current:
+            AcademicYearService._make_current(year)
 
-        with transaction.atomic():
-
-            if is_current:
-                AcademicYear.objects.filter(
-                    is_current=True
-                ).update(is_current=False)
-
-            academic_year = AcademicYear(
-                name=name.strip(),
-                start_date=start_date,
-                end_date=end_date,
-                is_active=is_active,
-                is_current=is_current,
-            )
-
-            try:
-                academic_year.full_clean()
-                academic_year.save()
-            except DjangoValidationError as exc:
-                raise ValidationError(exc.message_dict)
-
-            return academic_year
-
-    @staticmethod
-    def activate(*, actor, academic_year):
-        if not AcademicPolicy.can_activate_academic_year(
-            actor,
-            academic_year,
-        ):
-            raise PermissionDenied(
-                "You do not have permission to activate this"
-                "academic year"
-            )
-        academic_year.is_active = True
-        academic_year.full_clean()
-        academic_year.save(update_fields=["is_active"])
-        
-        return academic_year
-
-    @staticmethod
-    def deactivate(*, actor, academic_year):
-        if not AcademicPolicy.can_deactivate_academic_year(
-            actor, academic_year,
-        ):
-            raise PermissionDenied(
-                "You do not have permission to deactivate"
-                "this academic year."
-            )
-            
-        if academic_year.is_current:
-            raise ConflictError(
-                "The current academic year cannot be deactivated."
-            )
-
-        academic_year.is_active = False
-        academic_year.full_clean()
-        academic_year.save(update_fields=["is_active"])
-
-        return academic_year
+        return year
 
     @staticmethod
     @transaction.atomic
-    def set_current(*, actor, academic_year):
-        
-        if not AcademicPolicy.can_set_current_academic_year(
-            actor, academic_year,
-        ):
+    def update(
+        *,
+        actor: AbstractBaseUser,
+        academic_year: AcademicYear,
+        name: str,
+        start_date: date,
+        end_date: date,
+    ) -> AcademicYear:
+        """Update the name and dates while preserving the current status."""
+        if not AcademicPolicy.can_update_academic_year(actor, academic_year):
+            raise PermissionDenied("You do not have permission to edit this academic year.")
+
+        year = AcademicYearService._lock(academic_year)
+        year.name = (name or "").strip()
+        year.start_date = start_date
+        year.end_date = end_date
+        AcademicYearService._save_details(year)
+        return year
+
+    @staticmethod
+    @transaction.atomic
+    def activate(
+        *, actor: AbstractBaseUser, academic_year: AcademicYear
+    ) -> AcademicYear:
+        """Make an academic year available for use."""
+        if not AcademicPolicy.can_activate_academic_year(actor, academic_year):
+            raise PermissionDenied("You do not have permission to activate this academic year.")
+
+        year = AcademicYearService._lock(academic_year)
+        if not year.is_active:
+            year.is_active = True
+            year.save(update_fields=["is_active", "updated_at"])
+        return year
+
+    @staticmethod
+    @transaction.atomic
+    def deactivate(
+        *, actor: AbstractBaseUser, academic_year: AcademicYear
+    ) -> AcademicYear:
+        """Deactivate a year after checking its current status in the database."""
+        if not AcademicPolicy.can_deactivate_academic_year(actor, academic_year):
+            raise PermissionDenied("You do not have permission to deactivate this academic year.")
+
+        year = AcademicYearService._lock(academic_year)
+        if year.is_current:
+            raise ConflictError("The current academic year cannot be deactivated.")
+
+        if year.is_active:
+            year.is_active = False
+            year.save(update_fields=["is_active", "updated_at"])
+        return year
+
+    @staticmethod
+    @transaction.atomic
+    def set_current(
+        *, actor: AbstractBaseUser, academic_year: AcademicYear
+    ) -> AcademicYear:
+        """Make an active year current and clear the previous current year."""
+        if not AcademicPolicy.can_set_current_academic_year(actor, academic_year):
             raise PermissionDenied(
-                "You do not have permission to change the "
-                "the current academic year."
-            )
-            
-        if not academic_year.is_active:
-            raise ValidationError(
-                "Only an active academic year can become current."
+                "You do not have permission to change the current academic year."
             )
 
-        AcademicYear.objects.filter(
-            is_current=True
-        ).exclude(
-            pk=academic_year.pk
-        ).update(
-            is_current=False
-        )
+        year = AcademicYearService._lock(academic_year)
+        AcademicYearService._make_current(year)
+        return year
 
-        academic_year.is_current = True
-        academic_year.full_clean()
-        academic_year.save(update_fields=["is_current"])
+    @staticmethod
+    def _lock(academic_year: AcademicYear) -> AcademicYear:
+        """Reload the target inside the caller's transaction and lock its row."""
+        try:
+            return AcademicYear.objects.select_for_update().get(pk=academic_year.pk)
+        except AcademicYear.DoesNotExist as exc:
+            raise NotFoundError("This academic year no longer exists.") from exc
 
-        return academic_year
+    @staticmethod
+    def _save_details(year: AcademicYear) -> None:
+        """Validate calendar details and report a concurrent duplicate name."""
+        duplicate_name = AcademicYear.objects.filter(name=year.name).exclude(pk=year.pk)
+
+        if duplicate_name.exists():
+            raise ConflictError(f"Academic year '{year.name}' already exists.")
+
+        try:
+            year.full_clean()
+            with transaction.atomic():
+                if year.pk is None:
+                    year.save()
+                else:
+                    year.save(update_fields=["name", "start_date", "end_date", "updated_at"])
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
+        except IntegrityError as exc:
+            if duplicate_name.exists():
+                raise ConflictError(f"Academic year '{year.name}' already exists.") from exc
+            raise
+
+    @staticmethod
+    def _make_current(year: AcademicYear) -> None:
+        """Switch the current year inside the transaction that owns the target."""
+        if not year.is_active:
+            raise ValidationError("Only an active academic year can become current.")
+        if year.is_current:
+            return
+
+        try:
+            AcademicYear.objects.current().update(
+                is_current=False,
+                updated_at=timezone.now(),
+            )
+            year.is_current = True
+            year.save(update_fields=["is_current", "updated_at"])
+        except IntegrityError as exc:
+            # A concurrent switch may commit a different current year before
+            # this transaction saves. The unique constraint decides the winner.
+            diagnostics = getattr(exc.__cause__, "diag", None)
+            if getattr(diagnostics, "constraint_name", None) == "only_one_current_academic_year":
+                raise ConflictError("The current academic year changed. Please try again.") from exc
+            raise

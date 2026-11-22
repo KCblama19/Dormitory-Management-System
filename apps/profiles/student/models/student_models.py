@@ -10,30 +10,31 @@ from django_countries.fields import CountryField
 from apps.core.abstract_models.timestamp_models import TimeStampModel
 
 # Manager
-from apps.profiles.student.models.managers.manager import StudentQueryset
-"""
-This Model tracks an individual student's personal 
-identity profile, admission status, and 
-campus housing eligibility state.
+from apps.profiles.student.models.managers.studentQuerySet import StudentQueryset
 
-    - Primary Function: Serves as the central profile 
-      for an individual student, holding personal 
-      identification and housing eligibility states.
-
-    - Key Features:
-        - Links to the user account system and records 
-          core personal details (names, gender, 
-          nationality).
-
-        - Tracks overall university admission status 
-          and campus housing eligibility.
-
-        - Provides quick access to a student's 
-          active program, campus location, and 
-          year of study for the current academic year.
-"""
 
 class Student(TimeStampModel):
+    """
+    This Model tracks an individual student's personal 
+    identity profile, admission status, and 
+    campus housing eligibility state.
+
+        - Primary Function: Serves as the central profile 
+        for an individual student, holding personal 
+        identification and housing eligibility states.
+
+        - Key Features:
+            - Links to the user account system and records 
+            core personal details (names, gender, 
+            nationality).
+
+            - Tracks overall university admission status 
+            and campus housing eligibility.
+
+            - Provides quick access to a student's 
+            active program, campus location, and 
+            year of study for the current academic year.
+    """
 
     # Enumerators
     class EligibilityStatus(models.TextChoices):

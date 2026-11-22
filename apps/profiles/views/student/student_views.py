@@ -1,0 +1,228 @@
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied as HttpPermissionDenied
+from django.db.models import QuerySet
+from django.forms.forms import BaseForm
+from django.http import Http404, HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.utils.functional import cached_property
+from django.views import View
+from django.views.generic import DetailView, FormView, ListView, UpdateView
+
+from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
+from apps.core.policies import StudentPolicy
+from apps.profiles.student.forms.student_profile_forms import (
+    ChangeStudentEligibilityForm,
+    CreateStudentProfileForm,
+    EditStudentProfileForm,
+)
+from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.student_service import StudentService
+
+
+class StudentAdminMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Limit administrative student pages to active global admins."""
+
+    def test_func(self) -> bool:
+        return StudentPolicy.is_global_admin(self.request.user)
+
+
+class StudentListView(StudentAdminMixin, ListView):
+    """Search the administrative list of student profiles."""
+
+    template_name = "profiles/students/list.html"
+    context_object_name = "students"
+    paginate_by = 25
+
+    @cached_property
+    def search_term(self) -> str:
+        return self.request.GET.get("q", "").strip()
+
+    def get_queryset(self) -> QuerySet[Student]:
+        students = Student.objects.with_user().order_by("last_name", "first_name", "pk")
+        return students.search(self.search_term) if self.search_term else students
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        context["search_term"] = self.search_term
+        return context
+
+
+class StudentObjectMixin(LoginRequiredMixin):
+    """Scope profile lookups before the view loads a student record."""
+
+    def get_queryset(self) -> QuerySet[Student]:
+        actor = self.request.user
+        students = Student.objects.with_user()
+        if StudentPolicy.is_global_admin(actor):
+            return students
+        if StudentPolicy.is_student_account(actor):
+            return students.filter(user_id=actor.pk)
+        raise HttpPermissionDenied
+
+
+class StudentSelfView(StudentObjectMixin, View):
+    """Redirect a student to their profile without exposing lookup controls."""
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        if not StudentPolicy.is_student_account(request.user):
+            raise HttpPermissionDenied
+
+        student = get_object_or_404(self.get_queryset())
+        return redirect("profiles:student-detail", pk=student.pk)
+
+
+class StudentDetailView(StudentObjectMixin, DetailView):
+    """Display a profile to its owner or to a global admin."""
+
+    template_name = "profiles/students/detail.html"
+    context_object_name = "student"
+
+    def get_object(self, queryset=None) -> Student:
+        student = super().get_object(queryset)
+        if not StudentPolicy.can_view_student(self.request.user, student):
+            raise HttpPermissionDenied
+        return student
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        context["can_manage_student"] = StudentPolicy.can_manage_student(
+            self.request.user, self.object
+        )
+        context["can_edit_student"] = (
+            context["can_manage_student"]
+            or StudentPolicy.can_update_own_profile(self.request.user, self.object)
+        )
+        return context
+
+
+class StudentFormMixin:
+    """Translate service outcomes into form errors or a profile redirect."""
+
+    template_name = "profiles/students/form.html"
+
+    def form_valid(self, form: BaseForm) -> HttpResponse:
+        try:
+            student = self.save_student(form)
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+        except (ConflictError, ValidationError) as exc:
+            if isinstance(exc.message, dict):
+                for field, errors in exc.message.items():
+                    form.add_error(field if field in form.fields else None, errors)
+            else:
+                form.add_error(None, exc.message)
+            return self.form_invalid(form)
+
+        return redirect("profiles:student-detail", pk=student.pk)
+
+    def save_student(self, form: BaseForm) -> Student:
+        """Persist the operation represented by the validated form."""
+        raise NotImplementedError
+
+
+class StudentCreateView(StudentAdminMixin, StudentFormMixin, FormView):
+    """Link a new student profile to an account that already exists."""
+
+    form_class = CreateStudentProfileForm
+    extra_context = {"title": "Add student profile"}
+
+    def test_func(self) -> bool:
+        return StudentPolicy.can_create_student(self.request.user)
+
+    def save_student(self, form: BaseForm) -> Student:
+        user = form.cleaned_data["user"]
+        return StudentService.create_student(
+            actor=self.request.user,
+            student_id=user.student_id,
+            **form.cleaned_data,
+        )
+
+
+class StudentUpdateView(StudentObjectMixin, StudentFormMixin, UpdateView):
+    """Edit the permitted personal fields through StudentService."""
+
+    form_class = EditStudentProfileForm
+    extra_context = {"title": "Edit student profile"}
+
+    def get_object(self, queryset=None) -> Student:
+        student = super().get_object(queryset)
+        actor = self.request.user
+        if not (
+            StudentPolicy.can_update_own_profile(actor, student)
+            or StudentPolicy.can_manage_student(actor, student)
+        ):
+            raise HttpPermissionDenied
+        return student
+
+    def save_student(self, form: BaseForm) -> Student:
+        return StudentService.update_profile(
+            actor=self.request.user,
+            student=self.object,
+            **form.cleaned_data,
+        )
+
+
+class StudentEligibilityView(StudentAdminMixin, StudentFormMixin, FormView):
+    """Change the housing eligibility status of the student in the URL."""
+
+    form_class = ChangeStudentEligibilityForm
+    extra_context = {"title": "Change housing eligibility"}
+
+    @cached_property
+    def student(self) -> Student:
+        return get_object_or_404(Student, pk=self.kwargs["pk"])
+
+    def test_func(self) -> bool:
+        return super().test_func() and StudentPolicy.can_set_eligibility(
+            self.request.user, self.student
+        )
+
+    def get_initial(self) -> dict:
+        return {"eligibility_status": self.student.eligibility_status}
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        context["student"] = self.student
+        return context
+
+    def save_student(self, form: BaseForm) -> Student:
+        return StudentService.set_eligibility(
+            actor=self.request.user,
+            student=self.student,
+            **form.cleaned_data,
+        )
+
+
+class StudentStatusView(StudentAdminMixin, View):
+    """Run the admission or account action configured by the URL."""
+
+    action: str = ""
+    operations = {
+        "accept": (StudentService.accept_student, "Student accepted."),
+        "reject": (StudentService.reject_student, "Student rejected."),
+        "withdraw": (StudentService.withdraw_student, "Student withdrawn."),
+        "activate-account": (StudentService.activate_account, "Student account activated."),
+        "deactivate-account": (StudentService.deactivate_account, "Student account locked."),
+        "suspend-account": (StudentService.suspend_account, "Student account suspended."),
+        "restore-account": (StudentService.restore_account, "Student account restored."),
+    }
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        student = get_object_or_404(Student, pk=pk)
+        operation, success_message = self.operations[self.action]
+
+        try:
+            operation(actor=request.user, student=student)
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+        except (ConflictError, ValidationError) as exc:
+            messages.error(request, str(exc.message))
+        else:
+            messages.success(request, success_message)
+
+        return redirect("profiles:student-detail", pk=student.pk)

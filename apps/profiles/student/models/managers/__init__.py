@@ -5,6 +5,6 @@ from . import (
     departmentQuerySet,
     enrollmentQuerySet,
     majorQuerySet,
-    manager,
     programQuerySet,
+    studentQuerySet,
 )

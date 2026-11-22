@@ -1,8 +1,10 @@
 from typing import Any
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 # MODELS
+from apps.accounts.models import User
+from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 
 # Database locking
@@ -53,8 +55,10 @@ class StudentService:
         was_eligible = StudentService._is_housing_eligible(student)
 
         setattr(student, field, value)
-        student.full_clean()
-        student.save(update_fields=[field])
+        try:
+            student.save(update_fields=[field, "updated_at"])
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
 
         # Repeated saves of an ineligible status should not reopen a review
         # that the building manager has already decided.
@@ -64,27 +68,27 @@ class StudentService:
             AssignmentService.flag_eligibility_review(student=student)
 
         return student
-    
+
     @staticmethod
     @transaction.atomic
     def create_student(
         *,
-        actor: Any,
-        user: Any,
+        actor: User,
+        user: User,
         student_id: str,
         first_name: str,
-        middle_name: str ="",
+        middle_name: str = "",
         last_name: str,
-        gender: str,
+        gender: Gender,
         nationality: Any,
         admission_status: str = Student.AdmissionStatus.PENDING,
         eligibility_status: str = Student.EligibilityStatus.PENDING,
-        bio: str ="",
+        bio: str = "",
     ) -> Student:
         """
         Creates a new student profiles linked to a user
         account.
-        
+
         Raises:
             PermissionDenied: if actor lacks creation rights
             ConflictError: If student_id already exists or
@@ -93,20 +97,19 @@ class StudentService:
                              or model validation fails
 
         """
-        
+
         if not StudentPolicy.can_create_student(actor):
             raise PermissionDenied(
                 "You do not have permission to create students."
             )
-            
-        if Student.objects.filter(
-            student_id=student_id
-        ).exists():
+
+        student_id = str(student_id).strip()
+        if Student.objects.filter(student_id=student_id).exists():
             raise ConflictError(
                 f"Student ID '{student_id}' already exists."
             )
 
-        if hasattr(user, "student"):
+        if Student.objects.filter(user=user).exists():
             raise ConflictError(
                 "This user already has a student profile."
             )
@@ -118,7 +121,7 @@ class StudentService:
 
         student = Student(
             user=user,
-            student_id=str(student_id).strip(),
+            student_id=student_id,
             first_name=first_name.strip(),
             middle_name=middle_name.strip(),
             last_name=last_name.strip(),
@@ -130,32 +133,78 @@ class StudentService:
         )
 
         try:
-            student.full_clean()
-            student.save()
+            with transaction.atomic():
+                student.save()
         except DjangoValidationError as exc:
-            raise ValidationError(exc.message_dict)
+            raise ValidationError(exc.message_dict) from exc
+        except IntegrityError as exc:
+            if Student.objects.filter(user=user).exists():
+                raise ConflictError("This user already has a student profile.") from exc
+            if Student.objects.filter(student_id=student_id).exists():
+                raise ConflictError(f"Student ID '{student_id}' already exists.") from exc
+            raise
+
+        return student
+
+    @staticmethod
+    @transaction.atomic
+    def update_profile(
+        *,
+        actor: User,
+        student: Student,
+        first_name: str,
+        middle_name: str,
+        last_name: str,
+        nationality: str,
+        bio: str,
+    ) -> Student:
+        """Update editable personal details without changing housing eligibility."""
+        student = StudentService._get_locked_student(student)
+        if not (
+            StudentPolicy.can_update_own_profile(actor, student)
+            or StudentPolicy.can_manage_student(actor, student)
+        ):
+            raise PermissionDenied("You do not have permission to edit this profile.")
+
+        student.first_name = first_name.strip()
+        student.middle_name = middle_name.strip()
+        student.last_name = last_name.strip()
+        student.nationality = nationality
+        student.bio = bio.strip()
+
+        try:
+            student.save(
+                update_fields=[
+                    "first_name",
+                    "middle_name",
+                    "last_name",
+                    "nationality",
+                    "bio",
+                    "updated_at",
+                ]
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
 
         return student
 
     @staticmethod
     @transaction.atomic
     def accept_student(
-        *, 
-        actor: Any, 
+        *,
+        actor: User,
         student: Student
     ) -> Student:
         """
         Approves/accepts a pending student application
         """
-        
-        if not StudentPolicy.can_accept_student(
-            actor,
-        ):
+
+        if not StudentPolicy.can_accept_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to accept "
                 "this student."
             )
-            
+
         student = StudentService._get_locked_student(student)
 
         if student.admission_status == Student.AdmissionStatus.ACCEPTED:
@@ -178,8 +227,8 @@ class StudentService:
     @staticmethod
     @transaction.atomic
     def reject_student(
-        *, 
-        actor: Any, 
+        *,
+        actor: User,
         student: Student
         ) -> Student:
         """
@@ -187,7 +236,7 @@ class StudentService:
         """
 
         student = StudentService._get_locked_student(student)
-        
+
         if not StudentPolicy.can_reject_student(
             actor, student,
         ):
@@ -195,7 +244,7 @@ class StudentService:
                 "You do not have the permission to "
                 "reject this student."
             )
-            
+
         if student.admission_status == Student.AdmissionStatus.ACCEPTED:
             raise ConflictError(
                 "An accepted student cannot be rejected directly."
@@ -208,8 +257,8 @@ class StudentService:
     @staticmethod
     @transaction.atomic
     def withdraw_student(
-        *, 
-        actor: Any, 
+        *,
+        actor: User,
         student: Student
     ) -> Student:
         """
@@ -222,7 +271,7 @@ class StudentService:
                 "You do not have the permission to "
                 "withdraw this student"
             )
-        
+
         student = StudentService._get_locked_student(student)
 
         if student.admission_status == Student.AdmissionStatus.REJECTED:
@@ -237,9 +286,9 @@ class StudentService:
     @staticmethod
     @transaction.atomic
     def set_eligibility(
-        *, 
-        actor: Any,
-        student: Student, 
+        *,
+        actor: User,
+        student: Student,
         eligibility_status: str
     ) -> Student:
         """Update the student's accommodation eligibility status."""
@@ -253,7 +302,7 @@ class StudentService:
                 "You do not have permission to change this "
                 "student's eligibility."
             )
-            
+
         valid_statuses = {
             value
             for value, _ in Student.EligibilityStatus.choices
@@ -270,137 +319,71 @@ class StudentService:
 
     @staticmethod
     @transaction.atomic
-    def activate_account(*, actor:Any, student: Student) -> Student:
-        """
-        Activates a student's underlying user account.
-        """
-        if not StudentPolicy.can_activate_student_account(
-            actor,
-            student,
-        ):
-            raise PermissionDenied(
-                "You do not have permission to activate this "
-                "student's account"
-            )
-            
-        user = student.user
+    def activate_account(*, actor: User, student: Student) -> Student:
+        """Activate the account linked to the student's profile."""
+        if not StudentPolicy.can_activate_student_account(actor, student):
+            raise PermissionDenied("You do not have permission to activate this account.")
 
-        user.is_active = True
-        user.accountStatus = "ACTIVE"
-
-        user.full_clean()
-        user.save(
-            update_fields=[
-                "is_active",
-                "accountStatus",
-            ]
-        )
-
-        return student
+        return StudentService._set_account_status(student, User.AccountStatus.ACTIVE)
 
     @staticmethod
     @transaction.atomic
-    def deactivate_account(*, actor: Any, student: Student) -> Student:
-        """
-        Deactivates and locks a student's underlying user
-        account.
-        """
-        
-        if not StudentPolicy.can_deactivate_student_account(
-            actor,
-            student,
-        ):
-            raise PermissionDenied(
-                "You do not have permission to deactivate "
-                "this student's account."
-            )
-        
-        user = student.user
+    def deactivate_account(*, actor: User, student: Student) -> Student:
+        """Lock the account and disable authentication."""
+        if not StudentPolicy.can_deactivate_student_account(actor, student):
+            raise PermissionDenied("You do not have permission to deactivate this account.")
 
-        user.is_active = False
-        user.accountStatus = "LOCKED"
-
-        user.full_clean()
-        user.save(
-            update_fields=[
-                "is_active",
-                "accountStatus",
-            ]
-        )
-
-        return student
+        return StudentService._set_account_status(student, User.AccountStatus.LOCKED)
 
     @staticmethod
     @transaction.atomic
-    def suspend_account(*, actor, student):
-        """
-        Suspends a student's underlying user account.
-        """
-        
-        if not StudentPolicy.can_suspend_student_account(
-            actor,
-            student,
-        ):
-            raise PermissionDenied(
-                "You do not have permission to suspend "
-                "this student's account."
-            )
-            
-        user = student.user
+    def suspend_account(*, actor: User, student: Student) -> Student:
+        """Suspend the account and disable authentication."""
+        if not StudentPolicy.can_suspend_student_account(actor, student):
+            raise PermissionDenied("You do not have permission to suspend this account.")
 
-        user.is_active = False
-        user.accountStatus = "SUSPENDED"
-
-        user.full_clean()
-        user.save(
-            update_fields=[
-                "is_active",
-                "accountStatus",
-            ]
-        )
-
-        return student
+        return StudentService._set_account_status(student, User.AccountStatus.SUSPENDED)
 
     @staticmethod
     @transaction.atomic
-    def restore_account(*, actor: Any, student: Student) -> Student:
-        """
-        Restores a suspended student account back to active
-        status.
-        """
-        
-        if not StudentPolicy.can_restore_student_account(
-            actor,
+    def restore_account(*, actor: User, student: Student) -> Student:
+        """Restore a suspended account to active status."""
+        if not StudentPolicy.can_restore_student_account(actor, student):
+            raise PermissionDenied("You do not have permission to restore this account.")
+
+        return StudentService._set_account_status(
             student,
-        ):
-            raise PermissionDenied(
-                "You do not have the permission to restore "
-                "this student's account."
-            )
-            
-        if student.user.accountStatus != "SUSPENDED":
-            raise ConflictError(
-                "Only suspended student accounts can be restored."
-            )
-
-        user = student.user
-
-        user.is_active = True
-        user.accountStatus = "ACTIVE"
-
-        user.full_clean()
-        user.save(
-            update_fields=[
-                "is_active",
-                "accountStatus",
-            ]
+            User.AccountStatus.ACTIVE,
+            expected_status=User.AccountStatus.SUSPENDED,
         )
 
+    @staticmethod
+    def _set_account_status(
+        student: Student,
+        status: User.AccountStatus,
+        *,
+        expected_status: User.AccountStatus | None = None,
+    ) -> Student:
+        """Update both account status fields inside the caller's transaction."""
+        student = StudentService._get_locked_student(student)
+        user = User.objects.select_for_update().get(pk=student.user_id)
 
+        if expected_status is not None and user.accountStatus != expected_status:
+            raise ConflictError("Only suspended student accounts can be restored.")
+
+        user.accountStatus = status
+        user.is_active = status == User.AccountStatus.ACTIVE
+
+        try:
+            user.save(update_fields=["is_active", "accountStatus"])
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
+
+        student.user = user
         return student
 
     @staticmethod
-    def get_ready_for_accommodation(*, student_id: str) -> Student:
+    def get_ready_for_accommodation(*, student_id: str) -> Student | None:
         """"
         Retrieves a student record if they are fully cleared
         and ready for room assignment.

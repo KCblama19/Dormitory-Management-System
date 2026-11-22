@@ -38,12 +38,8 @@ class EnrollmentQuerySet(models.QuerySet):
         )
         
     def primary_active(self):
-        """
-        Return the current active primary enrollment
-        """
-        return self.filter(
-            self.active().primary(),
-        )
+        """Return enrollments that are both active and primary."""
+        return self.active().primary(),
         
     def for_student(self, student):
         student_id = getattr(student, "pk", student)

@@ -21,13 +21,13 @@ class DegreeQuerySet(models.QuerySet):
         """
         Return postgraduate degree
         """
-        return self.filter(academic_level=True)
+        return self.filter(academic_level="PG")
     
     def doctoral(self):
         """
         Return doctoral/PHD degree
         """
-        return self.filter(academic_level=True)
+        return self.filter(academic_level="DOC")
     
     def search(self, term):
         return self.filter(
