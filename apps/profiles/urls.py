@@ -1,5 +1,6 @@
 from django.urls import path
 
+# ACADEMIC YEAR VIEWS
 from apps.profiles.views.student.academic_year_views import (
     AcademicYearListView,
     AcademicYearCreateView,
@@ -7,6 +8,7 @@ from apps.profiles.views.student.academic_year_views import (
     AcademicYearUpdateView,
 )
 
+# STUDENT VIEWS
 from apps.profiles.views.student.student_views import (
     StudentCreateView,
     StudentDetailView,
@@ -15,6 +17,16 @@ from apps.profiles.views.student.student_views import (
     StudentSelfView,
     StudentStatusView,
     StudentUpdateView,
+)
+
+# ENROLLMENT VIEWS
+from apps.profiles.views.student.enrollment_views import (
+    EnrollmentCreateView,
+    EnrollmentDetailView,
+    EnrollmentEndView,
+    EnrollmentListView,
+    EnrollmentStatusView,
+    EnrollmentUpdateView,
 )
 
 app_name = "profiles"
@@ -92,5 +104,41 @@ urlpatterns = [
         "<int:pk>/account/restore/",
         StudentStatusView.as_view(action="restore-account"),
         name="student-restore-account",
+    ),
+    
+    # ENROLLMENT URL
+    path("", EnrollmentListView.as_view(), name="enrollment-list"),
+    path("new/", EnrollmentCreateView.as_view(), name="enrollment-create"),
+    path("<int:pk>/", EnrollmentDetailView.as_view(), name="enrollment-detail"),
+    path("<int:pk>/edit/", EnrollmentUpdateView.as_view(), name="enrollment-update"),
+    path(
+        "<int:pk>/activate/",
+        EnrollmentStatusView.as_view(action="activate"),
+        name="enrollment-activate",
+    ),
+    path(
+        "<int:pk>/suspend/",
+        EnrollmentStatusView.as_view(action="suspend"),
+        name="enrollment-suspend",
+    ),
+    path(
+        "<int:pk>/defer/",
+        EnrollmentStatusView.as_view(action="defer"),
+        name="enrollment-defer",
+    ),
+    path(
+        "<int:pk>/set-primary/",
+        EnrollmentStatusView.as_view(action="set-primary"),
+        name="enrollment-set-primary",
+    ),
+    path(
+        "<int:pk>/complete/",
+        EnrollmentEndView.as_view(action="complete"),
+        name="enrollment-complete",
+    ),
+    path(
+        "<int:pk>/withdraw/",
+        EnrollmentEndView.as_view(action="withdraw"),
+        name="enrollment-withdraw",
     ),
 ]

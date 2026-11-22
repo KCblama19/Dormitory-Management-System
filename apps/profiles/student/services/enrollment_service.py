@@ -1,42 +1,50 @@
-from django.db import transaction
-from django.core.exceptions import ValidationError as DjangoValidationError
+from datetime import date
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
+from apps.core.policies import AcademicPolicy
+from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.enrollment import StudentEnrollment
-from apps.core.exceptions import (
-    ValidationError,
-    ConflictError,
-)
+from apps.profiles.student.models.program import Program
+from apps.profiles.student.models.student_models import Student
 
 
 class EnrollmentService:
+    """Manage enrollment records and enforce academic permissions on writes."""
 
     @staticmethod
     @transaction.atomic
     def create_enrollment(
         *,
-        student,
-        program,
-        academic_year,
-        start_date,
-        end_date=None,
-        expected_graduation_date=None,
-        year_of_study=None,
-        is_primary=True,
-        enrollment_status=StudentEnrollment.EnrollmentStatus.ACTIVE,
-    ):
+        actor: User,
+        student: Student,
+        program: Program,
+        academic_year: AcademicYear,
+        start_date: date,
+        end_date: date | None = None,
+        expected_graduation_date: date | None = None,
+        year_of_study: int | None = None,
+        is_primary: bool = True,
+        enrollment_status: str = StudentEnrollment.EnrollmentStatus.ACTIVE,
+    ) -> StudentEnrollment:
+        """Create an enrollment using the supplied initial academic state."""
+        if not AcademicPolicy.can_create_enrollment(actor):
+            raise PermissionDenied("You do not have permission to create enrollments.")
 
-        existing_active = (
-            StudentEnrollment.objects
-            .for_student(student)
+        EnrollmentService._lock_student(student.pk)
+        if (
+            is_primary
+            and enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE
+            and StudentEnrollment.objects.for_student(student)
             .for_academic_year(academic_year)
-            .active()
-        )
-
-        if is_primary and existing_active.primary().exists():
-            raise ConflictError(
-                "The student already has a primary active enrollment "
-                "for this academic year."
-            )
+            .primary_active()
+            .exists()
+        ):
+            raise ConflictError("The student already has a primary active enrollment for this year.")
 
         enrollment = StudentEnrollment(
             student=student,
@@ -49,176 +57,190 @@ class EnrollmentService:
             is_primary=is_primary,
             enrollment_status=enrollment_status,
         )
-
-        try:
-            enrollment.full_clean()
-            enrollment.save()
-        except DjangoValidationError as exc:
-            raise ValidationError(exc.message_dict)
-
-        return enrollment
+        return EnrollmentService._save(enrollment)
 
     @staticmethod
     @transaction.atomic
-    def activate_enrollment(*, enrollment):
+    def update_enrollment(
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        program: Program,
+        start_date: date,
+        expected_graduation_date: date | None,
+        year_of_study: int | None,
+    ) -> StudentEnrollment:
+        """Update a record's program and dates while keeping its identity and status."""
+        if not AcademicPolicy.can_update_enrollment(actor, enrollment):
+            raise PermissionDenied("You do not have permission to edit this enrollment.")
 
-        if enrollment.enrollment_status == (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
-        ):
-            raise ConflictError(
-                "Enrollment is already active."
-            )
-
-        enrollment.enrollment_status = (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
+        enrollment = EnrollmentService._lock_enrollment(enrollment)
+        enrollment.program = program
+        enrollment.start_date = start_date
+        enrollment.expected_graduation_date = expected_graduation_date
+        enrollment.year_of_study = year_of_study
+        return EnrollmentService._save(
+            enrollment, ("program", "start_date", "expected_graduation_date", "year_of_study")
         )
 
-        enrollment.full_clean()
-        enrollment.save(
-            update_fields=["enrollment_status"]
-        )
+    @staticmethod
+    @transaction.atomic
+    def activate_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Mark an inactive enrollment as active."""
+        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
+        if enrollment.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE:
+            raise ConflictError("Enrollment is already active.")
 
-        return enrollment
+        enrollment.enrollment_status = StudentEnrollment.EnrollmentStatus.ACTIVE
+        return EnrollmentService._save(enrollment, ("enrollment_status",))
 
     @staticmethod
     @transaction.atomic
     def complete_enrollment(
-        *,
-        enrollment,
-        end_date,
-    ):
-        if enrollment.enrollment_status != (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
-        ):
-            raise ConflictError(
-                "Only active enrollments can be completed."
-            )
+        *, actor: User, enrollment: StudentEnrollment, end_date: date
+    ) -> StudentEnrollment:
+        """Complete an active enrollment and record its end date."""
+        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
+        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
+            raise ConflictError("Only active enrollments can be completed.")
 
-        if end_date <= enrollment.start_date:
-            raise ValidationError(
-                "Enrollment end date must be after start date."
-            )
-
-        enrollment.enrollment_status = (
-            StudentEnrollment.EnrollmentStatus.COMPLETED
+        return EnrollmentService._close(
+            enrollment, StudentEnrollment.EnrollmentStatus.COMPLETED, end_date
         )
-        enrollment.end_date = end_date
-        enrollment.is_primary = False
-
-        enrollment.full_clean()
-        enrollment.save(
-            update_fields=[
-                "enrollment_status",
-                "end_date",
-                "is_primary",
-            ]
-        )
-
-        return enrollment
 
     @staticmethod
     @transaction.atomic
     def withdraw_enrollment(
-        *,
-        enrollment,
-        end_date,
-    ):
+        *, actor: User, enrollment: StudentEnrollment, end_date: date
+    ) -> StudentEnrollment:
+        """Withdraw an open enrollment and record its end date."""
+        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
         if enrollment.enrollment_status in {
             StudentEnrollment.EnrollmentStatus.COMPLETED,
             StudentEnrollment.EnrollmentStatus.WITHDRAWN,
         }:
-            raise ConflictError(
-                "This enrollment is already closed."
-            )
+            raise ConflictError("This enrollment is already closed.")
 
-        if end_date <= enrollment.start_date:
-            raise ValidationError(
-                "Enrollment end date must be after start date."
-            )
-
-        enrollment.enrollment_status = (
-            StudentEnrollment.EnrollmentStatus.WITHDRAWN
+        return EnrollmentService._close(
+            enrollment, StudentEnrollment.EnrollmentStatus.WITHDRAWN, end_date
         )
-        enrollment.end_date = end_date
-        enrollment.is_primary = False
-
-        enrollment.full_clean()
-        enrollment.save(
-            update_fields=[
-                "enrollment_status",
-                "end_date",
-                "is_primary",
-            ]
-        )
-
-        return enrollment
 
     @staticmethod
     @transaction.atomic
-    def suspend_enrollment(*, enrollment):
-
-        if enrollment.enrollment_status != (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
-        ):
-            raise ConflictError(
-                "Only active enrollments can be suspended."
-            )
-
-        enrollment.enrollment_status = (
-            StudentEnrollment.EnrollmentStatus.SUSPENDED
+    def suspend_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Suspend an active enrollment and release its primary designation."""
+        return EnrollmentService._pause(
+            actor, enrollment, StudentEnrollment.EnrollmentStatus.SUSPENDED
         )
-
-        enrollment.full_clean()
-        enrollment.save(
-            update_fields=["enrollment_status"]
-        )
-
-        return enrollment
 
     @staticmethod
     @transaction.atomic
-    def defer_enrollment(*, enrollment):
-
-        if enrollment.enrollment_status != (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
-        ):
-            raise ConflictError(
-                "Only active enrollments can be deferred."
-            )
-
-        enrollment.enrollment_status = (
-            StudentEnrollment.EnrollmentStatus.DEFERRED
+    def defer_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Defer an active enrollment and release its primary designation."""
+        return EnrollmentService._pause(
+            actor, enrollment, StudentEnrollment.EnrollmentStatus.DEFERRED
         )
-
-        enrollment.full_clean()
-        enrollment.save(
-            update_fields=["enrollment_status"]
-        )
-
-        return enrollment
 
     @staticmethod
     @transaction.atomic
-    def set_primary_enrollment(*, enrollment):
+    def set_primary_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Replace the active primary enrollment for a student's academic year."""
+        if not AcademicPolicy.can_set_primary_enrollment(actor, enrollment):
+            raise PermissionDenied("You do not have permission to set the primary enrollment.")
 
-        if enrollment.enrollment_status != (
-            StudentEnrollment.EnrollmentStatus.ACTIVE
-        ):
-            raise ValidationError(
-                "Only active enrollments can be primary."
-            )
+        enrollment = EnrollmentService._lock_enrollment(enrollment)
+        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
+            raise ValidationError("Only active enrollments can be primary.")
+        if enrollment.is_primary:
+            return enrollment
 
-        (
-            StudentEnrollment.objects
-            .for_student(enrollment.student)
-            .for_academic_year(enrollment.academic_year)
+        primary_enrollments = (
+            StudentEnrollment.objects.for_student(enrollment.student_id)
+            .for_academic_year(enrollment.academic_year_id)
             .primary_active()
-            .exclude(pk=enrollment.pk)
-            .update(is_primary=False)
+        )
+        primary_enrollments.exclude(pk=enrollment.pk).update(
+            is_primary=False, updated_at=timezone.now(),
         )
 
         enrollment.is_primary = True
-        enrollment.full_clean()
-        enrollment.save(update_fields=["is_primary"])
+        return EnrollmentService._save(enrollment, ("is_primary",))
+
+    @staticmethod
+    def _lock_student(student_id: int) -> None:
+        """Serialize enrollment writes for one student's records."""
+        try:
+            Student.objects.select_for_update().only("pk").get(pk=student_id)
+        except Student.DoesNotExist as exc:
+            raise NotFoundError("The student no longer exists.") from exc
+
+    @staticmethod
+    def _lock_enrollment(enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Lock the student first, then reload and lock the enrollment being changed."""
+        EnrollmentService._lock_student(enrollment.student_id)
+        try:
+            return StudentEnrollment.objects.select_for_update().get(
+                pk=enrollment.pk, student_id=enrollment.student_id
+            )
+        except StudentEnrollment.DoesNotExist as exc:
+            raise NotFoundError("The enrollment no longer exists.") from exc
+
+    @staticmethod
+    def _lock_for_status_change(actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
+        """Authorize the operation before locking and reloading the enrollment."""
+        if not AcademicPolicy.can_change_enrollment_status(actor, enrollment):
+            raise PermissionDenied("You do not have permission to change this enrollment's status.")
+
+        return EnrollmentService._lock_enrollment(enrollment)
+
+    @staticmethod
+    def _pause(
+        actor: User, enrollment: StudentEnrollment, status: StudentEnrollment.EnrollmentStatus
+    ) -> StudentEnrollment:
+        """Apply a status that removes an enrollment from active study."""
+        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
+        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
+            raise ConflictError("Only active enrollments can be suspended or deferred.")
+
+        enrollment.enrollment_status = status
+        enrollment.is_primary = False
+        return EnrollmentService._save(enrollment, ("enrollment_status", "is_primary"))
+
+    @staticmethod
+    def _close(
+        enrollment: StudentEnrollment,
+        status: StudentEnrollment.EnrollmentStatus,
+        end_date: date,
+    ) -> StudentEnrollment:
+        """Record an end date and clear the primary designation."""
+        if end_date <= enrollment.start_date:
+            raise ValidationError(
+                {"end_date": ["Enrollment end date must be after the enrollment start date."]}
+            )
+
+        enrollment.enrollment_status = status
+        enrollment.end_date = end_date
+        enrollment.is_primary = False
+        return EnrollmentService._save(enrollment, ("enrollment_status", "end_date", "is_primary"))
+
+    @staticmethod
+    def _save(
+        enrollment: StudentEnrollment, fields: tuple[str, ...] = ()
+    ) -> StudentEnrollment:
+        """Validate the complete record before writing the changed fields."""
+        try:
+            enrollment.full_clean()
+            enrollment.save(update_fields=(*fields, "updated_at") if fields else None)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
+        except IntegrityError as exc:
+            diagnostics = getattr(exc.__cause__, "diag", None)
+            if getattr(diagnostics, "constraint_name", None) == (
+                "one_primary_active_enrollment_per_year"
+            ):
+                raise ConflictError(
+                    "The student already has a primary active enrollment for this year."
+                ) from exc
+            raise
 
         return enrollment
