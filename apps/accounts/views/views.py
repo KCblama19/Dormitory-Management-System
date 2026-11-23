@@ -1,56 +1,48 @@
+"""Authentication screens for the Django-rendered DMS application."""
+
+from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.views.generic import FormView, TemplateView, View
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.contrib import messages
+from django.views import View
+from django.views.generic import FormView, TemplateView
+
 from apps.accounts.forms.login_form import LoginForm
 
-class DashBoardView(LoginRequiredMixin, TemplateView):
-    template_name="accounts/dashboard.html"
-    login_url=reverse_lazy("accounts:login")
 
-# class ClaimFlowView(LoginRequiredMixin, FormView):
-    
-        
+class DashBoardView(LoginRequiredMixin, TemplateView):
+    template_name = "accounts/dashboard.html"
+    login_url = reverse_lazy("accounts:login")
+
+
 class LogInView(FormView):
-    """
-    Validation and Authentication 
-    is already done in the form class(login form)
-    """
-    template_name="accounts/login.html"
+    """Use the login form's validated user without duplicating authentication."""
+
+    template_name = "accounts/login.html"
     form_class = LoginForm
     success_url = reverse_lazy("accounts:dashboard")
-    
+
     def dispatch(self, request, *args, **kwargs):
-        """
-        Prevents authenticated users
-        from accessing the login page again
-        """
         if request.user.is_authenticated:
             return redirect("accounts:dashboard")
         return super().dispatch(request, *args, **kwargs)
-    
-    def get_form_kwargs(self):
-        """
-        Inject the request into the form.
 
-        This allows the form to pass request into authenticate(),
-        since we are authenticating in the form
-        """
+    def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["request"] = self.request
         return kwargs
-    
+
     def form_valid(self, form):
-        user = form.user
-               
-        login(self.request, user)
-        messages.success(self.request, "You are now signed in")
+        login(self.request, form.user)
+        messages.success(self.request, "You are now signed in.")
         return super().form_valid(form)
-        
-class LogoutView(FormView):
+
+
+class LogoutView(View):
+    """Log out via POST only; GET must not change session state."""
+
     def post(self, request, *args, **kwargs):
         logout(request)
-        messages.success(request, "You have been sign out")
-        return redirect("landing_page") 
+        messages.success(request, "You have signed out.")
+        return redirect("accounts:login")

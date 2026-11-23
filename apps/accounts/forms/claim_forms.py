@@ -1,99 +1,45 @@
-from django import forms
-from datetime import date
+"""Input validation for the existing account-claim wizard."""
 
+from django import forms
 from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import ValidationError
+from django.utils import timezone
+
 
 class VerifyUserCredentialsForm(forms.Form):
-    identifier = forms.CharField(
-        label="Student ID",
-        # min_length=10,
-        max_length=10,
-        required=True,
-    )
-
+    identifier = forms.CharField(label="Student or staff ID", max_length=10)
     temp_password = forms.CharField(
-        label="Temporary Password",
-        widget=forms.PasswordInput,
-        min_length=8,
-        required=True,
+        label="Temporary password", widget=forms.PasswordInput,
     )
 
-    def clean_student_id(self):
-        identifier = self.cleaned_data["identifier"].strip()
+    def clean_identifier(self):
+        """Both numeric student IDs and alphanumeric staff IDs are valid."""
+        return self.cleaned_data["identifier"].strip()
 
-        if not identifier.isdigit():
-            raise ValidationError(
-                "Student ID must contain numbers only."
-            )
 
-        return identifier
-
-    def clean_temp_password(self):
-        return self.cleaned_data["temp_password"].strip()           
-        
-    
 class VerifyUserDOBForm(forms.Form):
     date_of_birth = forms.DateField(
-        widget=forms.DateInput(attrs={'type': 'date'}),
-        label="Date of Birth",
+        widget=forms.DateInput(attrs={"type": "date"}), label="Date of birth",
     )
-    
+
     def clean_date_of_birth(self):
         dob = self.cleaned_data["date_of_birth"]
-        today = date.today()
+        if dob > timezone.localdate():
+            raise forms.ValidationError("Date of birth cannot be in the future.")
+        return dob
 
-        # Student must be at least 16 years old.
-        if (
-            (dob.year + 16, dob.month, dob.day)
-            >
-            (today.year, today.month, today.day)
-        ):
-            raise ValidationError(
-                "You must be at least 16 years old."
-            )
 
-        return dob       
-        
-    
 class UpdateUserPasswordForm(forms.Form):
-    new_password = forms.CharField(
-        widget=forms.PasswordInput,
-        min_length=8,
-        required=True,
-        label="New Password"
-    )
-    confirm_password = forms.CharField(
-        widget=forms.PasswordInput,
-        min_length=8,
-        required=True,
-        label="Confirm Password",
-    )
-    
+    new_password = forms.CharField(widget=forms.PasswordInput, label="New password")
+    confirm_password = forms.CharField(widget=forms.PasswordInput, label="Confirm password")
+
     def clean_new_password(self):
-        new_password = self.cleaned_data["new_password"].strip()
-        
-        if not new_password:
-            raise ValidationError("Please Enter a password")
-        
-        validate_password(new_password)
-        
-        return new_password
-            
-    def clean_confirm_password(self):
-        return self.cleaned_data["confirm_password"].strip()
-        
-        
+        password = self.cleaned_data["new_password"]
+        validate_password(password)
+        return password
+
     def clean(self):
-        cleaned_data = super().clean()
-        
-        new_password = cleaned_data.get("new_password")
-        confirm_password = cleaned_data.get("confirm_password")
-        
-        if new_password and confirm_password:
-            if new_password != confirm_password:
-                raise ValidationError(
-                    "Password does not match"
-                )            
-        
-        return cleaned_data
+        data = super().clean()
+        if data.get("new_password") and data.get("confirm_password"):
+            if data["new_password"] != data["confirm_password"]:
+                self.add_error("confirm_password", "Passwords do not match.")
+        return data

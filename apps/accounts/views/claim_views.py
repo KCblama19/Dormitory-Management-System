@@ -1,158 +1,160 @@
-from typing import Any
+"""Session-based claim wizard for university-provisioned accounts.
+
+Claiming requires three successful steps for the *same* account:
+  1. Institutional ID + temporary password
+  2. Date-of-birth verification
+  3. A new password
+
+The session records completion of each step; knowing an account UUID alone
+must never authorize step 3.
+"""
+
+from datetime import timedelta
+from uuid import UUID
 
 from django.contrib import messages
-from django.shortcuts import get_object_or_404, redirect
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import FormView
 
-# MODELS
-from apps.accounts.models import User
-
-# FORMS
 from apps.accounts.forms.claim_forms import (
+    UpdateUserPasswordForm,
     VerifyUserCredentialsForm,
     VerifyUserDOBForm,
-    UpdateUserPasswordForm,
 )
-# SERVICES
-from apps.accounts.services.claim_service import (
-    ClaimService,
+from apps.accounts.models import User
+from apps.accounts.services.claim_service import ClaimService
+
+
+CLAIM_WINDOW = timedelta(minutes=15)
+MAX_DOB_ATTEMPTS = 5
+_CLAIM_KEYS = (
+    "claim_user_id", "claim_verified_at", "claim_dob_verified", "claim_dob_attempts",
 )
+
+
+def _clear_claim(request):
+    """Remove only the claim wizard's state, not the user's other session data."""
+    for key in _CLAIM_KEYS:
+        request.session.pop(key, None)
+
+
+def _claim_user(request, *, require_dob=False):
+    """Return an eligible account only for a valid, non-expired claim session."""
+    raw_id = request.session.get("claim_user_id")
+    verified_at = request.session.get("claim_verified_at")
+    if not raw_id or not isinstance(verified_at, (int, float)):
+        return None
+
+    try:
+        account_id = UUID(str(raw_id))
+        age = timezone.now().timestamp() - verified_at
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    if age < 0 or age > CLAIM_WINDOW.total_seconds():
+        return None
+
+    if require_dob and request.session.get("claim_dob_verified") is not True:
+        return None
+
+    return User.objects.filter(
+        pk=account_id,
+        is_active=True,
+        is_claimed=False,
+        accountStatus=User.AccountStatus.ACTIVE,
+    ).first()
+
+
+class ClaimSessionMixin:
+    """Reject a direct request to a later claim step without proof."""
+
+    require_dob = False
+
+    def dispatch(self, request, *args, **kwargs):
+        user = _claim_user(request, require_dob=self.require_dob)
+        if user is None:
+            _clear_claim(request)
+            messages.error(request, "Verification expired. Please start again.")
+            return redirect("accounts:verify-credentials")
+        self.claim_user = user
+        return super().dispatch(request, *args, **kwargs)
 
 
 class VerifyCredentialsView(FormView):
-
     template_name = "accounts/claim_account.html"
     form_class = VerifyUserCredentialsForm
     success_url = reverse_lazy("accounts:verify-dob")
-
-    def get_context_data(self, **kwargs) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-
-        context["step"] = "verify_credentials"
-        context["title"] = "Verify your credentials"
-
-        return context
+    extra_context = {"step": "verify_credentials", "title": "Verify your credentials"}
 
     def form_valid(self, form):
-
-        identifier = form.cleaned_data["identifier"]
-        temp_password = form.cleaned_data["temp_password"]
-
         user = ClaimService.verify_user_credentials(
-            identifier=identifier,
-            temp_password=temp_password,
+            identifier=form.cleaned_data["identifier"],
+            temp_password=form.cleaned_data["temp_password"],
         )
-
         if user is None:
-            messages.error(
-                self.request,
-                "Invalid ID or password. Please try again.",
-            )
+            form.add_error(None, "Invalid institutional ID or temporary password.")
             return self.form_invalid(form)
 
+        # A new claim attempt cannot inherit DOB verification from an older one.
+        _clear_claim(self.request)
+        self.request.session.cycle_key()
         self.request.session["claim_user_id"] = str(user.pk)
-
+        self.request.session["claim_verified_at"] = timezone.now().timestamp()
+        self.request.session["claim_dob_verified"] = False
+        self.request.session["claim_dob_attempts"] = 0
         return super().form_valid(form)
 
 
-class VerifyUserDOBView(FormView):
-
+class VerifyUserDOBView(ClaimSessionMixin, FormView):
     template_name = "accounts/claim_account.html"
     form_class = VerifyUserDOBForm
     success_url = reverse_lazy("accounts:update-password")
-
-    def get_context_data(self, **kwargs) -> dict[str, Any]:
-
-        context = super().get_context_data(**kwargs)
-
-        context["step"] = "verify_date_of_birth"
-        context["title"] = "Verify Your Date of Birth"
-
-        return context
+    extra_context = {"step": "verify_date_of_birth", "title": "Verify your date of birth"}
 
     def form_valid(self, form):
-
-        user_id = self.request.session.get("claim_user_id")
-
-        if not user_id:
-            messages.error(
-                self.request,
-                "Session expired. Please restart verification.",
-            )
-            return redirect("accounts:verify-credentials")
-
-        user = get_object_or_404(
-            User,
-            pk=user_id,
-        )
-
-        date_of_birth = form.cleaned_data["date_of_birth"]
-
         if ClaimService.verify_user_DOB(
-            user=user,
-            date_of_birth=date_of_birth,
+            user=self.claim_user,
+            date_of_birth=form.cleaned_data["date_of_birth"],
         ):
+            self.request.session["claim_dob_verified"] = True
             return super().form_valid(form)
 
-        messages.error(
-            self.request,
-            "Date of birth is incorrect. Please try again.",
-        )
+        attempts = self.request.session.get("claim_dob_attempts", 0) + 1
+        self.request.session["claim_dob_attempts"] = attempts
+        if attempts >= MAX_DOB_ATTEMPTS:
+            _clear_claim(self.request)
+            messages.error(self.request, "Too many attempts. Start verification again.")
+            return redirect("accounts:verify-credentials")
 
+        form.add_error("date_of_birth", "Date of birth does not match our records.")
         return self.form_invalid(form)
 
 
-class UpdatePasswordView(FormView):
-
+class UpdatePasswordView(ClaimSessionMixin, FormView):
     template_name = "accounts/claim_account.html"
     form_class = UpdateUserPasswordForm
     success_url = reverse_lazy("accounts:login")
-
-    def get_context_data(self, **kwargs):
-
-        context = super().get_context_data(**kwargs)
-
-        context["step"] = "update_password"
-        context["title"] = "Update Password"
-
-        return context
+    extra_context = {"step": "update_password", "title": "Set your account password"}
+    require_dob = True
 
     def form_valid(self, form):
-
-        user_id = self.request.session.get("claim_user_id")
-
-        if not user_id:
-            messages.error(
-                self.request,
-                "Session expired. Please restart verification.",
+        try:
+            updated = ClaimService.update_user_password(
+                user=self.claim_user,
+                new_password=form.cleaned_data["new_password"],
             )
+        except DjangoValidationError as exc:
+            form.add_error(None, exc)
+            return self.form_invalid(form)
+
+        if updated is None:
+            _clear_claim(self.request)
+            messages.error(self.request, "This account can no longer be claimed.")
             return redirect("accounts:verify-credentials")
 
-        user = get_object_or_404(
-            User,
-            pk=user_id,
-        )
-
-        new_password = form.cleaned_data["new_password"]
-
-        updated_user = ClaimService.update_user_password(
-            user=user,
-            new_password=new_password,
-        )
-
-        if updated_user is None:
-            messages.error(
-                self.request,
-                "Unable to complete account claim. Invalid User or account has been claimed.",
-            )
-            return redirect("accounts:verify-credentials")
-
-        del self.request.session["claim_user_id"]
-
-        messages.success(
-            self.request,
-            "Account claimed successfully. Please log in.",
-        )
-
+        _clear_claim(self.request)
+        messages.success(self.request, "Account claimed. You can now sign in.")
         return super().form_valid(form)

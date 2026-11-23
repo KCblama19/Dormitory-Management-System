@@ -1,135 +1,92 @@
-from django.core.management.base import BaseCommand, CommandError
+"""Interactive creation of complete student and staff identities."""
+
+from datetime import date
+from getpass import getpass
+
 from django.contrib.auth import get_user_model
-import getpass
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.management.base import BaseCommand, CommandError
+from django.db import IntegrityError, transaction
 
-
-User = get_user_model()
+from apps.accommodations.models import Building
+from apps.core.exceptions import DomainError
+from apps.core.models.gender_model import Gender
+from apps.profiles.management.commands.import_profiles import _get_actor
+from apps.profiles.staff.models.staff_models import Staff
+from apps.profiles.staff.services.staff_service import StaffService
+from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.student_service import StudentService
 
 
 class Command(BaseCommand):
-    """
-    Secure interactive user creation wizard.
+    help = "Create a student or building staff account together with its profile."
 
-    Supports:
-    - Student creation
-    - Staff creation
-    - Admin creation
-    """
+    def add_arguments(self, parser):
+        parser.add_argument("--actor", required=True, help="Username or UUID of an active global admin.")
 
     def handle(self, *args, **options):
-        self.stdout.write("\nUser Creation Wizard\n")
+        """Collect profile fields and commit both records in one transaction."""
+        actor = _get_actor(options["actor"])
+        kind = input("Account type (student/staff): ").strip().lower()
+        if kind not in {"student", "staff"}:
+            raise CommandError("Select student or staff; use createsuperuser for administrators.")
 
-        role = self.ask_role()
+        identifier = input("Student ID: " if kind == "student" else "Staff ID: ").strip()
+        if not identifier or len(identifier) > 10:
+            raise CommandError("Institutional ID must contain 1–10 characters.")
+        first_name = input("First name: ").strip()
+        middle_name = input("Middle name (optional): ").strip()
+        last_name = input("Last name: ").strip()
+        gender_pk = input("Gender primary key: ").strip()
+        email = input("Email (optional): ").strip() or None
+        try:
+            date_of_birth = date.fromisoformat(input("Date of birth (YYYY-MM-DD): ").strip())
+            gender = Gender.objects.get(pk=gender_pk)
+        except (ValueError, Gender.DoesNotExist) as exc:
+            raise CommandError("Invalid date of birth or unknown gender.") from exc
 
-        if role == "student":
-            self.create_student()
-
-        elif role == "staff":
-            self.create_staff()
-
-        elif role == "admin":
-            self.create_admin()
-
+        nationality = None
+        building = None
+        role = Staff.Role.BUILDING_STAFF
+        if kind == "student":
+            nationality = input("Nationality (ISO country code, e.g. LR): ").strip().upper()
         else:
-            raise CommandError("Invalid role selected")
+            try:
+                building = Building.objects.get(pk=input("Building primary key: ").strip())
+            except (ValueError, Building.DoesNotExist) as exc:
+                raise CommandError("Unknown building primary key.") from exc
+            role = input("Role (BUILDING_STAFF/BUILDING_MANAGER) [BUILDING_STAFF]: ").strip() or role
 
-    # --------------------------
-    # ROLE SELECTION
-    # --------------------------
-    def ask_role(self):
-        self.stdout.write("Select role:")
-        self.stdout.write("1. student")
-        self.stdout.write("2. staff")
-        self.stdout.write("3. admin")
+        password = getpass("Temporary claim password: ")
+        if password != getpass("Confirm temporary password: "):
+            raise CommandError("Passwords do not match.")
+        try:
+            validate_password(password)
+            User = get_user_model()
+            with transaction.atomic():
+                if Student.objects.filter(student_id=identifier).exists() or Staff.objects.filter(staff_id=identifier).exists():
+                    raise CommandError("Institutional identifier is already registered.")
+                if kind == "student":
+                    user = User.objects.create_student(
+                        email=email, date_of_birth=date_of_birth, password=password,
+                    )
+                    StudentService.create_student(
+                        actor=actor, user=user, student_id=identifier, first_name=first_name,
+                        middle_name=middle_name, last_name=last_name, gender=gender,
+                        nationality=nationality,
+                    )
+                else:
+                    user = User.objects.create_staff(
+                        email=email, date_of_birth=date_of_birth, password=password,
+                    )
+                    StaffService.create_staff(
+                        actor=actor, user=user, staff_id=identifier,
+                        first_name=first_name, middle_name=middle_name, last_name=last_name,
+                        gender=gender, building=building, role=role,
+                    )
+        except (ValueError, DjangoValidationError, IntegrityError, DomainError) as exc:
+            raise CommandError(str(exc)) from exc
 
-        choice = input("\nRole: ").strip()
-
-        mapping = {
-            "1": "student",
-            "2": "staff",
-            "3": "admin",
-            "student": "student",
-            "staff": "staff",
-            "admin": "admin",
-        }
-
-        role = mapping.get(choice.lower())
-
-        if not role:
-            raise CommandError("Invalid role selection")
-
-        return role
-
-    # --------------------------
-    # STUDENT CREATION
-    # --------------------------
-    def create_student(self):
-        student_id = input("Student ID: ").strip()
-
-        if not student_id:
-            raise CommandError("Student ID is required")
-
-        user = User.objects.create_student(student_id=student_id)
-
-        self.stdout.write(self.style.SUCCESS(f"Student created: {user}"))
-
-    # --------------------------
-    # STAFF FLOW
-    # --------------------------
-    def create_staff(self):
-        email = input("Email: ").strip()
-        staff_id = input("Staff ID (optional): ").strip() or None
-
-        if not email and not staff_id:
-            raise CommandError("Staff must have email or staff_id")
-
-        password = self.ask_password()
-
-        user = User.objects.create_staff(
-            email=email or None,
-            staff_id=staff_id,
-        )
-
-        user.set_password(password)
-        user.save()
-
-        self.stdout.write(self.style.SUCCESS(f"Staff created: {user}"))
-
-    # --------------------------
-    # ADMIN FLOW
-    # --------------------------
-    def create_admin(self):
-        email = input("Email: ").strip()
-        staff_id = input("Staff ID (optional): ").strip() or None
-
-        if not email and not staff_id:
-            raise CommandError("Admin must have email or staff_id")
-
-        password = self.ask_password()
-
-        user = User.objects.create_superuser(
-            username=email or None,
-            email=email or None,
-            staff_id=staff_id,
-            password=password,
-        )
-
-        self.stdout.write(self.style.SUCCESS(f"Admin created: {user}"))
-
-    # --------------------------
-    # SECURE PASSWORD HANDLING
-    # --------------------------
-    def ask_password(self):
-        password = getpass.getpass("Password: ")
-        confirm = getpass.getpass("Confirm Password: ")
-
-        if not password or not confirm:
-            raise CommandError("Password cannot be empty")
-
-        if password != confirm:
-            raise CommandError("Passwords do not match")
-
-        if len(password) < 8:
-            raise CommandError("Password must be at least 8 characters")
-
-        return password
+        self.stdout.write(self.style.SUCCESS(f"Created {kind} profile {identifier}."))
+        self.stdout.write("Deliver the temporary password securely for account claiming.")

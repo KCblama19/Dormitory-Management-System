@@ -1,169 +1,71 @@
+"""DMS account administration without duplicate student/staff identifiers."""
+
 from django.contrib import admin
-from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from apps.accounts.models import User
+
 from apps.accounts.forms.admin_form import UserAdminForm
-import uuid
+from apps.accounts.models import User
+from apps.core.policies import AccountPolicy
 
 
-# ==========================================
-# Custom Admin Class
-# ==========================================
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
-    """
-    Fully customized admin panel for User model.
+class UserAdmin(admin.ModelAdmin):
+    """Inspect accounts and edit contact information through Django admin.
 
-    Extends Django's built-in UserAdmin to support:
-    - Role-based identity system
-    - Multiple identifiers
-    - Clean UI
+    An account must be provisioned with its domain profile, so the admin site
+    does not provide a standalone add-user form. Account states and roles are
+    shown read-only and modified only by domain services.
     """
 
     form = UserAdminForm
-
-    # --------------------------------------
-    # List View (Table)
-    # --------------------------------------
     list_display = (
-        "username",
-        "account_type",
-        "student_id",
-        "staff_id",
-        "email",
-        "is_claimed",
-        "is_staff",
-        "is_active",
+        "username", "account_type", "student_identifier", "staff_identifier",
+        "email", "accountStatus", "is_claimed", "is_active",
     )
-
-    list_filter = (
-        "account_type",
-        "is_claimed",
-        "is_staff",
-        "is_active",
-    )
-
+    list_filter = ("account_type", "accountStatus", "is_claimed", "is_active")
     search_fields = (
-        "username",
-        "student_id",
-        "staff_id",
-        "email",
-        "phone_number",
+        "username", "email", "student__student_id", "staff_profile__staff_id",
     )
-
     ordering = ("username",)
-
-    # --------------------------------------
-    # Edit Page Layout
-    # --------------------------------------
-    fieldsets = (
-        ("Core Identity", {
-            "fields": ("username", "password", "role")
-        }),
-
-        ("Identifiers", {
-            "fields": ("student_id", "staff_id", "email", "phone_number")
-        }),
-
-        ("Verification", {
-            "fields": ("is_claimed", "date_of_birth")
-        }),
-
-        ("Permissions", {
-            "fields": (
-                "is_active",
-                "is_staff",
-                "is_superuser",
-                "groups",
-                "user_permissions",
-            )
-        }),
-
-        ("Important Dates", {
-            "fields": ("last_login", "date_joined")
-        }),
+    readonly_fields = (
+        "username", "account_type", "student_identifier", "staff_identifier",
+        "accountStatus", "is_claimed", "is_active", "is_staff",
+        "is_superuser", "last_login", "date_joined",
+    )
+    fields = (
+        "username", "account_type", "student_identifier", "staff_identifier",
+        "email", "phone_number", "date_of_birth",
+        "accountStatus", "is_claimed", "is_active", "is_staff",
+        "is_superuser", "last_login", "date_joined",
     )
 
-    # --------------------------------------
-    # Add User Page Layout
-    # --------------------------------------
-    add_fieldsets = (
-        (None, {
-            "classes": ("wide",),
-            "fields": (
-                "username",
-                "password1",
-                "password2",
-                "account_type",
-                "student_id",
-                "staff_id",
-                "email",
-                "phone_number",
-                "date_of_birth",
-            ),
-        }),
-    )
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            "student", "staff_profile",
+        )
 
-    readonly_fields = ("last_login", "date_joined")
+    @admin.display(description="Student ID")
+    def student_identifier(self, obj):
+        profile = getattr(obj, "student", None)
+        return profile.student_id if profile is not None else "—"
 
-    # ======================================
-    # AUTO USERNAME GENERATION
-    # ======================================
-    def save_model(self, request, obj, form, change):
-        """
-        Automatically generate a username if not provided.
+    @admin.display(description="Staff ID")
+    def staff_identifier(self, obj):
+        profile = getattr(obj, "staff_profile", None)
+        return profile.staff_id if profile is not None else "—"
 
-        Why:
-        - The system does NOT rely on username as real identity
-        - So we generate a unique internal one
-        """
+    def has_module_permission(self, request):
+        return AccountPolicy.is_global_admin(request.user)
 
-        if not obj.username:
-            obj.username = self.generate_username(obj)
+    def has_view_permission(self, request, obj=None):
+        return AccountPolicy.is_global_admin(request.user)
 
-        super().save_model(request, obj, form, change)
+    def has_change_permission(self, request, obj=None):
+        return AccountPolicy.is_global_admin(request.user)
 
-    def generate_username(self, obj):
-        """
-        Generates a unique system username.
+    def has_add_permission(self, request):
+        # Use create_user/import_profiles or createsuperuser instead.
+        return False
 
-        Strategy:
-        - Use role prefix
-        - Append short UUID
-        """
-
-        prefix = {
-            User.UserType.STUDENT: "STU",
-            User.UserType.STAFF: "STF",
-            User.UserType.ADMIN: "ADM",
-        }.get(obj.role, "USR")
-
-        return f"{prefix}_{uuid.uuid4().hex[:8]}"
-
-    # ======================================
-    # DYNAMIC FIELD DISPLAY (ROLE-AWARE UI)
-    # ======================================
-    def get_fieldsets(self, request, obj=None):
-        """
-        Dynamically adjust fields based on role.
-
-        This improves admin UX by hiding irrelevant fields.
-        """
-
-        fieldsets = super().get_fieldsets(request, obj)
-
-        if obj:
-            if obj.role == User.UserType.STUDENT:
-                fieldsets[1][1]["fields"] = (
-                    "student_id",
-                    "email",
-                    "phone_number",
-                )
-
-            elif obj.role in [User.UserType.STAFF, User.UserType.ADMIN]:
-                fieldsets[1][1]["fields"] = (
-                    "staff_id",
-                    "email",
-                    "phone_number",
-                )
-
-        return fieldsets
+    def has_delete_permission(self, request, obj=None):
+        # Deleting accounts would erase identity and audit relationships.
+        return False

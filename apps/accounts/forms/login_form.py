@@ -1,62 +1,35 @@
+"""Multi-identifier login form for the DMS authentication backend."""
+
 from django import forms
 from django.contrib.auth import authenticate
-from django.core.exceptions import ValidationError
 
 
 class LoginForm(forms.Form):
-    """
-    Logging form that recieve any identifier from 
-    the user as the username, the identifier could be 
-    a staff_id, student_id, email, or phone number
-    and then query if that identifier exist for that user
-    if not logging in failed.
-    """
-    def __init__(self, *args, **kwargs):
-        # Get request from form
-        self.request = kwargs.pop("request", None)
-        super().__init__(*args, **kwargs)
-    
-    identifier = forms.CharField(required=True)
+    identifier = forms.CharField(max_length=254)
     password = forms.CharField(widget=forms.PasswordInput)
 
+    def __init__(self, *args, **kwargs):
+        self.request = kwargs.pop("request", None)
+        super().__init__(*args, **kwargs)
+        self.user = None
+
     def clean_identifier(self):
-        identifier = self.cleaned_data.get("identifier")
-
-        if identifier:
-            identifier = identifier.strip()
-
-        return identifier
+        return self.cleaned_data["identifier"].strip()
 
     def clean(self):
-        cleaned_data = super().clean()
-
-        identifier = cleaned_data.get("identifier")
-        password = cleaned_data.get("password")
-
-        if not identifier or not password:
-            return cleaned_data
-
-        # Resolve identifier → user
-        # This uses the custom backend I built
-        # to authenticate user
+        data = super().clean()
+        if not data.get("identifier") or not data.get("password"):
+            return data
         user = authenticate(
             request=self.request,
-            username=identifier, 
-            password=password)
-        
-        # Invalid credentials
-        if not user:
-            raise ValidationError("Invalid credentials")
-
-        # Check activation: This is for staff and student accounts
-        # Account exists but not activated
-        # if not user.is_claimed:
-        #     raise ValidationError(
-        #         "Account not activated. Please claim your account."
-        #         )
-            
-        # Attach authenticated user for use in view
+            username=data["identifier"], password=data["password"],
+        )
+        # Defense in depth: even if another backend allows it, an unclaimed
+        # user cannot log in by presenting their temporary claim password.
+        if (
+            user is None or not user.is_claimed or not user.is_active
+            or user.accountStatus != user.AccountStatus.ACTIVE
+        ):
+            raise forms.ValidationError("Invalid credentials or account not activated.")
         self.user = user
-
-        return cleaned_data
-             
+        return data

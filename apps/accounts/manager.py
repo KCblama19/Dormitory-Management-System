@@ -1,179 +1,88 @@
+"""Create authentication accounts; Student/Staff IDs are stored in Profiles."""
+
 from django.contrib.auth.models import BaseUserManager
 from django.utils.translation import gettext_lazy as _
+
 from apps.accounts.utils.identity import generate_internal_username
-import uuid
 
 
 class UserManager(BaseUserManager):
-    
-    """
-    Custom user manager that handles three distinct user types:
+    """Provision login identities without creating domain profile records."""
 
-    - Students → authenticate using student ID (via custom backend later)
-    - Staff → authenticate using email or staff ID
-    - Admins (Superusers) → authenticate using email or staff ID
-    
-    Responsibilities:
-    - Create students (bulk/import)
-    - Create staff/admin users
-    - Enforce correct defaults of each user types
-
-    The system uses the `username` field internally as a stable identifier.
-    """
-
-    # -----------------------------------
-    # BASE USER CREATION (REQUIRED BY DJANGO)
-    # -----------------------------------
     def create_user(self, username=None, password=None, **extra_fields):
-        """
-        Normal user creation.
-        """
+        username = username or generate_internal_username()
+        if extra_fields.get("email"):
+            extra_fields["email"] = self.normalize_email(extra_fields["email"])
+        extra_fields.setdefault("accountStatus", self.model.AccountStatus.ACTIVE)
 
-        if not username:
-            username = generate_internal_username()
-        
-        user = self.model(
-            username=username, 
-            **extra_fields)
-
-        if password:
-            user.set_password(password)
-        else:
+        user = self.model(username=username, **extra_fields)
+        if password is None:
             user.set_unusable_password()
-
-        user.full_clean()
+        else:
+            user.set_password(password)
         user.save(using=self._db)
         return user
-    
-    # -----------------------------------
-    # STUDENT CREATION
-    # -----------------------------------
-    def create_student(self, student_id, email=None, **extra_fields):
-        """
-        Create and save a Student user.
 
-        Key design decisions:
-        - Student logs in using student_id (via custom backend later)
-        - Account is inactive by default (activation required)
-        - No password is set initially (user must set via activation link)
-        """
+    def _create_claim_account(self, *, role, email=None, password=None, **extra_fields):
+        if not extra_fields.get("date_of_birth"):
+            raise ValueError(_("Date of birth is required for claiming."))
+        if extra_fields.pop("account_type", role) != role:
+            raise ValueError(_("Account type does not match the provisioning method."))
+        if any(extra_fields.get(field) for field in ("is_staff", "is_superuser", "is_claimed")):
+            raise ValueError(_("Claimable accounts cannot acquire admin permissions or skip claiming."))
 
-        if not student_id:
-            raise ValueError(_("Student ID is required"))
-
-        if email:
-            email = self.normalize_email(email)
-            
-
-        if extra_fields.get("account_type") in [self.model.UserType.ADMIN, self.model.UserType.STAFF]:
-            raise ValueError(_("Use create_staff or create_superuser"))
-
-        extra_fields.setdefault("account_type", self.model.UserType.STUDENT)
-        extra_fields.setdefault("is_claimed", False)
-        extra_fields.setdefault("is_active", True)
-        
-        """
-        create a unique identifier 
-        based on the user account_type
-        ie: "Student_2g01h"
-        """
-        username = generate_internal_username(self.model.UserType.STUDENT)
-        student_id = str(student_id).strip()
-        date_of_birth = extra_fields.pop ("date_of_birth", None)
-        if not date_of_birth:
-            raise ValueError(_("Date of birth is required for claim flow"))
-
-        user = self.create_user(
-            username=username, 
-            student_id=student_id,
-            email=email,
-            date_of_birth=date_of_birth,
-            **extra_fields,
+        extra_fields.update(
+            account_type=role,
+            is_active=True,
+            is_staff=False,  # Django admin flag, not the building-staff role.
+            is_superuser=False,
+            is_claimed=False,
+            accountStatus=self.model.AccountStatus.ACTIVE,
         )
-
-        return user
-    
-    # -----------------------------------
-    # STAFF CREATION
-    # -----------------------------------
-    def create_staff(self, staff_id, email=None, **extra_fields):
-        """
-        Create and save a Staff user.
-        """
-        
-        if not staff_id:
-            raise ValueError(_("Staff ID is required"))
-        
-
-        if extra_fields.get("account_type") == self.model.UserType.STUDENT:
-            raise ValueError(_("Use create_student for student creation"))
-        if extra_fields.get("account_type") == self.model.UserType.ADMIN:
-            raise ValueError(_("Use create_superuser for admin creation"))
-        
-        """
-        create a unique identifier 
-        based on the user account_type
-        ie: "Staff_2g01h"
-        """
-        username = generate_internal_username(self.model.UserType.STAFF) # create a unique identifier 
-        email = self.normalize_email(email)
-        staff_id = str(staff_id).strip()
-        date_of_birth = extra_fields.pop("date_of_birth", None)
-        if not date_of_birth:
-            raise ValueError(_("Date of birth is required for claim flow"))
-
-        extra_fields.setdefault("account_type", self.model.UserType.STAFF)
-        extra_fields.setdefault("is_staff", True)
-        extra_fields.setdefault("is_superuser", False)
-        extra_fields.setdefault("is_active", True)
-
-        user = self.create_user(
-            username=username,
-            staff_id=staff_id,
-            email=email,
-            date_of_birth=date_of_birth,
-            **extra_fields,
-        )
-
-        return user
-    
-    # -----------------------------------
-    # SUPERUSER CREATION
-    # -----------------------------------
-    def create_superuser(self, username, password=None, email=None, staff_id=None, **extra_fields):
-        """
-        Create and save a Superuser (Admin).
-
-        Compatible with Django's createsuperuser command.
-        """
-
-        if not password:
-            raise ValueError(_("Password is required"))
-
-        extra_fields["account_type"] = self.model.UserType.ADMIN
-        extra_fields["is_staff"] = True
-        extra_fields["is_superuser"] = True
-        extra_fields["is_active"] = True
-        extra_fields["is_claimed"] = True
-        
-        """
-        create a unique identifier 
-        based on the user account_type
-        ie: "Admin_2g01h"
-        """
-        username = username or generate_internal_username(self.model.UserType.ADMIN) 
-        
-        email = self.normalize_email(email) if email else None
-        
-        if not email and not staff_id:
-            raise ValueError("Admin must provide email or staff_id")            
-
-        user = self.create_user(
-            username=username,
+        return self.create_user(
+            username=generate_internal_username(role),
             password=password,
-            staff_id=staff_id,
-            email=email,
+            email=email or None,
             **extra_fields,
         )
 
-        return user
+    def create_student(self, *, email=None, password=None, **extra_fields):
+        """Create a student login; StudentService owns the institutional ID."""
+        return self._create_claim_account(
+            role=self.model.AccountType.STUDENT,
+            email=email,
+            password=password,
+            **extra_fields,
+        )
+
+    def create_staff(self, *, email=None, password=None, **extra_fields):
+        """Create a staff login; StaffService owns the institutional ID."""
+        return self._create_claim_account(
+            role=self.model.AccountType.STAFF,
+            email=email,
+            password=password,
+            **extra_fields,
+        )
+
+    def create_superuser(self, username=None, password=None, email=None, **extra_fields):
+        """Create a global administrator with an email-based identity."""
+        if not email:
+            raise ValueError(_("Administrator email is required."))
+        if not password:
+            raise ValueError(_("Administrator password is required."))
+        if extra_fields.get("is_staff") is False or extra_fields.get("is_superuser") is False:
+            raise ValueError(_("Administrators require Django staff and superuser flags."))
+        extra_fields.update(
+            account_type=self.model.AccountType.ADMIN,
+            accountStatus=self.model.AccountStatus.ACTIVE,
+            is_active=True,
+            is_staff=True,
+            is_superuser=True,
+            is_claimed=True,
+        )
+        return self.create_user(
+            username=username or generate_internal_username(self.model.AccountType.ADMIN),
+            email=email,
+            password=password,
+            **extra_fields,
+        )
