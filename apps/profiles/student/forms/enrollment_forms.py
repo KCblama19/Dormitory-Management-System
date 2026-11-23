@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.enrollment import StudentEnrollment
@@ -33,6 +34,10 @@ class EnrollmentForm(StyledFormMixin, forms.ModelForm):
 class CreateEnrollmentForm(EnrollmentForm):
     """Validate the information used to create a new enrollment."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["program"].queryset = Program.objects.available_for_enrollment()
+
 
 class UpdateEnrollmentForm(OperationForm):
     """Edit program and timeline details after enrollment creation."""
@@ -46,6 +51,13 @@ class UpdateEnrollmentForm(OperationForm):
         required=False,
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
+
+    def __init__(self, *args, current_program_id=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        available = Program.objects.available_for_enrollment()
+        self.fields["program"].queryset = Program.objects.filter(
+            Q(pk=current_program_id) | Q(pk__in=available.values("pk"))
+        )
 
 
 class EnrollmentEndForm(OperationForm):

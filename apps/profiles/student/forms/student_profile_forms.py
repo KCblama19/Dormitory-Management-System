@@ -1,54 +1,38 @@
+"""Student profile creation and self-service edits."""
+
 from django import forms
 
 from apps.accounts.models import User
-from apps.core.forms import OperationForm
-from apps.profiles.student.forms.student_forms import StudentForm
+from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
 
 
-class StudentAccountChoiceField(forms.ModelChoiceField):
-    """Show the institutional identifier for a provisioned student account."""
+class CreateStudentProfileForm(StyledFormMixin, forms.ModelForm):
+    """Select an existing student account, then supply the profile's own ID."""
 
-    def label_from_instance(self, account: User) -> str:
-        return f"{account.student_id} ({account.username or account.pk})"
+    user = forms.ModelChoiceField(queryset=User.objects.none())
 
+    class Meta:
+        model = Student
+        fields = (
+            "user", "student_id", "first_name", "middle_name", "last_name",
+            "gender", "nationality", "admission_status", "eligibility_status", "bio",
+        )
 
-class CreateStudentProfileForm(StudentForm):
-    """Create a profile linked to an existing student account."""
-
-    user = StudentAccountChoiceField(
-        label="Student account",
-        queryset=User.objects.filter(
-            account_type=User.AccountType.STUDENT,
-            student_id__isnull=False,
-            student__isnull=True,
-        ).exclude(student_id=""),
-    )
-
-    class Meta(StudentForm.Meta):
-        fields = ("user", *StudentForm.Meta.fields)
-
-    def clean_user(self) -> User:
-        account = self.cleaned_data["user"]
-        student_id = (account.student_id or "").strip()
-        max_length = Student._meta.get_field("student_id").max_length
-
-        if not student_id or len(student_id) > max_length:
-            raise forms.ValidationError(
-                f"The account must have a student ID of 1 to {max_length} characters."
-            )
-
-        return account
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["user"].queryset = User.objects.filter(
+            account_type=User.AccountType.STUDENT, student__isnull=True,
+        )
 
 
-class EditStudentProfileForm(StudentForm):
-    """Collect personal details that can be edited on the profile page."""
+class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
+    """Only ordinary personal details can be edited by the student."""
 
-    class Meta(StudentForm.Meta):
+    class Meta:
+        model = Student
         fields = ("first_name", "middle_name", "last_name", "nationality", "bio")
 
 
 class ChangeStudentEligibilityForm(OperationForm):
-    """Choose the housing eligibility status for the student in the URL."""
-
     eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)

@@ -36,6 +36,7 @@ class EnrollmentService:
             raise PermissionDenied("You do not have permission to create enrollments.")
 
         EnrollmentService._lock_student(student.pk)
+        EnrollmentService._check_program_available(program)
         if (
             is_primary
             and enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE
@@ -75,6 +76,8 @@ class EnrollmentService:
             raise PermissionDenied("You do not have permission to edit this enrollment.")
 
         enrollment = EnrollmentService._lock_enrollment(enrollment)
+        if enrollment.program_id != program.pk:
+            EnrollmentService._check_program_available(program)
         enrollment.program = program
         enrollment.start_date = start_date
         enrollment.expected_graduation_date = expected_graduation_date
@@ -165,6 +168,11 @@ class EnrollmentService:
 
         enrollment.is_primary = True
         return EnrollmentService._save(enrollment, ("is_primary",))
+
+    @staticmethod
+    def _check_program_available(program: Program) -> None:
+        if not Program.objects.available_for_enrollment().filter(pk=program.pk).exists():
+            raise ValidationError({"program": ["Select an active program with active catalog records."]})
 
     @staticmethod
     def _lock_student(student_id: int) -> None:

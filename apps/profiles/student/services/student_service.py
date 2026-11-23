@@ -103,7 +103,16 @@ class StudentService:
                 "You do not have permission to create students."
             )
 
+        try:
+            user = User.objects.select_for_update().get(pk=user.pk)
+        except User.DoesNotExist as exc:
+            raise NotFoundError("The selected student account no longer exists.") from exc
+
         student_id = str(student_id).strip()
+        # Claim/login identifiers must resolve to exactly one profile across roles.
+        from apps.profiles.staff.models.staff_models import Staff
+        if Staff.objects.filter(staff_id=student_id).exists():
+            raise ConflictError("This institutional ID is already assigned to a staff member.")
         if Student.objects.filter(student_id=student_id).exists():
             raise ConflictError(
                 f"Student ID '{student_id}' already exists."

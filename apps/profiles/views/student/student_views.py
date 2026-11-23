@@ -93,6 +93,8 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             context["can_manage_student"]
             or StudentPolicy.can_update_own_profile(self.request.user, self.object)
         )
+        context["current_enrollment"] = self.object.current_enrollment
+        context["current_campus_assignment"] = self.object.current_campus_assignment
         return context
 
 
@@ -136,7 +138,6 @@ class StudentCreateView(StudentAdminMixin, StudentFormMixin, FormView):
         user = form.cleaned_data["user"]
         return StudentService.create_student(
             actor=self.request.user,
-            student_id=user.student_id,
             **form.cleaned_data,
         )
 

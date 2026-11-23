@@ -139,6 +139,11 @@ class EnrollmentUpdateView(EnrollmentTargetMixin, EnrollmentFormView):
             "expected_graduation_date": self.enrollment.expected_graduation_date,
         }
 
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+        kwargs["current_program_id"] = self.enrollment.program_id
+        return kwargs
+
     def save_enrollment(self, form: BaseForm) -> StudentEnrollment:
         return EnrollmentService.update_enrollment(
             actor=self.request.user, enrollment=self.enrollment, **form.cleaned_data

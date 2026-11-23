@@ -34,7 +34,7 @@ class Staff(TimeStampModel):
         help_text=_("Unique institutional staff identifier."),
     )
     first_name = models.CharField(_("Staff first name"), max_length=50)
-    middle_name = models.CharField(_("Staff middle name"), max_length=50)
+    middle_name = models.CharField(_("Staff middle name"), max_length=50, blank=True)
     last_name = models.CharField(_("Staff last name"), max_length=50)
     gender = models.ForeignKey(
         "core.Gender",
@@ -83,6 +83,15 @@ class Staff(TimeStampModel):
             models.Index(fields=["building", "status"], name="staff_building_status_idx"),
             models.Index(fields=["building", "role"], name="staff_building_role_idx"),
         ]
+
+    def clean(self):
+        """Prevent an institutional ID from ambiguously identifying two people."""
+        super().clean()
+        if self.staff_id:
+            from django.core.exceptions import ValidationError
+            from apps.profiles.student.models.student_models import Student
+            if Student.objects.filter(student_id=self.staff_id).exists():
+                raise ValidationError({"staff_id": "This ID belongs to a student profile."})
 
     def __str__(self) -> str:
         return f"{self.user} - {self.get_role_display()} - {self.building}"
