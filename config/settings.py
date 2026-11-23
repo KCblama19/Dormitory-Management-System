@@ -72,7 +72,7 @@ MIDDLEWARE = [
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
-    'accounts.backends.auth_backends.MultiIdentifierBackend', #Custom backend for multi-identification login
+    'apps.accounts.backends.auth_backends.MultiIdentifierBackend', #Custom backend for multi-identification login
 ]
 
 ROOT_URLCONF = 'config.urls'
