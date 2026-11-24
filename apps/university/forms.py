@@ -1,6 +1,6 @@
 from django import forms
 
-from apps.accommodation.models import University
+from apps.accommodations.models import University
 
 from apps.core.forms import StyledFormMixin
 
