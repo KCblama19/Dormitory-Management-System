@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Academic years</title>
+</head>
+<body>
+<main>
+  <h1>Academic years</h1>
+  {% if messages %}
+    <ul aria-label="Updates">
+      {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <p><a href="{% url 'profiles:academic-year-create' %}">Add academic year</a></p>
+  {% if academic_years %}
+    <table aria-label="Academic years">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Start date</th>
+          <th scope="col">End date</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for year in academic_years %}
+          <tr>
+            <th scope="row">{{ year.name }}</th>
+            <td>{{ year.start_date|date:"Y-m-d" }}</td>
+            <td>{{ year.end_date|date:"Y-m-d" }}</td>
+            <td>{% if year.is_current %}Current{% elif year.is_active %}Active{% else %}Inactive{% endif %}</td>
+            <td>
+              <a href="{% url 'profiles:academic-year-update' year.pk %}">Edit</a>
+              {% if not year.is_active %}
+                <form method="post" action="{% url 'profiles:academic-year-activate' year.pk %}">
+                  {% csrf_token %}
+                  <button type="submit">Activate</button>
+                </form>
+              {% elif not year.is_current %}
+                <form method="post" action="{% url 'profiles:academic-year-set-current' year.pk %}">
+                  {% csrf_token %}
+                  <button type="submit">Set current</button>
+                </form>
+                <form method="post" action="{% url 'profiles:academic-year-deactivate' year.pk %}">
+                  {% csrf_token %}
+                  <button type="submit">Deactivate</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No academic years have been created.</p>
+  {% endif %}
+</main>
+</body>
+</html>
