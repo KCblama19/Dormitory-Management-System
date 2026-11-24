@@ -147,3 +147,8 @@ class AcademicPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and assignment is not None
         )
+
+    @classmethod
+    def can_record_campus_arrival(cls, actor, assignment):
+        """Authorize adding or correcting an actual arrival timestamp."""
+        return cls.is_global_admin(actor) and assignment is not None
