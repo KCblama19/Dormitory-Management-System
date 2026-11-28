@@ -1,0 +1,227 @@
+# Dormitory Management System — Frontend Functional Inventory
+
+**Status:** Phase 2 system-level audit, initial living inventory.  
+**Branch:** `feature/frontend-rebuild`  
+**Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
+**Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
+
+## 1. How to use this inventory
+
+This is an evidence-based starting point, not a claim that every workflow works. A registered route establishes an entry point, not authorization, rendering or service correctness. A template marked missing means absent from the supplied tracked root template listing; app-local or untracked templates have not been ruled out. Verify exact view context, form fields, policy checks and service signatures at the start of each module. Mark a workflow complete only after its authorized happy path, error paths, and relevant denial cases have been tested.
+
+## 2. Workflow inventory
+
+| Area | Existing entry points / operations | Integration action |
+|---|---|---|
+| Accounts — public | Landing, login, POST logout, three-stage account claim | Review current pages, secure next redirect, claim state and error handling; verify actual claim redirect. |
+| Accounts — admin | Manager methods for student/staff/superuser, Django admin inspection | Inspect provisioning and bulk import services; establish individual and bulk registration entry points; never expose temporary credentials to unauthorized users. |
+| University | Model, forms, service, views and admin files present; no URLconf | Inspect intended institution scope and actual operations before adding routes. |
+| Academic years | List, create, update, activate, deactivate, set current | Review existing list and form templates; verify POST status actions. |
+| Student profiles | List, self, create, detail, update, eligibility, accept/reject/withdraw, activate/deactivate/suspend/restore account | Build list/detail/form; connect provisioning, policy-based actions and self-service. Student ID belongs to Student. |
+| Staff profiles | List, create, detail, update, role, assign/transfer building, activate/deactivate | Build list/detail/form; confirm active staff scope, provisioning and role controls. Staff ID belongs to Staff. |
+| Academic catalog | Degree, department, major, program models/services evidenced by previous tests | Verify existing routes and intended management workflow; no dedicated routes seen. |
+| Enrollments | List, create, detail, update, activate, suspend, defer, set primary, complete, withdraw | Build list/detail/form; distinguish student read scope and admin operations. |
+| Campus placement | List, create, detail, transfer, end, record arrival | Build list/detail/form; verify actual-arrival handling and history. |
+| Accommodation — campus | List, create, detail, update, activate, deactivate | Build templates; verify university selection and timezone. |
+| Accommodation — building | List, create, detail, update, activate, deactivate | Build templates; verify configuration, population/gender policy, strategy and grace period. |
+| Accommodation — floor | List, create, detail, update, activate, deactivate, maintenance, set/remove restriction, set/remove bed configuration | Build list/detail/form and operation confirmations. |
+| Accommodation — room | List, create, detail, set/remove bed configuration | Build templates; inspect generation and operational-status capabilities. |
+| Accommodation — bed | List, create, detail, change position, available, maintenance, out of service, restore | Build templates; inspect generation and inventory constraints. |
+| Accommodation — bed configuration | List, create, detail, update, activate, deactivate | Build templates; verify inheritance and configuration changes. |
+| Allocation | List/detail, automatic individual/group, recommended prepare/refresh/confirm, manual prepare/revise/approve, reject/cancel, withdraw member | Build queue, details and strategy-specific forms; verify actor scope, capacity and concurrency. |
+| Assignment | List/detail, check-in, reservation cancellation, extension request/decision, checkout request/decision, eligibility decision, termination | Build current/history views and status-specific operations; verify deadlines and authorization. |
+| Transfer | Request, decide, complete, request cancellation, cancel | Integrate within assignment detail and operational queues; verify source/destination state. |
+| Booking — student | List, detail, create solo/group, withdraw, respond to invitation | Build student pages; verify eligibility, booking periods, holds and outcomes. |
+| Roommate groups | List, create, edit | Inspect group form and service for membership invite/accept/reject/leave/remove; add missing entry points only if required. |
+| Booking — staff | Building queue/detail, approve/reject, prepare, confirm, confirm group | Build building-scoped review and allocation flows; verify role permissions and strategy. |
+| Booking periods | List, create, update by building | Build period management; inspect open/close and lifecycle semantics. |
+| Dashboard | One authenticated route; no role-specific context in supplied view | Build four policy-scoped workspaces after modules provide real data. |
+| Core | Shared policies, locking, forms, exceptions; no independent UI | Reuse existing implementations; test security and concurrency boundaries. |
+
+## 3. Template inventory
+
+Seven tracked root templates and two tracked CSS assets were listed. Of 85 distinct literal `template_name` paths recovered, six are present in that listing, 79 absent; six of the absent paths are from the apparently legacy `apps/accommodations/views.py`. Excluding those six leaves 73 absent literal paths. Eight additional multiline accommodation declarations could not be resolved from `git grep` output. Do not treat these counts as a page target: several routes may share templates, and some views may render templates by other means.
+
+Legend: **Present** = listed in tracked root templates; **Pending** = absent from listing; **Legacy review** = reference in flat accommodation views module not used by supplied route imports. All statuses require module-level validation.
+
+### Public landing
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `landing_page.html` | Present |
+
+### Accounts
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `accounts/claim_account.html` | Present |
+| `accounts/dashboard.html` | Present |
+| `accounts/login.html` | Present |
+
+### Profiles
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `profiles/academic_year/form.html` | Present |
+| `profiles/academic_year/list.html` | Present |
+| `profiles/campus_assignments/detail.html` | Pending |
+| `profiles/campus_assignments/form.html` | Pending |
+| `profiles/campus_assignments/list.html` | Pending |
+| `profiles/enrollments/detail.html` | Pending |
+| `profiles/enrollments/form.html` | Pending |
+| `profiles/enrollments/list.html` | Pending |
+| `profiles/staff/detail.html` | Pending |
+| `profiles/staff/form.html` | Pending |
+| `profiles/staff/list.html` | Pending |
+| `profiles/students/detail.html` | Pending |
+| `profiles/students/form.html` | Pending |
+| `profiles/students/list.html` | Pending |
+
+### Accommodations
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `accommodation/bed/bed_confirm_operation.html` | Pending |
+| `accommodation/bed/bed_detail.html` | Pending |
+| `accommodation/bed/bed_form.html` | Pending |
+| `accommodation/bed/bed_list.html` | Pending |
+| `accommodation/bed/bed_position_form.html` | Pending |
+| `accommodation/bed_configuration/bed_configuration_list.html` | Pending |
+| `accommodation/bed_configuration_list.html` | Legacy review |
+| `accommodation/bed_list.html` | Legacy review |
+| `accommodation/building/building_confirm_operation.html` | Pending |
+| `accommodation/building/building_detail.html` | Pending |
+| `accommodation/building/building_form.html` | Pending |
+| `accommodation/building/building_list.html` | Pending |
+| `accommodation/building_list.html` | Legacy review |
+| `accommodation/campus/campus_confirm_operation.html` | Pending |
+| `accommodation/campus/campus_detail.html` | Pending |
+| `accommodation/campus/campus_form.html` | Pending |
+| `accommodation/campus/campus_list.html` | Pending |
+| `accommodation/dashboard.html` | Legacy review |
+| `accommodation/floor/floor_confirm_operation.html` | Pending |
+| `accommodation/floor/floor_detail.html` | Pending |
+| `accommodation/floor/floor_form.html` | Pending |
+| `accommodation/floor/floor_list.html` | Pending |
+| `accommodation/floor/floor_restriction_form.html` | Pending |
+| `accommodation/floor_list.html` | Legacy review |
+| `accommodation/room/room_detail.html` | Pending |
+| `accommodation/room/room_form.html` | Pending |
+| `accommodation/room/room_list.html` | Pending |
+| `accommodation/room_list.html` | Legacy review |
+
+### Assignments
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `assignments/allocation_request_detail.html` | Pending |
+| `assignments/allocation_request_list.html` | Pending |
+| `assignments/approve_allocation_proposal_form.html` | Pending |
+| `assignments/assignment_detail.html` | Pending |
+| `assignments/assignment_list.html` | Pending |
+| `assignments/automatic_allocation_form.html` | Pending |
+| `assignments/automatic_group_allocation_form.html` | Pending |
+| `assignments/cancel_allocation_request_form.html` | Pending |
+| `assignments/cancel_reservation_form.html` | Pending |
+| `assignments/cancel_transfer_form.html` | Pending |
+| `assignments/check_in_form.html` | Pending |
+| `assignments/complete_transfer_form.html` | Pending |
+| `assignments/decide_checkout_form.html` | Pending |
+| `assignments/decide_eligibility_form.html` | Pending |
+| `assignments/decide_extension_form.html` | Pending |
+| `assignments/decide_transfer_form.html` | Pending |
+| `assignments/manual_allocation_form.html` | Pending |
+| `assignments/recommended_allocation_form.html` | Pending |
+| `assignments/refresh_allocation_recommendation_form.html` | Pending |
+| `assignments/reject_allocation_request_form.html` | Pending |
+| `assignments/request_checkout_form.html` | Pending |
+| `assignments/request_extension_form.html` | Pending |
+| `assignments/request_transfer_cancellation_form.html` | Pending |
+| `assignments/request_transfer_form.html` | Pending |
+| `assignments/revise_manual_allocation_form.html` | Pending |
+| `assignments/terminate_assignment_form.html` | Pending |
+| `assignments/withdraw_allocation_member_form.html` | Pending |
+
+### Bookings
+
+| Template path (relative to `templates/`) | Status |
+|---|---|
+| `bookings/staff/booking_decision.html` | Pending |
+| `bookings/staff/booking_detail.html` | Pending |
+| `bookings/staff/booking_period_form.html` | Pending |
+| `bookings/staff/booking_period_list.html` | Pending |
+| `bookings/staff/booking_queue.html` | Pending |
+| `bookings/student/booking_detail.html` | Pending |
+| `bookings/student/booking_form.html` | Pending |
+| `bookings/student/booking_invitation.html` | Pending |
+| `bookings/student/booking_list.html` | Pending |
+| `bookings/student/booking_withdraw.html` | Pending |
+| `bookings/student/roommate_group_form.html` | Pending |
+| `bookings/student/roommate_group_list.html` | Pending |
+
+### Shared foundation
+
+| Asset | Status |
+|---|---|
+| `templates/base.html` | Present; inspect before reuse |
+| `static/css/base.css` | Present; inspect before reuse |
+| `static/accounts/css/claim_account.css` | Present; inspect before reuse |
+
+### Unresolved multiline template declarations
+
+Inspect these source locations during accommodation integration; the grep output only shows the assignment opening parenthesis.
+
+- `apps/accommodations/views/bed_configuration/create_views.py:16`
+- `apps/accommodations/views/bed_configuration/detail_views.py:11`
+- `apps/accommodations/views/bed_configuration/update_views.py:17`
+- `apps/accommodations/views/bed_configuration/update_views.py:127`
+- `apps/accommodations/views/floor/operational_views.py:417`
+- `apps/accommodations/views/floor/operational_views.py:581`
+- `apps/accommodations/views/room/operational_views.py:49`
+- `apps/accommodations/views/room/operational_views.py:176`
+
+## 4. Authorization and navigation
+
+Use existing BasePolicy and domain policies, not new frontend role logic. Account type ADMIN is global; STAFF is further classified by active staff profile and building role; STUDENT is scoped to own records and eligible workflows. Django `is_staff` is not the institutional staff role. Staff with missing/inactive/unassigned profiles must not gain building access. Verify permissions in views/services even when actions are hidden. One dashboard entry point with role-specific content is the proposed direction.
+
+Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_policy.py`, `accommodation_policy.py`, `account_policy.py`, `allocation_policy.py`, `assignment_policy.py`, `booking_policy.py`, `staff_policy.py`, `student_policy.py`, `transfer_policy.py`.
+
+## 5. Outstanding issue register
+
+| ID | Issue | Resolution |
+|---|---|---|
+| DMS-001 | Accommodation test coverage not demonstrated | Accommodation integration |
+| DMS-002 | Allocation and assignment test coverage not demonstrated | Assignment integration |
+| DMS-003 | Booking and concurrency test coverage not demonstrated | Booking integration |
+| DMS-004 | Duplicate/legacy model and view modules | Relevant module audit; no blind deletion |
+| DMS-005 | Student identifier lookup (`student_id` versus `pk`) | Profiles integration |
+| DMS-006 | Previous Codex AGENTS.md | Leave untouched by user request; define new conventions in Phase 3 |
+| DMS-007 | Dependency manifest completeness unverified in fresh environment | Module audits |
+| DMS-008 | Academic catalog management entry points | Profiles integration |
+| DMS-009 | Assignment application not mounted | Targeted test passed; full-suite verification pending |
+| DMS-010 | University URLconf absent | Institution workflow audit |
+| DMS-011 | Individual account provisioning entry point unverified | Accounts/profiles |
+| DMS-012 | Role-specific dashboards | Dashboard phase |
+| DMS-013 | Login does not honor safe next destination | Accounts integration |
+| DMS-014 | Password recovery route not exposed | Confirm MVP scope in accounts phase |
+| DMS-015 | Administrative claim assistance workflow unverified | Accounts integration |
+| DMS-016 | Missing/inactive/unassigned profile edge cases | Shared foundation and module audits |
+| DMS-017 | Booking periods route shadowed | Targeted test passed; full-suite verification pending |
+| DMS-018 | Building configuration routes commented out | Accommodation integration |
+| DMS-019 | Room and bed generation routes unverified | Accommodation integration |
+| DMS-020 | Roommate membership operations unverified | Roommate integration |
+| DMS-021 | Booking period lifecycle operations unverified | Booking integration |
+| DMS-022 | Invalid assignment transfer import discovered on mounting | Latest checks passed; inspect actual diff before commit |
+| DMS-023 | Core test package may conflict with standalone tests.py | Verify full-suite discovery before commit |
+
+## 6. Definition of done for each workflow
+
+- Registered URL resolves to intended view; authorized actors can reach it via navigation or contextual action.
+- Templates render actual view data, support empty states, errors, invalid input, and success feedback; no placeholder actions or invented metrics.
+- Mutations use POST and CSRF, with domain services enforcing rules. Unauthorized direct requests are denied; object scope is tested.
+- Relevant happy path, invalid/denied operation, and critical concurrency tests pass on PostgreSQL.
+- Update this inventory with actual template paths, tests and any remaining issue. Do not mark complete merely because a route or template exists.
+
+## 7. Next phase
+
+Finish routing verification and commit separately from baseline. Then define visual direction and shared foundation, beginning with the existing base template and styles. Implement vertical workflows in the agreed order: accounts, profiles, accommodation, allocation/assignment, roommates, booking, remaining lifecycle, dashboards, end-to-end verification. University and academic catalog setup must be accounted for before workflows depending on them. No API framework or separate frontend application is required.
