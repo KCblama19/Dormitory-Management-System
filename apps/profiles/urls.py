@@ -1,6 +1,17 @@
+"""
+URL configuration for the profiles application.
+
+I organize routes by resource to keep student management, staff
+management, academic years, enrollments, and campus assignments
+independent.
+
+Each resource has a distinct URL path so that Django resolves
+requests to the intended view without routing conflicts.
+"""
+
 from django.urls import path
 
-# ACADEMIC YEAR VIEWS
+# Academic year views
 from apps.profiles.views.student.academic_year_views import (
     AcademicYearListView,
     AcademicYearCreateView,
@@ -8,7 +19,7 @@ from apps.profiles.views.student.academic_year_views import (
     AcademicYearUpdateView,
 )
 
-# STUDENT VIEWS
+# Student views
 from apps.profiles.views.student.student_views import (
     StudentCreateView,
     StudentDetailView,
@@ -19,7 +30,7 @@ from apps.profiles.views.student.student_views import (
     StudentUpdateView,
 )
 
-# STAFF VIEWS
+# Staff views
 from apps.profiles.views.staff.staff_views import (
     StaffCreateView,
     StaffDetailView,
@@ -30,7 +41,7 @@ from apps.profiles.views.staff.staff_views import (
     StaffUpdateView,
 )
 
-# ENROLLMENT VIEWS
+# Enrollment views
 from apps.profiles.views.student.enrollment_views import (
     EnrollmentCreateView,
     EnrollmentDetailView,
@@ -40,7 +51,7 @@ from apps.profiles.views.student.enrollment_views import (
     EnrollmentUpdateView,
 )
 
-# CAMPUS ASSIGNMENT VIES
+# Campus assignment views
 from apps.profiles.views.student.campus_assignment_views import (
     CampusArrivalView,
     CampusAssignmentCreateView,
@@ -50,18 +61,27 @@ from apps.profiles.views.student.campus_assignment_views import (
     CampusAssignmentTransferView,
 )
 
+
 app_name = "profiles"
 
+
 urlpatterns = [
+    # =========================================================
+    # ACADEMIC YEAR MANAGEMENT
+    # =========================================================
+
+    # I use a separate academic-years prefix to distinguish
+    # institutional calendar management from student records.
+
     path(
-        "academic-years/", 
+        "academic-years/",
         AcademicYearListView.as_view(),
-        name="academic_year_list",
+        name="academic-year-list",
     ),
     path(
-        "academic-years/create",
+        "academic-years/create/",
         AcademicYearCreateView.as_view(),
-        name="academic_year_create",
+        name="academic-year-create",
     ),
     path(
         "academic-years/<int:pk>/edit/",
@@ -83,14 +103,46 @@ urlpatterns = [
         AcademicYearStatusView.as_view(action="set-current"),
         name="academic-year-set-current",
     ),
-    
-    # STUDENT URLS
-    path("", StudentListView.as_view(), name="student-list"),
-    path("me/", StudentSelfView.as_view(), name="student-self"),
-    path("new/", StudentCreateView.as_view(), name="student-create"),
-    path("<int:pk>/", StudentDetailView.as_view(), name="student-detail"),
-    path("<int:pk>/edit/", StudentUpdateView.as_view(), name="student-update"),
-    path("<int:pk>/eligibility/", StudentEligibilityView.as_view(), name="student-eligibility"),
+
+    # =========================================================
+    # STUDENT MANAGEMENT
+    # =========================================================
+
+    # I preserve the existing student routes because students
+    # are already the default resource of the profiles application.
+
+    path(
+        "",
+        StudentListView.as_view(),
+        name="student-list",
+    ),
+    path(
+        "me/",
+        StudentSelfView.as_view(),
+        name="student-self",
+    ),
+    path(
+        "new/",
+        StudentCreateView.as_view(),
+        name="student-create",
+    ),
+    path(
+        "<int:pk>/",
+        StudentDetailView.as_view(),
+        name="student-detail",
+    ),
+    path(
+        "<int:pk>/edit/",
+        StudentUpdateView.as_view(),
+        name="student-update",
+    ),
+    path(
+        "<int:pk>/eligibility/",
+        StudentEligibilityView.as_view(),
+        name="student-eligibility",
+    ),
+
+    # Student admission operations
     path(
         "<int:pk>/accept/",
         StudentStatusView.as_view(action="accept"),
@@ -106,6 +158,8 @@ urlpatterns = [
         StudentStatusView.as_view(action="withdraw"),
         name="student-withdraw",
     ),
+
+    # Student account operations
     path(
         "<int:pk>/account/activate/",
         StudentStatusView.as_view(action="activate-account"),
@@ -126,80 +180,165 @@ urlpatterns = [
         StudentStatusView.as_view(action="restore-account"),
         name="student-restore-account",
     ),
-    
-    # STAFF URLS
-    
-    path("", StaffListView.as_view(), name="staff-list"),
-    path("new/", StaffCreateView.as_view(), name="staff-create"),
-    path("<int:pk>/", StaffDetailView.as_view(), name="staff-detail"),
-    path("<int:pk>/edit/", StaffUpdateView.as_view(), name="staff-update"),
-    path("<int:pk>/role/", StaffRoleView.as_view(), name="staff-role"),
+
+    # =========================================================
+    # STAFF MANAGEMENT
+    # =========================================================
+
+    # I namespace staff paths under staff/ so they cannot
+    # accidentally resolve to student or enrollment views.
+
     path(
-        "<int:pk>/assign/",
-        StaffPlacementView.as_view(action="assign", extra_context={"title": "Assign staff"}),
+        "staff/",
+        StaffListView.as_view(),
+        name="staff-list",
+    ),
+    path(
+        "staff/new/",
+        StaffCreateView.as_view(),
+        name="staff-create",
+    ),
+    path(
+        "staff/<int:pk>/",
+        StaffDetailView.as_view(),
+        name="staff-detail",
+    ),
+    path(
+        "staff/<int:pk>/edit/",
+        StaffUpdateView.as_view(),
+        name="staff-update",
+    ),
+    path(
+        "staff/<int:pk>/role/",
+        StaffRoleView.as_view(),
+        name="staff-role",
+    ),
+
+    # Building placement operations
+    path(
+        "staff/<int:pk>/assign/",
+        StaffPlacementView.as_view(
+            action="assign",
+            extra_context={"title": "Assign staff"},
+        ),
         name="staff-assign",
     ),
     path(
-        "<int:pk>/transfer/",
-        StaffPlacementView.as_view(action="transfer", extra_context={"title": "Transfer staff"}),
+        "staff/<int:pk>/transfer/",
+        StaffPlacementView.as_view(
+            action="transfer",
+            extra_context={"title": "Transfer staff"},
+        ),
         name="staff-transfer",
     ),
+
+    # Staff status operations
     path(
-        "<int:pk>/activate/",
+        "staff/<int:pk>/activate/",
         StaffStatusView.as_view(action="activate"),
         name="staff-activate",
     ),
     path(
-        "<int:pk>/deactivate/",
+        "staff/<int:pk>/deactivate/",
         StaffStatusView.as_view(action="deactivate"),
         name="staff-deactivate",
     ),
-    
-    # ENROLLMENT URL
-    path("", EnrollmentListView.as_view(), name="enrollment-list"),
-    path("new/", EnrollmentCreateView.as_view(), name="enrollment-create"),
-    path("<int:pk>/", EnrollmentDetailView.as_view(), name="enrollment-detail"),
-    path("<int:pk>/edit/", EnrollmentUpdateView.as_view(), name="enrollment-update"),
+
+    # =========================================================
+    # ENROLLMENT MANAGEMENT
+    # =========================================================
+
+    # I keep enrollment records independent of student profile
+    # routes because a student can have multiple enrollments.
+
     path(
-        "<int:pk>/activate/",
+        "enrollments/",
+        EnrollmentListView.as_view(),
+        name="enrollment-list",
+    ),
+    path(
+        "enrollments/new/",
+        EnrollmentCreateView.as_view(),
+        name="enrollment-create",
+    ),
+    path(
+        "enrollments/<int:pk>/",
+        EnrollmentDetailView.as_view(),
+        name="enrollment-detail",
+    ),
+    path(
+        "enrollments/<int:pk>/edit/",
+        EnrollmentUpdateView.as_view(),
+        name="enrollment-update",
+    ),
+
+    # Enrollment status operations
+    path(
+        "enrollments/<int:pk>/activate/",
         EnrollmentStatusView.as_view(action="activate"),
         name="enrollment-activate",
     ),
     path(
-        "<int:pk>/suspend/",
+        "enrollments/<int:pk>/suspend/",
         EnrollmentStatusView.as_view(action="suspend"),
         name="enrollment-suspend",
     ),
     path(
-        "<int:pk>/defer/",
+        "enrollments/<int:pk>/defer/",
         EnrollmentStatusView.as_view(action="defer"),
         name="enrollment-defer",
     ),
     path(
-        "<int:pk>/set-primary/",
+        "enrollments/<int:pk>/set-primary/",
         EnrollmentStatusView.as_view(action="set-primary"),
         name="enrollment-set-primary",
     ),
     path(
-        "<int:pk>/complete/",
+        "enrollments/<int:pk>/complete/",
         EnrollmentEndView.as_view(action="complete"),
         name="enrollment-complete",
     ),
     path(
-        "<int:pk>/withdraw/",
+        "enrollments/<int:pk>/withdraw/",
         EnrollmentEndView.as_view(action="withdraw"),
         name="enrollment-withdraw",
     ),
-    
-    # CAMPUS ASSIGNMENT
-    path("", CampusAssignmentListView.as_view(), name="campus-assignment-list"),
-    path("new/", CampusAssignmentCreateView.as_view(), name="campus-assignment-create"),
-    path("<int:pk>/", CampusAssignmentDetailView.as_view(), name="campus-assignment-detail"),
+
+    # =========================================================
+    # CAMPUS ASSIGNMENT MANAGEMENT
+    # =========================================================
+
+    # I separate academic campus placement from accommodation
+    # assignments because they represent different domain concepts.
+
     path(
-        "<int:pk>/transfer/",
+        "campus-assignments/",
+        CampusAssignmentListView.as_view(),
+        name="campus-assignment-list",
+    ),
+    path(
+        "campus-assignments/new/",
+        CampusAssignmentCreateView.as_view(),
+        name="campus-assignment-create",
+    ),
+    path(
+        "campus-assignments/<int:pk>/",
+        CampusAssignmentDetailView.as_view(),
+        name="campus-assignment-detail",
+    ),
+    path(
+        "campus-assignments/<int:pk>/transfer/",
         CampusAssignmentTransferView.as_view(),
         name="campus-assignment-transfer",
     ),
-    path("<int:pk>/end/", CampusAssignmentEndView.as_view(), name="campus-assignment-end"),
-    path("<int:pk>/arrival/", CampusArrivalView.as_view(), name="campus-assignment-arrival"),
+    path(
+        "campus-assignments/<int:pk>/end/",
+        CampusAssignmentEndView.as_view(),
+        name="campus-assignment-end",
+    ),
+    path(
+        "campus-assignments/<int:pk>/arrival/",
+        CampusArrivalView.as_view(),
+        name="campus-assignment-arrival",
+    ),
 ]

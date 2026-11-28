@@ -77,15 +77,39 @@ class StudentProfileViewTests(SimpleTestCase):
         self.assertFalse(StudentPolicy.can_view_student(self.student, other_profile))
         self.assertFalse(StudentPolicy.can_update_own_profile(self.student, other_profile))
 
-    def test_profile_creation_takes_the_account_instead_of_a_second_id(self) -> None:
+    def test_profile_creation_requires_account_and_student_id(self) -> None:
+        """
+        Verify that profile creation collects the authentication
+        account and the institutional student identifier separately.
+        """
         fields = CreateStudentProfileForm.base_fields
 
+        # I require an existing account to link the student's
+        # authentication identity to their institutional profile.
         self.assertIn("user", fields)
+        self.assertTrue(fields["user"].required)
+
+        # I collect the student ID here because institutional
+        # identifiers belong to the profile, not the User model.
+        self.assertIn("student_id", fields)
+        self.assertTrue(fields["student_id"].required)
+
         self.assertIn("gender", fields)
-        self.assertNotIn("student_id", fields)
 
     def test_profile_edit_exposes_only_editable_personal_fields(self) -> None:
+        """
+        Verify that ordinary profile editing cannot modify
+        institutional identity or administrative status.
+        """
+        # I restrict editing to personal information so that
+        # students cannot change protected institutional fields.
         self.assertEqual(
             set(EditStudentProfileForm.base_fields),
-            {"first_name", "middle_name", "last_name", "nationality", "bio"},
+            {
+                "first_name",
+                "middle_name",
+                "last_name",
+                "nationality",
+                "bio",
+            },
         )

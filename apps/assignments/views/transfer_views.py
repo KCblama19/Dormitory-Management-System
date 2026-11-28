@@ -10,7 +10,7 @@ from apps.assignments.forms import (
 )
 from apps.assignments.models import Assignment, TransferRequest
 from apps.assignments.services.transfer_service import TransferService
-from dorm_system.apps.assignments.views.views import (
+from apps.assignments.views.views import (
     AssignmentActionView,
     AssignmentWorkflowDecisionView,
 )

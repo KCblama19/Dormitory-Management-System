@@ -1,30 +1,35 @@
 """
-URL configuration for dorm_system project.
+Root URL configuration for the Dormitory Management System.
 
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/5.2/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
+I keep application-specific routes within their respective
+applications and use this configuration to expose their entry points.
 """
+
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path
+
 from .views import LandingPageView
 
 
-
 urlpatterns = [
-    path("", LandingPageView.as_view(),  name="landing_page"),
-    path('accounts/', include("apps.accounts.urls")),
-    path('profiles/', include("apps.profiles.urls")),
-    path('accommodation/', include("apps.accommodations.urls")),
+    # Public entry point
+    path("", LandingPageView.as_view(), name="landing_page"),
+
+    # Authentication and account management
+    path("accounts/", include("apps.accounts.urls")),
+
+    # Student, staff, and academic administration
+    path("profiles/", include("apps.profiles.urls")),
+
+    # Physical accommodation inventory
+    path("accommodation/", include("apps.accommodations.urls")),
+
+    # Allocation and accommodation lifecycle management
+    path("assignments/", include("apps.assignments.urls")),
+
+    # Student bookings and roommate management
     path("bookings/", include("apps.bookings.urls")),
-    path('admin/', admin.site.urls)
+
+    # Django administration
+    path("admin/", admin.site.urls),
 ]
