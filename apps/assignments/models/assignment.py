@@ -145,10 +145,8 @@ class Assignment(TimeStampModel):
     check_in_deadline = models.DateField(
         verbose_name=_("check-in deadline"),
         help_text=_(
-            help_text=_(
                 "The base check-in deadline in the campus's local calendar. "
                 "The grace period starts after this date."
-            )
         ),
     )
 
@@ -592,21 +590,27 @@ class Assignment(TimeStampModel):
     # MODEL VALIDATION
     # =========================================================
 
-    def clean(self):
+    def clean(self) -> None:
         """
-        Validate Assignment-specific rules.
+        Validate assignment-specific lifecycle dates.
 
-        Database constraints provide the final protection for
-        rules that can be represented at the database level.
+        I keep calendar and timestamp validation within the model
+        where it can be performed without querying related records.
 
-        Campus-timezone deadline calculations remain in the
-        Assignment services because they require the related
-        Campus timezone and calendar-day semantics.
+        Campus-local deadline calculations remain the responsibility
+        of the assignment services because they depend on the campus
+        timezone and grace-period configuration.
+
+        Raises:
+            ValidationError: If the expected or actual accommodation
+                dates violate the assignment lifecycle rules.
         """
         super().clean()
 
-        errors = {}
+        errors: dict[str, str] = {}
 
+        # I require the expected departure date to follow the
+        # expected arrival date whenever both dates are provided.
         if (
             self.expected_check_out
             and self.expected_check_in
@@ -616,6 +620,8 @@ class Assignment(TimeStampModel):
                 "Expected check-out must be later than expected check-in."
             )
 
+        # I prevent an actual departure from being recorded without
+        # a corresponding check-in or before the student's arrival.
         if self.actual_check_out:
             if not self.actual_check_in:
                 errors["actual_check_out"] = _(
@@ -626,14 +632,6 @@ class Assignment(TimeStampModel):
                     "Actual check-out cannot precede actual check-in."
                 )
 
-        if (
-            settings.USE_TZ
-            and self.check_in_deadline
-        ):
-            errors["check_in_deadline"] = _(
-                "The check-in deadline must be timezone-aware."
-            )
-
         if errors:
             raise ValidationError(errors)
 
@@ -641,7 +639,11 @@ class Assignment(TimeStampModel):
     # DISPLAY
     # =========================================================
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """
+        Return a readable representation of the assignment using
+        its student identifier, physical bed, and lifecycle status.
+        """
         return (
             f"{self.student.student_id} | "
             f"{self.bed} | "
