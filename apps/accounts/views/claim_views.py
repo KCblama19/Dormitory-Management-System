@@ -8,7 +8,9 @@ Claiming requires three successful steps for the *same* account:
 The session records completion of each step; knowing an account UUID alone
 must never authorize step 3.
 """
-
+from django.utils.crypto import constant_time_compare
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from datetime import timedelta
 from uuid import UUID
 
@@ -31,7 +33,11 @@ from apps.accounts.services.claim_service import ClaimService
 CLAIM_WINDOW = timedelta(minutes=15)
 MAX_DOB_ATTEMPTS = 5
 _CLAIM_KEYS = (
-    "claim_user_id", "claim_verified_at", "claim_dob_verified", "claim_dob_attempts",
+    "claim_user_id",
+    "claim_verified_at",
+    "claim_auth_hash",
+    "claim_dob_verified",
+    "claim_dob_attempts",
 )
 
 
@@ -41,47 +47,92 @@ def _clear_claim(request):
         request.session.pop(key, None)
 
 
-def _claim_user(request, *, require_dob=False):
-    """Return an eligible account only for a valid, non-expired claim session."""
+def _claim_user(request, *, require_dob: bool = False) -> User | None:
+    """
+    Return an eligible account for a valid claim session.
+
+    The session must belong to the same account and password
+    state that passed the original credential verification.
+    """
     raw_id = request.session.get("claim_user_id")
     verified_at = request.session.get("claim_verified_at")
-    if not raw_id or not isinstance(verified_at, (int, float)):
+    auth_hash = request.session.get("claim_auth_hash")
+
+    if (
+        not raw_id
+        or not isinstance(verified_at, (int, float))
+        or not isinstance(auth_hash, str)
+        or not auth_hash
+    ):
         return None
 
     try:
         account_id = UUID(str(raw_id))
         age = timezone.now().timestamp() - verified_at
+
     except (TypeError, ValueError, OverflowError):
         return None
 
-    if age < 0 or age > CLAIM_WINDOW.total_seconds():
+    if not 0 <= age <= CLAIM_WINDOW.total_seconds():
         return None
 
-    if require_dob and request.session.get("claim_dob_verified") is not True:
+    if (
+        require_dob
+        and request.session.get("claim_dob_verified") is not True
+    ):
         return None
 
-    return User.objects.filter(
+    user = User.objects.filter(
         pk=account_id,
         is_active=True,
         is_claimed=False,
         accountStatus=User.AccountStatus.ACTIVE,
     ).first()
 
+    if user is None:
+        return None
+
+    # Changing the temporary password invalidates the proof
+    # established during the original credential verification.
+    if not constant_time_compare(
+        auth_hash,
+        user.get_session_auth_hash(),
+    ):
+        return None
+
+    return user
 
 class ClaimSessionMixin:
-    """Reject a direct request to a later claim step without proof."""
+    """Protect later stages of the account claiming workflow."""
 
     require_dob = False
 
+    @method_decorator(never_cache)
     def dispatch(self, request, *args, **kwargs):
-        user = _claim_user(request, require_dob=self.require_dob)
+        # Let ClaimFormView handle authenticated users before
+        # attempting to validate an anonymous claim session.
+        if request.user.is_authenticated:
+            return super().dispatch(request, *args, **kwargs)
+
+        user = _claim_user(
+            request,
+            require_dob=self.require_dob,
+        )
+
         if user is None:
             _clear_claim(request)
-            messages.error(request, "Verification expired. Please start again.")
-            return redirect("accounts:verify-credentials")
-        self.claim_user = user
-        return super().dispatch(request, *args, **kwargs)
 
+            messages.error(
+                request,
+                "Verification expired. Please start again.",
+            )
+
+            return redirect("accounts:verify-credentials")
+
+        self.claim_user = user
+
+        return super().dispatch(request, *args, **kwargs)
+    
 class ClaimFormView(FormView):
     """Provide consistent presentation for the three claiming stages.
 
@@ -96,6 +147,15 @@ class ClaimFormView(FormView):
         ("verify_date_of_birth", "Verify identity"),
         ("update_password", "Set password"),
     )
+    
+    @method_decorator(never_cache)
+    def dispatch(self, request, *args, **kwargs):
+        """Account claiming is available only outside authenticated sessions."""
+        if request.user.is_authenticated:
+            _clear_claim(request)
+            return redirect("accounts:dashboard")
+
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs) -> dict:
         """Describe workflow progress using the current server-side stage."""
@@ -128,7 +188,7 @@ class ClaimFormView(FormView):
 
         return context
     
-class VerifyCredentialsView(FormView):
+class VerifyCredentialsView(ClaimFormView):
     template_name="accounts/claim_account.html"
     form_class = VerifyUserCredentialsForm
     success_url = reverse_lazy("accounts:verify-dob")
@@ -141,25 +201,46 @@ class VerifyCredentialsView(FormView):
         ),
         "submit_label": "Continue",
     }
+    
+    def post(self, request, *args, **kwargs):
+        """A new credential submission invalidates previous verification."""
+        _clear_claim(request)
+
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
+        """Establish a fresh claim session after verifying credentials."""
         user = ClaimService.verify_user_credentials(
             identifier=form.cleaned_data["identifier"],
             temp_password=form.cleaned_data["temp_password"],
         )
+
         if user is None:
-            form.add_error(None, "Invalid institutional ID or temporary password.")
+            form.add_error(
+                None,
+                "Invalid institutional ID or temporary password.",
+            )
+
             return self.form_invalid(form)
 
-        # A new claim attempt cannot inherit DOB verification from an older one.
-        _clear_claim(self.request)
+        # Rotate the session identifier before establishing
+        # authorization for the remaining claiming stages.
         self.request.session.cycle_key()
+
         self.request.session["claim_user_id"] = str(user.pk)
-        self.request.session["claim_verified_at"] = timezone.now().timestamp()
+
+        self.request.session["claim_verified_at"] = (
+            timezone.now().timestamp()
+        )
+
+        self.request.session["claim_auth_hash"] = (
+            user.get_session_auth_hash()
+        )
+
         self.request.session["claim_dob_verified"] = False
         self.request.session["claim_dob_attempts"] = 0
-        return super().form_valid(form)
 
+        return super().form_valid(form)
 
 class VerifyUserDOBView(ClaimSessionMixin, ClaimFormView):
     template_name="accounts/claim_account.html"
@@ -175,6 +256,12 @@ class VerifyUserDOBView(ClaimSessionMixin, ClaimFormView):
         ),
         "submit_label": "Continue",
     }
+    
+    def post(self, request, *args, **kwargs):
+        """Require fresh identity verification after another DOB submission."""
+        self.request.session["claim_dob_verified"] = False
+
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         if ClaimService.verify_user_DOB(
@@ -216,6 +303,7 @@ class UpdatePasswordView(ClaimSessionMixin, ClaimFormView):
             updated = ClaimService.update_user_password(
                 user=self.claim_user,
                 new_password=form.cleaned_data["new_password"],
+                expected_auth_hash=self.request.session["claim_auth_hash"],
             )
         except DjangoValidationError as exc:
             form.add_error(None, exc)
