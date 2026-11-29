@@ -33,9 +33,14 @@
     <link rel="stylesheet"
           href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
-    <!-- GLOBAL CSS -->
+    <!-- Shared DMS design foundation -->
     <link rel="stylesheet"
-          href="{% static 'css/base.css' %}">
+        href="{% static 'css/base.css' %}">
+
+    <!-- Temporary compatibility styles for existing pages.
+        Remove after migrating the original templates. -->
+    <link rel="stylesheet"
+        href="{% static 'css/legacy.css' %}">
 
     {% block extra_head %}{% endblock %}
 
