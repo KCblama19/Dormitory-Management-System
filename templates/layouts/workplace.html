@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block body_class %}workspace-page{% endblock %}
+
+{% block layout_css %}
+    <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+{% endblock %}
+
+{% block body %}
+
+<div class="dms-workspace">
+
+    {% comment %}
+        I use the same sidebar on desktop and mobile.
+        Bootstrap turns it into an offcanvas drawer on smaller
+        screens, so navigation does not need to be duplicated.
+    {% endcomment %}
+
+    <aside
+        class="offcanvas-lg offcanvas-start dms-sidebar"
+        tabindex="-1"
+        id="workspaceSidebar"
+        aria-labelledby="workspaceSidebarTitle"
+    >
+
+        <div class="offcanvas-header dms-sidebar-mobile-header">
+
+            <h2 class="offcanvas-title fs-6" id="workspaceSidebarTitle">
+                Navigation
+            </h2>
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                data-bs-target="#workspaceSidebar"
+                aria-label="Close navigation"
+            ></button>
+
+        </div>
+
+        <div class="offcanvas-body dms-sidebar-body">
+
+            <!-- Application identity -->
+
+            <a
+                href="{% url 'accounts:dashboard' %}"
+                class="dms-brand"
+            >
+                <span class="dms-brand-mark" aria-hidden="true">
+                    <i class="bi bi-buildings"></i>
+                </span>
+
+                <span class="dms-brand-text">
+                    <span class="dms-brand-name">
+                        Dormitory Manager
+                    </span>
+
+                    <span class="dms-brand-subtitle">
+                        Housing management
+                    </span>
+                </span>
+            </a>
+
+            <!-- Main navigation -->
+
+            <nav
+                class="dms-sidebar-navigation"
+                aria-label="Main navigation"
+            >
+
+                {% block workspace_navigation %}
+
+                    <div class="dms-nav-group">
+
+                        <p class="dms-nav-heading">
+                            Workspace
+                        </p>
+
+                        <a
+                            href="{% url 'accounts:dashboard' %}"
+                            class="dms-nav-link"
+                            {% if request.resolver_match.view_name == "accounts:dashboard" %}
+                                aria-current="page"
+                            {% endif %}
+                        >
+                            <i class="bi bi-grid" aria-hidden="true"></i>
+                            <span>Overview</span>
+                        </a>
+
+                    </div>
+
+                {% endblock %}
+
+            </nav>
+
+            <!-- Account information and session actions -->
+
+            <div class="dms-sidebar-footer">
+
+                <div class="dms-account-summary">
+
+                    <div
+                        class="dms-account-avatar"
+                        aria-hidden="true"
+                    >
+                        <i class="bi bi-person"></i>
+                    </div>
+
+                    <div class="dms-account-details">
+
+                        <span class="dms-account-name">
+                            {{ request.user.get_account_type_display }}
+                        </span>
+
+                        <span class="dms-account-identifier">
+                            {{ request.user.primary_identifier }}
+                        </span>
+
+                    </div>
+
+                </div>
+
+                <form
+                    method="post"
+                    action="{% url 'accounts:logout' %}"
+                    class="m-0"
+                >
+                    {% csrf_token %}
+
+                    <button
+                        type="submit"
+                        class="dms-nav-link dms-signout"
+                    >
+                        <i
+                            class="bi bi-box-arrow-right"
+                            aria-hidden="true"
+                        ></i>
+
+                        <span>Sign out</span>
+                    </button>
+
+                </form>
+
+            </div>
+
+        </div>
+
+    </aside>
+
+
+    <!-- Main workspace -->
+
+    <div class="dms-workspace-main">
+
+        <header class="dms-topbar">
+
+            <div class="dms-topbar-leading">
+
+                <button
+                    type="button"
+                    class="btn dms-icon-button d-lg-none"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#workspaceSidebar"
+                    aria-controls="workspaceSidebar"
+                    aria-label="Open navigation"
+                >
+                    <i class="bi bi-list" aria-hidden="true"></i>
+                </button>
+
+                <div class="dms-topbar-location">
+
+                    {% block workspace_breadcrumbs %}
+                        <span>Workspace</span>
+                    {% endblock %}
+
+                </div>
+
+            </div>
+
+            <div class="dms-topbar-actions">
+
+                {% block workspace_topbar_actions %}
+                {% endblock %}
+
+            </div>
+
+        </header>
+
+
+        <!-- Page content -->
+
+        <main
+            id="main-content"
+            class="dms-main-content"
+            tabindex="-1"
+        >
+
+            {% include "includes/messages.html" %}
+
+            {% block content %}{% endblock %}
+
+        </main>
+
+    </div>
+
+</div>
+
+{% endblock %}

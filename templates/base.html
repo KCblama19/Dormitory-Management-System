@@ -14,12 +14,12 @@
 
     <title>{% block title %}Dormitory Manager{% endblock %} | DMS</title>
 
-    {# =====================================================
+    {% comment %}
        SHARED VENDOR STYLESHEETS
 
        Bootstrap provides the underlying component system.
        Our custom styles define the application's identity.
-       ===================================================== #}
+    {% endcomment %}
 
     <link
         rel="stylesheet"
@@ -37,7 +37,7 @@
         href="{% static 'css/base.css' %}"
     >
 
-    {# I let each layout load its own structural styles. #}
+    {# Each layout load its own structural styles. #}
     {% block layout_css %}{% endblock %}
 
     {# Individual pages may load additional styles when needed. #}
@@ -52,12 +52,12 @@
         Skip to main content
     </a>
 
-    {# =====================================================
+    {% comment %}
        PAGE LAYOUT
 
        Public and authenticated layouts override this block
        to provide their own navigation and content structure.
-       ===================================================== #}
+    {% endcomment %}
 
     {% block body %}
 
@@ -69,22 +69,26 @@
 
     {% endblock %}
 
-    {# =====================================================
+    {% comment %}
        SHARED VENDOR SCRIPTS
 
        The Bootstrap bundle includes Popper and supports
        dropdowns, modals, offcanvas navigation, and tooltips.
-       ===================================================== #}
+    {% endcomment %}
 
     <script
         src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
         defer
     ></script>
 
-    {# Layout-specific JavaScript belongs here. #}
+    {% comment %}
+        Layout-specific JavaScript belongs here. 
+    {% endcomment %}
     {% block layout_js %}{% endblock %}
 
-    {# Page-specific interactions belong here. #}
+    {% comment %}
+        Page-specific interactions belong here.
+    {% endcomment %}
     {% block extra_js %}{% endblock %}
 
 </body>
