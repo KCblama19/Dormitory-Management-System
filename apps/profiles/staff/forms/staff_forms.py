@@ -15,11 +15,10 @@ class StaffForm(StyledFormMixin, forms.ModelForm):
 
 
 class StaffAccountChoiceField(forms.ModelChoiceField):
-    """Display an identifier for the selected staff account."""
+    """Display the authoritative identifier of the selected account."""
 
     def label_from_instance(self, account: User) -> str:
-        return str(account.staff_id or account.email or account.username or account.pk)
-
+        return account.primary_identifier
 
 class CreateStaffForm(StyledFormMixin, forms.ModelForm):
     """Collect the identity, account, and building for a new profile."""

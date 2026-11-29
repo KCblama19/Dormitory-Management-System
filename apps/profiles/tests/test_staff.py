@@ -177,28 +177,48 @@ class StaffServiceTests(TestCase):
         save_staff.assert_called_once_with(self.staff, ("status",))
         save_user.assert_called_once_with(update_fields=("accountStatus", "is_active"))
 
-    def test_creation_rejects_an_id_that_differs_from_the_provisioned_id(self) -> None:
-        self.staff_user.staff_id = "STAFF17"
+    def test_creation_stores_identifier_on_staff_profile(self) -> None:
+        """Institutional staff identifiers belong to the Staff profile."""
 
         with (
-            patch.object(StaffService, "_lock_staff_account", return_value=self.staff_user),
-            patch.object(StaffService, "_save") as save,
+            patch.object(
+                StaffService,
+                "_lock_staff_account",
+                return_value=self.staff_user,
+            ),
+            patch.object(
+                StaffService,
+                "_check_duplicate_profile",
+            ) as check_duplicate,
+            patch.object(
+                StaffService,
+                "_save",
+                side_effect=lambda staff: staff,
+            ) as save,
         ):
-            with self.assertRaises(ValidationError) as error:
-                StaffService.create_staff(
-                    actor=self.admin,
-                    user=self.staff_user,
-                    staff_id="STAFF18",
-                    first_name="Test",
-                    middle_name="Staff",
-                    last_name="Profile",
-                    gender=Gender(),
-                    building=self.source,
-                )
+            result = StaffService.create_staff(
+                actor=self.admin,
+                user=self.staff_user,
+                staff_id=" STAFF18 ",
+                first_name="Test",
+                middle_name="Staff",
+                last_name="Profile",
+                gender=Gender(),
+                building=self.source,
+            )
 
-        self.assertIn("staff_id", error.exception.message)
-        save.assert_not_called()
+        self.assertEqual(result.staff_id, "STAFF18")
+        self.assertEqual(result.user, self.staff_user)
+        self.assertEqual(result.building, self.source)
 
+        check_duplicate.assert_called_once_with(
+            self.staff_user,
+            "STAFF18",
+        )
+
+        save.assert_called_once_with(result)
+        
+        
     def test_manager_slot_uses_profile_status(self) -> None:
         self.staff.role = Staff.Role.BUILDING_MANAGER
         self.staff.status = Staff.Status.ACTIVE
