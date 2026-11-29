@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block body_class %}public-page{% endblock %}
+
+{% block layout_css %}
+    <link rel="stylesheet" href="{% static 'css/public.css' %}">
+{% endblock %}
+
+{% block body %}
+
+<div class="dms-public-layout">
+
+    <!-- Public navigation -->
+
+    <header class="dms-public-header">
+
+        <div class="dms-public-container dms-public-header-inner">
+
+            <a
+                href="{% url 'landing_page' %}"
+                class="dms-public-brand"
+                aria-label="Dormitory Manager home"
+            >
+
+                <span
+                    class="dms-public-brand-mark"
+                    aria-hidden="true"
+                >
+                    <i class="bi bi-buildings"></i>
+                </span>
+
+                <span class="dms-public-brand-text">
+
+                    <span class="dms-public-brand-name">
+                        Dormitory Manager
+                    </span>
+
+                    <span class="dms-public-brand-subtitle">
+                        University housing services
+                    </span>
+
+                </span>
+
+            </a>
+
+            <nav
+                class="dms-public-navigation"
+                aria-label="Public navigation"
+            >
+
+                {% block public_navigation %}
+
+                    {% if request.user.is_authenticated %}
+
+                        <a
+                            href="{% url 'accounts:dashboard' %}"
+                            class="btn btn-primary"
+                        >
+                            Open workspace
+                            <i
+                                class="bi bi-arrow-right ms-1"
+                                aria-hidden="true"
+                            ></i>
+                        </a>
+
+                    {% else %}
+
+                        <a
+                            href="{% url 'accounts:verify-credentials' %}"
+                            class="dms-public-nav-link"
+                        >
+                            Claim account
+                        </a>
+
+                        <a
+                            href="{% url 'accounts:login' %}"
+                            class="btn btn-primary"
+                        >
+                            Sign in
+                        </a>
+
+                    {% endif %}
+
+                {% endblock %}
+
+            </nav>
+
+        </div>
+
+    </header>
+
+
+    <!-- Main public content -->
+
+    <main
+        id="main-content"
+        class="dms-public-main {% block public_main_class %}{% endblock %}"
+        tabindex="-1"
+    >
+
+        <div class="dms-public-container">
+
+            {% include "includes/messages.html" %}
+
+            {% block content %}{% endblock %}
+
+        </div>
+
+    </main>
+
+
+    <!-- Public footer -->
+
+    <footer class="dms-public-footer">
+
+        <div class="dms-public-container dms-public-footer-inner">
+
+            <span>
+                Dormitory Management System
+            </span>
+
+            <span>
+                Institutional housing services
+            </span>
+
+        </div>
+
+    </footer>
+
+</div>
+
+{% endblock %}

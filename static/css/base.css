@@ -1,535 +1,467 @@
+/* =========================================================
+   DORMITORY MANAGEMENT SYSTEM
+   Global design foundation
+
+   I keep design tokens and shared element styling here so
+   that every module follows the same visual language.
+
+   Layout-specific and feature-specific styles belong in
+   their respective stylesheets.
+   ========================================================= */
+
+
+/* =========================================================
+   1. DESIGN TOKENS
+   ========================================================= */
+
 :root {
-    --dm-bg: #f5f7f4;
+    /* Brand */
+    --dms-primary: #205c49;
+    --dms-primary-hover: #173d32;
+    --dms-primary-soft: #e7f0eb;
 
-    --dm-surface: rgba(255, 255, 255, 0.88);
-    --dm-surface-strong: #ffffff;
+    /* Surfaces */
+    --dms-canvas: #f6f7f5;
+    --dms-surface: #ffffff;
+    --dms-surface-subtle: #f0f3f1;
+    --dms-sidebar: #f1f3f0;
 
-    --dm-ink: #142013;
-    --dm-muted: #667368;
+    /* Text */
+    --dms-text: #202824;
+    --dms-text-muted: #59665e;
 
-    --dm-primary: #1f6f5c;
-    --dm-primary-hover: #185445;
+    /* Borders */
+    --dms-border: #dde3df;
+    --dms-control-border: #8a978f;
 
-    --dm-border: rgba(15, 23, 20, 0.08);
+    /* Semantic colors */
+    --dms-success: #21633e;
+    --dms-success-soft: #e6f3e9;
 
-    --dm-success: #2f855a;
-    --dm-warning: #dd9b22;
-    --dm-danger: #c44545;
+    --dms-warning: #805300;
+    --dms-warning-soft: #fff2d8;
 
-    --dm-shadow-sm: 0 0px 0px rgba(15, 23, 20, 0.04);
+    --dms-danger: #b42318;
+    --dms-danger-soft: #fce8e6;
 
-    --dm-shadow-md: 0 0px 0px rgba(15, 23, 20, 0.07);
+    --dms-info: #245a81;
+    --dms-info-soft: #e8f1f8;
 
-    --dm-shadow-lg: 0 0px 0px rgba(15, 23, 20, 0.10);
+    --dms-neutral: #59665e;
+    --dms-neutral-soft: #edf0ee;
 
-    --dm-radius-xl: 28px;
-    --dm-radius-lg: 22px;
-    --dm-radius-md: 16px;
+    /* Typography */
+    --dms-font-family: "Inter", system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    --dms-text-xs: 0.75rem;
+    --dms-text-sm: 0.8125rem;
+    --dms-text-base: 0.9375rem;
+    --dms-text-lg: 1.125rem;
+    --dms-text-xl: 1.5rem;
+    --dms-text-2xl: 1.75rem;
+
+    /* Font weights */
+    --dms-weight-regular: 400;
+    --dms-weight-medium: 500;
+    --dms-weight-semibold: 600;
+    --dms-weight-bold: 700;
+
+    /* Spacing scale */
+    --dms-space-1: 0.25rem;
+    --dms-space-2: 0.5rem;
+    --dms-space-3: 0.75rem;
+    --dms-space-4: 1rem;
+    --dms-space-5: 1.25rem;
+    --dms-space-6: 1.5rem;
+    --dms-space-8: 2rem;
+    --dms-space-10: 2.5rem;
+    --dms-space-12: 3rem;
+
+    /* Component dimensions */
+    --dms-radius-sm: 4px;
+    --dms-radius-md: 6px;
+    --dms-radius-lg: 10px;
+    --dms-radius-xl: 16px;
+
+    --dms-control-height: 40px;
+    --dms-sidebar-width: 240px;
+    --dms-topbar-height: 60px;
+    --dms-content-padding: 28px;
+    --dms-auth-width: 460px;
+
+    /* Elevation */
+    --dms-shadow-sm: 0 1px 2px rgba(32, 40, 36, 0.05);
+
+    --dms-shadow-md: 0 4px 12px rgba(32, 40, 36, 0.08);
+
+    --dms-shadow-lg: 0 12px 32px rgba(32, 40, 36, 0.12);
+
+    /* Interaction */
+    --dms-transition: 150ms ease;
+    --dms-focus-ring: 0 0 0 3px rgba(32, 92, 73, 0.15);
 }
 
+
+/* =========================================================
+   2. BOOTSTRAP THEME INTEGRATION
+
+   I override Bootstrap's theme variables instead of
+   rebuilding its entire component system.
+   ========================================================= */
+
+:root {
+    --bs-font-sans-serif: var(--dms-font-family);
+
+    --bs-body-font-family: var(--dms-font-family);
+    --bs-body-font-size: var(--dms-text-base);
+    --bs-body-font-weight: var(--dms-weight-regular);
+    --bs-body-line-height: 1.6;
+
+    --bs-body-color: var(--dms-text);
+    --bs-body-bg: var(--dms-canvas);
+
+    --bs-secondary-color: var(--dms-text-muted);
+    --bs-tertiary-bg: var(--dms-surface-subtle);
+
+    --bs-primary: var(--dms-primary);
+    --bs-primary-rgb: 32, 92, 73;
+
+    --bs-success: var(--dms-success);
+    --bs-success-rgb: 33, 99, 62;
+
+    --bs-danger: var(--dms-danger);
+    --bs-danger-rgb: 180, 35, 24;
+
+    --bs-warning: var(--dms-warning);
+    --bs-warning-rgb: 128, 83, 0;
+
+    --bs-info: var(--dms-info);
+    --bs-info-rgb: 36, 90, 129;
+
+    --bs-border-color: var(--dms-border);
+
+    --bs-border-radius-sm: var(--dms-radius-sm);
+    --bs-border-radius: var(--dms-radius-md);
+    --bs-border-radius-lg: var(--dms-radius-lg);
+    --bs-border-radius-xl: var(--dms-radius-xl);
+
+    --bs-link-color: var(--dms-primary);
+    --bs-link-color-rgb: 32, 92, 73;
+
+    --bs-link-hover-color: var(--dms-primary-hover);
+    --bs-link-hover-color-rgb: 23, 61, 50;
+}
+
+
+/* =========================================================
+   3. DOCUMENT FOUNDATION
+   ========================================================= */
+
 html {
-    scroll-behavior: smooth;
+    min-height: 100%;
 }
 
 body {
     min-height: 100vh;
+    margin: 0;
 
-    font-family: "Plus Jakarta Sans", sans-serif;
+    font-family: var(--dms-font-family);
+    font-size: var(--dms-text-base);
+    line-height: 1.6;
 
-    color: var(--dm-ink);
+    color: var(--dms-text);
+    background-color: var(--dms-canvas);
 
-    background:
-        radial-gradient(
-            circle at top left,
-            rgba(215, 232, 181, 0.55),
-            transparent 24rem
-        ),
+    -webkit-font-smoothing: antialiased;
+}
 
-        radial-gradient(
-            circle at top right,
-            rgba(31, 111, 92, 0.08),
-            transparent 24rem
-        ),
-
-        linear-gradient(
-            180deg,
-            #f8faf7 0%,
-            #eef2ea 100%
-        );
+img,
+svg {
+    max-width: 100%;
 }
 
 a {
-    text-decoration: none;
-    color: inherit;
+    text-underline-offset: 3px;
+    transition: color var(--dms-transition);
 }
 
-.text-dark {
-    color: var(--dm-ink) !important;
+::selection {
+    color: var(--dms-primary-hover);
+    background-color: var(--dms-primary-soft);
 }
 
-/* TOPBAR */
 
-.topbar {
-    position: sticky;
-    top: 0;
-    z-index: 1050;
+/* =========================================================
+   4. TYPOGRAPHY
 
-    backdrop-filter: blur(14px);
+   Heading levels retain their semantic meaning. These
+   defaults provide a consistent visual hierarchy without
+   turning ordinary application pages into marketing heroes.
+   ========================================================= */
 
-    background: rgba(248, 250, 247, 0.85);
-
-    border-bottom: 1px solid var(--dm-border);
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    color: var(--dms-text);
+    font-weight: var(--dms-weight-semibold);
+    line-height: 1.3;
 }
 
-.brand-mark {
-    width: 2.7rem;
-    height: 2.7rem;
-
-    border-radius: 1rem;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    background: linear-gradient(
-        135deg,
-        var(--dm-primary),
-        #2a8b73
-    );
-
-    color: white;
-
-    font-weight: 800;
-
-    box-shadow: 0 14px 30px rgba(31, 111, 92, 0.24);
+h1 {
+    font-size: var(--dms-text-2xl);
+    letter-spacing: -0.025em;
 }
 
-.brand-subtitle {
-    font-size: 0.82rem;
-
-    color: var(--dm-muted);
-}
-
-/* NAVIGATION */
-
-.nav-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    padding: 0.7rem 1rem;
-
-    border-radius: 999px;
-
-    border: 1px solid var(--dm-border);
-
-    background: rgba(255,255,255,0.78);
-
-    color: var(--dm-ink);
-
-    font-size: 0.92rem;
-    font-weight: 600;
-
-    transition:
-        transform 0.2s ease,
-        box-shadow 0.2s ease,
-        border-color 0.2s ease;
-}
-
-.nav-chip:hover {
-    transform: translateY(-2px);
-
-    border-color: rgba(31,111,92,0.18);
-
-    box-shadow: var(--dm-shadow-sm);
-
-    color: var(--dm-primary);
-}
-
-.badge-dot {
-    width: 1.35rem;
-    height: 1.35rem;
-
-    border-radius: 999px;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    background: #d64545;
-
-    color: white;
-
-    font-size: 0.72rem;
-    font-weight: 700;
-}
-
-/* LAYOUT */
-
-.page-wrap {
-    padding: 3rem 0 5rem;
-}
-
-/* CARDS */
-
-.hero-card,
-.section-card,
-.surface-card {
-    border: 1px solid var(--dm-border);
-
-    background: var(--dm-surface);
-
-    backdrop-filter: blur(16px);
-
-    box-shadow: var(--dm-shadow-md);
-}
-
-.hero-card {
-    border-radius: var(--dm-radius-xl);
-}
-
-.section-card {
-    border-radius: var(--dm-radius-lg);
-
-    height: 100%;
-
-    transition:
-        transform 0.22s ease,
-        box-shadow 0.22s ease,
-        border-color 0.22s ease;
-}
-
-.section-card:hover {
-    transform: translateY(-4px);
-
-    border-color: rgba(31,111,92,0.16);
-
-    box-shadow: var(--dm-shadow-lg);
-}
-
-.surface-card {
-    border-radius: var(--dm-radius-md);
-}
-
-/* TYPOGRAPHY */
-
-.hero-title {
-    font-size: clamp(2.5rem, 5vw, 4.2rem);
-
-    font-weight: 800;
-
-    line-height: 0.95;
-
-    letter-spacing: -0.05em;
-
-    max-width: 11ch;
-}
-
-.hero-copy {
-    font-size: 1.08rem;
-
-    line-height: 1.8;
-
-    color: var(--dm-muted);
-
-    max-width: 60ch;
-}
-
-.eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    padding: 0.5rem 0.85rem;
-
-    border-radius: 999px;
-
-    background: rgba(31,111,92,0.10);
-
-    color: var(--dm-primary);
-
-    font-size: 0.82rem;
-    font-weight: 700;
-}
-
-.section-title {
-    font-size: 1.12rem;
-
-    font-weight: 800;
-
+h2 {
+    font-size: var(--dms-text-xl);
     letter-spacing: -0.02em;
 }
 
-.section-copy {
-    color: var(--dm-muted);
-
-    line-height: 1.75;
+h3 {
+    font-size: var(--dms-text-lg);
 }
 
-.metric-label {
-    color: var(--dm-muted);
-
-    text-transform: uppercase;
-
-    font-size: 0.75rem;
-
-    font-weight: 700;
-
-    letter-spacing: 0.05em;
+h4 {
+    font-size: 1rem;
 }
 
-.metric-value {
-    margin-top: 0.45rem;
-
-    font-size: 2rem;
-
-    font-weight: 800;
-
-    letter-spacing: -0.04em;
-
-    color: var(--dm-ink);
+h5,
+h6 {
+    font-size: var(--dms-text-base);
 }
 
-/* BUTTONS */
+.text-muted {
+    color: var(--dms-text-muted) !important;
+}
+
+.text-numeric {
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* =========================================================
+   5. BUTTONS
+
+   Primary actions use solid institutional green. Secondary
+   actions remain visually quieter to preserve hierarchy.
+
+   I use Bootstrap's component-level variables because
+   changing --bs-primary alone does not restyle every button.
+   ========================================================= */
 
 .btn {
-    border-radius: 999px;
+    --bs-btn-font-weight: var(--dms-weight-medium);
+    --bs-btn-border-radius: var(--dms-radius-md);
 
-    font-weight: 700;
+    transition:
+        background-color var(--dms-transition),
+        border-color var(--dms-transition),
+        color var(--dms-transition),
+        box-shadow var(--dms-transition);
+}
 
-    padding: 0.8rem 1.15rem;
+.btn:not(.btn-sm) {
+    min-height: var(--dms-control-height);
 }
 
 .btn-primary {
-    border: none;
+    --bs-btn-color: #ffffff;
+    --bs-btn-bg: var(--dms-primary);
+    --bs-btn-border-color: var(--dms-primary);
 
-    background: linear-gradient(
-        135deg,
-        var(--dm-primary),
-        #2d8f76
-    );
+    --bs-btn-hover-color: #ffffff;
+    --bs-btn-hover-bg: var(--dms-primary-hover);
+    --bs-btn-hover-border-color: var(--dms-primary-hover);
 
-    box-shadow: 0 16px 34px rgba(31,111,92,0.18);
-}
+    --bs-btn-active-color: #ffffff;
+    --bs-btn-active-bg: var(--dms-primary-hover);
+    --bs-btn-active-border-color: var(--dms-primary-hover);
 
-.btn-primary:hover,
-.btn-primary:focus {
-    background: linear-gradient(
-        135deg,
-        var(--dm-primary-hover),
-        var(--dm-primary)
-    );
+    --bs-btn-disabled-color: #ffffff;
+    --bs-btn-disabled-bg: var(--dms-primary);
+    --bs-btn-disabled-border-color: var(--dms-primary);
 
-    box-shadow: 0 18px 40px rgba(31, 111, 92, 0.25);
-
-    color: #fff;
+    --bs-btn-focus-shadow-rgb: 32, 92, 73;
 }
 
 .btn-outline-primary {
-    border: 1px solid rgba(31,111,92,0.18);
+    --bs-btn-color: var(--dms-primary);
+    --bs-btn-border-color: var(--dms-primary);
 
-    background: rgba(255,255,255,0.7) !important;
+    --bs-btn-hover-color: #ffffff;
+    --bs-btn-hover-bg: var(--dms-primary);
+    --bs-btn-hover-border-color: var(--dms-primary);
 
-    color: var(--dm-primary);
+    --bs-btn-active-color: #ffffff;
+    --bs-btn-active-bg: var(--dms-primary-hover);
+    --bs-btn-active-border-color: var(--dms-primary-hover);
 
-    transition: all 0.2s ease;
+    --bs-btn-disabled-color: var(--dms-primary);
+    --bs-btn-disabled-border-color: var(--dms-primary);
+
+    --bs-btn-focus-shadow-rgb: 32, 92, 73;
 }
 
-.btn-outline-primary:hover,
-.btn-outline-primary:focus,
-.btn-outline-primary:active {
-    background: var(--dm-primary) !important;
 
-    border-color: var(--dm-primary) !important;
+/* =========================================================
+   6. FORM CONTROLS
 
-    color: #ffffff !important;
+   These styles establish the common appearance for account
+   forms, administrative forms and guided workflows.
 
-    transform: translateY(-2px);
+   Individual form layouts will be implemented separately.
+   ========================================================= */
 
-    box-shadow: 0 10px 25px rgba(31,111,92,0.25);
+.form-label {
+    margin-bottom: var(--dms-space-2);
+
+    color: var(--dms-text);
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
 }
 
-/* DASHBOARD PREVIEW */
+.form-control,
+.form-select {
+    min-height: var(--dms-control-height);
 
-.dashboard-preview {
-    position: relative;
+    color: var(--dms-text);
+    background-color: var(--dms-surface);
+
+    border-color: var(--dms-control-border);
+    border-radius: var(--dms-radius-md);
+
+    font-size: var(--dms-text-base);
 }
 
-.metric-card {
-    padding: 1.4rem;
-
-    border-radius: var(--dm-radius-md);
-
-    border: 1px solid var(--dm-border);
-
-    background: rgba(255,255,255,0.92);
-
-    backdrop-filter: blur(14px);
-
-    box-shadow: var(--dm-shadow-sm);
-
-    height: 100%;
+.form-control::placeholder {
+    color: var(--dms-text-muted);
+    opacity: 1;
 }
 
-.preview-table {
-    margin-top: 1rem;
+.form-control:focus,
+.form-select:focus {
+    color: var(--dms-text);
+    background-color: var(--dms-surface);
 
-    padding: 1.5rem;
-
-    border-radius: var(--dm-radius-lg);
-
-    border: 1px solid var(--dm-border);
-
-    background: rgba(255,255,255,0.92);
-
-    box-shadow: var(--dm-shadow-md);
+    border-color: var(--dms-primary);
+    box-shadow: var(--dms-focus-ring);
 }
 
-.preview-row {
-    display: flex;
-
-    align-items: center;
-
-    justify-content: space-between;
-
-    padding: 1rem 0;
-
-    border-bottom: 1px solid rgba(15, 23, 20, 0.06);
+.form-control.is-invalid,
+.form-select.is-invalid {
+    border-color: var(--dms-danger);
 }
 
-.preview-row:last-child {
-    border-bottom: none;
+.form-control.is-invalid:focus,
+.form-select.is-invalid:focus {
+    border-color: var(--dms-danger);
+    box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.15);
 }
 
-/* STATUS */
-
-.status-pill {
-    display: inline-flex;
-
-    align-items: center;
-
-    justify-content: center;
-
-    padding: 0.45rem 0.8rem;
-
-    border-radius: 999px;
-
-    background: rgba(31,111,92,0.10);
-
-    color: var(--dm-primary);
-
-    font-size: 0.75rem;
-
-    font-weight: 700;
+.form-control:disabled,
+.form-select:disabled {
+    background-color: var(--dms-surface-subtle);
 }
 
-.table-status {
-    padding: 0.4rem 0.8rem;
-
-    border-radius: 999px;
-
-    font-size: 0.75rem;
-
-    font-weight: 700;
+textarea.form-control {
+    min-height: 96px;
+    resize: vertical;
 }
 
-.table-status.pending {
-    background: rgba(221, 155, 34, 0.12);
-
-    color: var(--dm-warning);
+.form-text {
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
 }
 
-.table-status.approved {
-    background: rgba(47, 133, 90, 0.12);
-
-    color: var(--dm-success);
+.invalid-feedback {
+    color: var(--dms-danger);
 }
 
-/* Alert */
-
-.alert-info {
-    background: rgba(31, 111, 92, 0.08);
-    color: var(--dm-primary);
-    border: 1px solid rgba(31, 111, 92, 0.2);
-    backdrop-filter: blur(10px);
-    border-radius: 12px;
-    padding: 1rem 1.25rem;
+.form-check-input {
+    border-color: var(--dms-control-border);
 }
 
-/* OCCUPANCY */
-
-.occupancy-bar {
-    width: 100%;
-
-    height: 0.75rem;
-
-    overflow: hidden;
-
-    border-radius: 999px;
-
-    background: rgba(15, 23, 20, 0.08);
+.form-check-input:checked {
+    background-color: var(--dms-primary);
+    border-color: var(--dms-primary);
 }
 
-.occupancy-fill {
-    width: 78%;
-
-    height: 100%;
-
-    border-radius: inherit;
-
-    background: linear-gradient(
-        90deg,
-        var(--dm-primary),
-        #34a085
-    );
+.form-check-input:focus {
+    border-color: var(--dms-primary);
+    box-shadow: var(--dms-focus-ring);
 }
 
-/* DROPDOWNS */
 
-.dropdown-menu {
-    border: 1px solid var(--dm-border);
+/* =========================================================
+   7. ACCESSIBILITY
 
-    border-radius: 1rem;
+   I retain visible keyboard focus rather than removing
+   outlines for purely visual reasons.
+   ========================================================= */
 
-    box-shadow: var(--dm-shadow-md);
-
-    padding: 0.65rem;
+:where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--dms-primary);
+    outline-offset: 3px;
 }
 
-.dropdown-item {
-    border-radius: 0.8rem;
+.skip-link {
+    position: absolute;
+    top: var(--dms-space-2);
+    left: var(--dms-space-2);
+    z-index: 1100;
 
-    padding: 0.7rem 0.85rem;
+    padding: var(--dms-space-3) var(--dms-space-4);
 
-    font-weight: 600;
+    color: #ffffff;
+    background-color: var(--dms-primary-hover);
+    border-radius: var(--dms-radius-md);
+
+    transform: translateY(-200%);
 }
 
-.dropdown-item:hover {
-    background: rgba(31,111,92,0.08);
+.skip-link:focus {
+    color: #ffffff;
+    transform: translateY(0);
 }
 
-/* OFFCANVAS */
 
-.offcanvas {
-    border-left: 1px solid var(--dm-border);
-}
+/* Respect users who prefer reduced motion. */
 
-/* RESPONSIVE */
-
-@media (max-width: 991px) {
-
-    .desktop-nav {
-        display: none !important;
-    }
-
-    .hero-title {
-        max-width: 100%;
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
     }
 }
 
-@media (min-width: 992px) {
 
-    .mobile-nav-toggle {
-        display: none !important;
+/* =========================================================
+   8. RESPONSIVE DESIGN TOKENS
+   ========================================================= */
+
+@media (max-width: 991.98px) {
+    :root {
+        --dms-content-padding: 20px;
+    }
+}
+
+@media (max-width: 575.98px) {
+    :root {
+        --dms-content-padding: 16px;
+        --dms-control-height: 44px;
+        --dms-text-2xl: 1.5rem;
+    }
+
+    /* Avoid excessively small form text on mobile devices. */
+    .form-control,
+    .form-select {
+        font-size: 1rem;
     }
 }
