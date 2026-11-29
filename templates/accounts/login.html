@@ -47,10 +47,17 @@
 
         <!-- Authentication form -->
 
-        <form method="post" novalidate>
+        <form method="post" 
+            action="{% url 'accounts:login' %}" 
+            novalidate
+        >
 
             {% csrf_token %}
 
+            {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+            
             {% for hidden in form.hidden_fields %}
                 {{ hidden }}
             {% endfor %}
