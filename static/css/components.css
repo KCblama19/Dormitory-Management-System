@@ -1,0 +1,767 @@
+/* =========================================================
+   DMS SHARED COMPONENTS
+
+   I keep reusable interface patterns here so that domain
+   templates can concentrate on content and business workflows.
+
+   Bootstrap remains responsible for its standard components.
+   ========================================================= */
+
+
+/* =========================================================
+   1. PANELS
+   ========================================================= */
+
+.dms-panel {
+    min-width: 0;
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+}
+
+.dms-panel-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-5);
+
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-panel-title {
+    margin-bottom: var(--dms-space-1);
+
+    font-size: var(--dms-text-lg);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-panel-description {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-panel-body,
+.dms-panel-footer {
+    padding: var(--dms-space-5);
+}
+
+.dms-panel-footer {
+    border-top: 1px solid var(--dms-border);
+}
+
+
+/* =========================================================
+   2. ANALYTICS
+
+   Separate metric panels work well for dashboards, while
+   connected summaries are more appropriate for review queues.
+   ========================================================= */
+
+.dms-metric-grid {
+    display: grid;
+
+    grid-template-columns:
+        repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+
+    gap: var(--dms-space-4);
+}
+
+.dms-metric {
+    min-width: 0;
+    height: 100%;
+
+    padding: var(--dms-space-5);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+}
+
+.dms-metric-label {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+
+    margin-bottom: var(--dms-space-3);
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+}
+
+.dms-metric-value {
+    margin-bottom: var(--dms-space-1);
+
+    color: var(--dms-text);
+
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-weight: var(--dms-weight-semibold);
+
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.035em;
+    line-height: 1.3;
+
+    overflow-wrap: anywhere;
+}
+
+.dms-metric-detail {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+}
+
+
+/* Connected analytics for operational review queues. */
+
+.dms-summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+
+    overflow: hidden;
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+}
+
+.dms-summary-item {
+    display: block;
+
+    flex: 1 1 145px;
+
+    min-width: 0;
+
+    padding: var(--dms-space-4);
+
+    color: var(--dms-text);
+    text-decoration: none;
+
+    background-color: transparent;
+
+    border: 0;
+    border-inline-end: 1px solid var(--dms-border);
+
+    box-shadow: inset 0 -3px transparent;
+}
+
+.dms-summary-item:last-child {
+    border-inline-end: 0;
+}
+
+a.dms-summary-item:hover {
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+}
+
+.dms-summary-item[aria-current="true"] {
+    color: var(--dms-primary);
+
+    background-color: var(--dms-primary-soft);
+    box-shadow: inset 0 -3px var(--dms-primary);
+}
+
+
+/* =========================================================
+   3. TABLES AND DIRECTORY TOOLBARS
+
+   I retain Bootstrap's responsive table behavior while
+   establishing a consistent density and visual hierarchy.
+   ========================================================= */
+
+.dms-table-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-4);
+
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-table-filters,
+.dms-table-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dms-space-2);
+}
+
+.dms-table-search {
+    width: 100%;
+    max-width: 320px;
+}
+
+.dms-table {
+    --bs-table-bg: var(--dms-surface);
+    --bs-table-color: var(--dms-text);
+    --bs-table-border-color: var(--dms-border);
+    --bs-table-hover-bg: var(--dms-surface-subtle);
+
+    margin-bottom: 0;
+
+    font-size: 0.875rem;
+}
+
+.dms-table thead th {
+    padding: var(--dms-space-3) var(--dms-space-4);
+
+    color: var(--dms-text-muted);
+    background-color: var(--dms-surface-subtle);
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+
+    white-space: nowrap;
+}
+
+.dms-table tbody td,
+.dms-table tbody th {
+    padding: var(--dms-space-3) var(--dms-space-4);
+
+    vertical-align: middle;
+}
+
+.dms-table tbody tr:last-child > * {
+    border-bottom: 0;
+}
+
+.dms-table-primary {
+    color: var(--dms-text);
+
+    font-weight: var(--dms-weight-medium);
+    text-decoration: none;
+}
+
+a.dms-table-primary:hover {
+    color: var(--dms-primary);
+    text-decoration: underline;
+}
+
+.dms-table-secondary {
+    display: block;
+
+    margin-top: 2px;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+}
+
+
+/* =========================================================
+   4. STATUS INDICATORS
+
+   Domain templates select the semantic tone. This component
+   does not decide what a particular business status means.
+   ========================================================= */
+
+.dms-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+
+    padding: 4px 8px;
+
+    color: var(--dms-neutral);
+    background-color: var(--dms-neutral-soft);
+
+    border-radius: var(--dms-radius-sm);
+
+    font-size: var(--dms-text-xs);
+    font-weight: var(--dms-weight-medium);
+    line-height: 1.5;
+}
+
+.dms-status::before {
+    flex-shrink: 0;
+
+    width: 6px;
+    height: 6px;
+
+    background-color: currentColor;
+    border-radius: 50%;
+
+    content: "";
+}
+
+.dms-status[data-tone="success"] {
+    color: var(--dms-success);
+    background-color: var(--dms-success-soft);
+}
+
+.dms-status[data-tone="warning"] {
+    color: var(--dms-warning);
+    background-color: var(--dms-warning-soft);
+}
+
+.dms-status[data-tone="danger"] {
+    color: var(--dms-danger);
+    background-color: var(--dms-danger-soft);
+}
+
+.dms-status[data-tone="info"] {
+    color: var(--dms-info);
+    background-color: var(--dms-info-soft);
+}
+
+
+/* =========================================================
+   5. FORM STRUCTURE
+
+   Simple forms use a constrained content width. Larger
+   administrative forms use sections and a responsive grid.
+   ========================================================= */
+
+.dms-form-shell {
+    max-width: 880px;
+}
+
+.dms-form-section {
+    padding: var(--dms-space-6);
+}
+
+.dms-form-section + .dms-form-section {
+    border-top: 1px solid var(--dms-border);
+}
+
+.dms-form-section-heading {
+    margin-bottom: var(--dms-space-5);
+}
+
+.dms-form-section-heading h2 {
+    margin-bottom: var(--dms-space-1);
+
+    font-size: var(--dms-text-lg);
+}
+
+.dms-form-section-heading p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dms-space-5);
+}
+
+.dms-form-full {
+    grid-column: 1 / -1;
+}
+
+.dms-form-field {
+    min-width: 0;
+}
+
+.dms-form-field > label,
+.dms-form-field legend {
+    display: block;
+
+    margin-bottom: var(--dms-space-2);
+
+    color: var(--dms-text);
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+}
+
+/*
+ * Django forms may not yet provide Bootstrap widget classes.
+ * I support native text controls within our shared field
+ * wrapper without affecting checkboxes, radios or buttons.
+ */
+
+.dms-form-field :where(
+    input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="hidden"],
+        [type="submit"],
+        [type="button"],
+        [type="reset"],
+        [type="image"],
+        [type="range"],
+        [type="color"]
+    ),
+    select,
+    textarea
+) {
+    display: block;
+
+    width: 100%;
+    min-height: var(--dms-control-height);
+
+    padding: var(--dms-space-2) var(--dms-space-3);
+
+    color: var(--dms-text);
+    background-color: var(--dms-surface);
+
+    border: 1px solid var(--dms-control-border);
+    border-radius: var(--dms-radius-md);
+
+    font: inherit;
+}
+
+.dms-form-field textarea {
+    min-height: 96px;
+}
+
+.dms-form-field :where(input, select, textarea):focus {
+    border-color: var(--dms-primary);
+}
+
+.dms-form-field :where(input, select, textarea):disabled {
+    background-color: var(--dms-surface-subtle);
+}
+
+.dms-form-field input[type="checkbox"],
+.dms-form-field input[type="radio"] {
+    accent-color: var(--dms-primary);
+}
+
+.dms-form-field .helptext {
+    margin-block: var(--dms-space-2);
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-form-field .errorlist {
+    margin: var(--dms-space-2) 0;
+
+    padding-left: var(--dms-space-4);
+
+    color: var(--dms-danger);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-form-field.has-errors
+    :where(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--dms-danger);
+}
+
+.dms-form-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-5);
+
+    border-top: 1px solid var(--dms-border);
+}
+
+
+/* =========================================================
+   6. EMPTY STATES
+   ========================================================= */
+
+.dms-empty-state {
+    padding: var(--dms-space-12) var(--dms-space-5);
+
+    text-align: center;
+}
+
+.dms-empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 48px;
+    height: 48px;
+
+    margin-bottom: var(--dms-space-4);
+
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    border-radius: var(--dms-radius-lg);
+
+    font-size: 1.25rem;
+}
+
+.dms-empty-state h3 {
+    margin-bottom: var(--dms-space-2);
+}
+
+.dms-empty-description {
+    max-width: 48ch;
+
+    margin: 0 auto var(--dms-space-4);
+
+    color: var(--dms-text-muted);
+}
+
+
+/* =========================================================
+   7. PAGINATION
+   ========================================================= */
+
+.dms-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-4);
+
+    border-top: 1px solid var(--dms-border);
+}
+
+.dms-pagination-summary {
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+
+    font-variant-numeric: tabular-nums;
+}
+
+.dms-pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+}
+
+.dms-pagination-current {
+    padding-inline: var(--dms-space-2);
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+
+/* =========================================================
+   8. GUIDED WORKFLOWS
+
+   The progress rail reflects the server-provided workflow
+   state. It does not manage transitions or store form data.
+   ========================================================= */
+
+.dms-workflow-layout {
+    display: grid;
+
+    grid-template-columns: 220px minmax(0, 1fr);
+
+    align-items: start;
+    gap: var(--dms-space-6);
+}
+
+.dms-workflow-progress {
+    padding: var(--dms-space-5);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+}
+
+.dms-workflow-progress-title {
+    margin-bottom: var(--dms-space-1);
+
+    font-size: var(--dms-text-base);
+}
+
+.dms-workflow-progress-meta {
+    margin-bottom: var(--dms-space-5);
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-workflow-steps {
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.dms-workflow-step {
+    position: relative;
+
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dms-space-3);
+
+    padding-bottom: var(--dms-space-6);
+
+    color: var(--dms-text-muted);
+}
+
+.dms-workflow-step:last-child {
+    padding-bottom: 0;
+}
+
+.dms-workflow-step:not(:last-child)::after {
+    position: absolute;
+    top: 28px;
+    bottom: 0;
+    left: 13px;
+
+    width: 2px;
+
+    background-color: var(--dms-border);
+
+    content: "";
+}
+
+.dms-workflow-step[data-state="completed"]::after {
+    background-color: var(--dms-primary);
+}
+
+.dms-workflow-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 28px;
+    height: 28px;
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-control-border);
+    border-radius: 50%;
+
+    font-size: var(--dms-text-xs);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-workflow-step[data-state="completed"]
+    .dms-workflow-marker {
+    color: #ffffff;
+    background-color: var(--dms-primary);
+    border-color: var(--dms-primary);
+}
+
+.dms-workflow-step[aria-current="step"] {
+    color: var(--dms-primary);
+
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-workflow-step[aria-current="step"]
+    .dms-workflow-marker {
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+    border-color: var(--dms-primary);
+
+    box-shadow: var(--dms-focus-ring);
+}
+
+.dms-workflow-step-label {
+    margin-top: 3px;
+
+    font-size: var(--dms-text-sm);
+}
+
+
+/* =========================================================
+   9. DJANGO MESSAGES
+   ========================================================= */
+
+.alert-success {
+    --bs-alert-color: var(--dms-success);
+    --bs-alert-bg: var(--dms-success-soft);
+    --bs-alert-border-color: var(--dms-success);
+}
+
+.alert-warning {
+    --bs-alert-color: var(--dms-warning);
+    --bs-alert-bg: var(--dms-warning-soft);
+    --bs-alert-border-color: var(--dms-warning);
+}
+
+.alert-danger {
+    --bs-alert-color: var(--dms-danger);
+    --bs-alert-bg: var(--dms-danger-soft);
+    --bs-alert-border-color: var(--dms-danger);
+}
+
+.alert-info {
+    --bs-alert-color: var(--dms-info);
+    --bs-alert-bg: var(--dms-info-soft);
+    --bs-alert-border-color: var(--dms-info);
+}
+
+
+/* =========================================================
+   10. RESPONSIVE COMPONENTS
+   ========================================================= */
+
+@media (max-width: 991.98px) {
+    .dms-workflow-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dms-workflow-steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--dms-space-4);
+    }
+
+    .dms-workflow-step {
+        flex: 1 1 100px;
+
+        flex-direction: column;
+
+        padding-bottom: 0;
+    }
+
+    .dms-workflow-step::after {
+        display: none;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .dms-form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dms-form-section,
+    .dms-panel-body,
+    .dms-panel-header {
+        padding: var(--dms-space-4);
+    }
+
+    .dms-form-actions > .btn {
+        flex: 1 1 auto;
+    }
+
+    .dms-table-filters {
+        width: 100%;
+    }
+
+    .dms-table-search {
+        max-width: none;
+    }
+
+    .dms-form-field :where(input, select, textarea) {
+        font-size: 1rem;
+    }
+
+    .dms-workflow-steps {
+        gap: var(--dms-space-2);
+    }
+
+    .dms-workflow-step {
+        flex: 1 1 60px;
+
+        align-items: center;
+
+        text-align: center;
+    }
+
+    .dms-workflow-step-label {
+        font-size: var(--dms-text-xs);
+        overflow-wrap: anywhere;
+    }
+}

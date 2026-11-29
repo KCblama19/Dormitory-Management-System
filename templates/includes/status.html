@@ -1,0 +1,16 @@
+{% comment %}
+    Display a business status using an explicit semantic tone.
+
+    Supported tones:
+        neutral, success, warning, danger, info
+
+    The calling template determines the appropriate tone
+    according to the domain's actual lifecycle rules.
+{% endcomment %}
+
+<span
+    class="dms-status"
+    data-tone="{{ tone|default:'neutral' }}"
+>
+    {{ label }}
+</span>

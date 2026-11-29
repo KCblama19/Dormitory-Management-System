@@ -1,0 +1,15 @@
+{% comment %}
+    Render a Django BoundField using its native field group.
+
+    I preserve Django's generated labels, widget attributes,
+    validation errors, help text, and accessibility metadata.
+
+    This partial expects a visible field. Hidden fields are
+    rendered separately by the parent form.
+{% endcomment %}
+
+<div class="dms-form-field{% if field.errors %} has-errors{% endif %}{% if full_width %} dms-form-full{% endif %}">
+
+    {{ field.as_field_group }}
+
+</div>

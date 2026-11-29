@@ -1,0 +1,96 @@
+{% comment %}
+    Shared pagination for Django's Page objects.
+
+    Django's querystring tag preserves existing search and
+    filter parameters when the current page changes.
+{% endcomment %}
+
+{% if page_obj.has_other_pages %}
+
+    <nav
+        class="dms-pagination"
+        aria-label="Pagination"
+    >
+
+        <span class="dms-pagination-summary">
+
+            Showing {{ page_obj.start_index }}–{{ page_obj.end_index }}
+            of {{ page_obj.paginator.count }} records
+
+        </span>
+
+        <div class="dms-pagination-controls">
+
+            {% if page_obj.has_previous %}
+
+                <a
+                    href="{% querystring page=page_obj.previous_page_number %}"
+                    class="btn btn-outline-secondary btn-sm"
+                    aria-label="Previous page"
+                >
+
+                    <i
+                        class="bi bi-chevron-left"
+                        aria-hidden="true"
+                    ></i>
+
+                    Previous
+
+                </a>
+
+            {% else %}
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    disabled
+                >
+                    Previous
+                </button>
+
+            {% endif %}
+
+
+            <span class="dms-pagination-current" aria-current="page">
+
+                {{ page_obj.number }}
+                /
+                {{ page_obj.paginator.num_pages }}
+
+            </span>
+
+
+            {% if page_obj.has_next %}
+
+                <a
+                    href="{% querystring page=page_obj.next_page_number %}"
+                    class="btn btn-outline-secondary btn-sm"
+                    aria-label="Next page"
+                >
+
+                    Next
+
+                    <i
+                        class="bi bi-chevron-right"
+                        aria-hidden="true"
+                    ></i>
+
+                </a>
+
+            {% else %}
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    disabled
+                >
+                    Next
+                </button>
+
+            {% endif %}
+
+        </div>
+
+    </nav>
+
+{% endif %}
