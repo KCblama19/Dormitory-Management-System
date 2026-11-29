@@ -26,6 +26,15 @@
 
     </p>
 
+    <progress
+        class="dms-workflow-progress-bar"
+        value="{{ current_step }}"
+        max="{{ steps|length }}"
+        aria-label="Current workflow step position"
+    >
+        Step {{ current_step }} of {{ steps|length }}
+    </progress>
+
     <ol class="dms-workflow-steps">
 
         {% for step in steps %}
