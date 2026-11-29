@@ -1,0 +1,68 @@
+{% comment %}
+    Shared workspace breadcrumbs.
+
+    I receive breadcrumb labels and URLs from the calling
+    template instead of attempting to infer resource names
+    from raw URL paths.
+
+    This allows detail pages to display meaningful names
+    for students, buildings, rooms, and other resources.
+{% endcomment %}
+
+<nav class="dms-breadcrumbs" aria-label="Breadcrumb">
+
+    <ol class="dms-breadcrumb-list">
+
+        <li class="dms-breadcrumb-item">
+
+            <a
+                href="{% url 'accounts:dashboard' %}"
+                class="dms-breadcrumb-link"
+            >
+                <i class="bi bi-house-door" aria-hidden="true"></i>
+                <span>Workspace</span>
+            </a>
+
+        </li>
+
+        {% if parent_label and parent_url %}
+
+            <li class="dms-breadcrumb-item">
+
+                <i
+                    class="bi bi-chevron-right dms-breadcrumb-separator"
+                    aria-hidden="true"
+                ></i>
+
+                <a
+                    href="{{ parent_url }}"
+                    class="dms-breadcrumb-link"
+                >
+                    {{ parent_label }}
+                </a>
+
+            </li>
+
+        {% endif %}
+
+        {% if current_label %}
+
+            <li
+                class="dms-breadcrumb-item dms-breadcrumb-current"
+                aria-current="page"
+            >
+
+                <i
+                    class="bi bi-chevron-right dms-breadcrumb-separator"
+                    aria-hidden="true"
+                ></i>
+
+                <span>{{ current_label }}</span>
+
+            </li>
+
+        {% endif %}
+
+    </ol>
+
+</nav>

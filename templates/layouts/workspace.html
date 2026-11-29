@@ -11,6 +11,8 @@
 
 {% get_workspace_navigation as workspace_nav %}
 
+{% get_workspace_date workspace_nav.building as workspace_date %}
+
 <div class="dms-workspace">
 
     {% comment %}
@@ -162,6 +164,8 @@
 
             <div class="dms-topbar-leading">
 
+                <!-- Mobile workspace navigation -->
+
                 <button
                     type="button"
                     class="btn dms-icon-button d-lg-none"
@@ -173,17 +177,32 @@
                     <i class="bi bi-list" aria-hidden="true"></i>
                 </button>
 
+                <!-- Resource navigation hierarchy -->
+
                 <div class="dms-topbar-location">
 
                     {% block workspace_breadcrumbs %}
-                        <span>Workspace</span>
+
+                        {% if workspace_nav.is_overview %}
+
+                            {% include "includes/breadcrumbs.html" with current_label="Overview" only %}
+
+                        {% else %}
+
+                            {% include "includes/breadcrumbs.html" only %}
+
+                        {% endif %}
+
                     {% endblock %}
 
                 </div>
 
             </div>
 
+
             <div class="dms-topbar-actions">
+
+                {% include "includes/workspace_date.html" %}
 
                 {% block workspace_topbar_actions %}
                 {% endblock %}

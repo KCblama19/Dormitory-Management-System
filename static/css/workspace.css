@@ -404,6 +404,171 @@
     background-color: var(--dms-primary-soft);
 }
 
+/* =========================================================
+   BREADCRUMBS
+
+   I keep breadcrumbs visually secondary to page headings.
+   They provide orientation and navigation without competing
+   with the primary task on the page.
+   ========================================================= */
+
+.dms-breadcrumb-list {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dms-space-2);
+
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.dms-breadcrumb-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+
+    min-width: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-breadcrumb-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+
+    color: var(--dms-text-muted);
+    text-decoration: none;
+
+    overflow-wrap: anywhere;
+}
+
+.dms-breadcrumb-link:hover {
+    color: var(--dms-primary);
+    text-decoration: underline;
+}
+
+.dms-breadcrumb-separator {
+    flex-shrink: 0;
+
+    color: var(--dms-text-muted);
+    font-size: 0.625rem;
+}
+
+.dms-breadcrumb-current {
+    color: var(--dms-text);
+
+    font-weight: var(--dms-weight-medium);
+}
+
+.dms-breadcrumb-current span {
+    overflow-wrap: anywhere;
+}
+
+
+/* =========================================================
+   WORKSPACE DATE
+
+   The date is a contextual indicator rather than a button.
+   I avoid dropdown indicators because this component
+   does not perform an interactive operation.
+   ========================================================= */
+
+.dms-workspace-date {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-2) var(--dms-space-3);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-md);
+}
+
+.dms-workspace-date-icon {
+    flex-shrink: 0;
+
+    color: var(--dms-text-muted);
+    font-size: 1rem;
+}
+
+.dms-workspace-date-content {
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+}
+
+.dms-workspace-date-value {
+    color: var(--dms-text);
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.dms-workspace-date-timezone {
+    color: var(--dms-text-muted);
+
+    font-size: var(--dms-text-xs);
+    line-height: 1.4;
+
+    overflow-wrap: anywhere;
+}
+
+.dms-topbar-leading {
+    flex: 1;
+}
+
+.dms-topbar-actions {
+    flex-shrink: 0;
+}
+
+
+/* =========================================================
+   RESPONSIVE TOPBAR
+
+   On smaller screens, I reduce decorative spacing while
+   keeping the date and current navigation context visible.
+   ========================================================= */
+
+@media (max-width: 575.98px) {
+    .dms-breadcrumb-list,
+    .dms-breadcrumb-item,
+    .dms-breadcrumb-link {
+        gap: var(--dms-space-1);
+    }
+
+    .dms-breadcrumb-item {
+        font-size: var(--dms-text-xs);
+    }
+
+    .dms-workspace-date {
+        gap: var(--dms-space-2);
+        padding: var(--dms-space-1) var(--dms-space-2);
+
+        max-width: 135px;
+    }
+
+    .dms-workspace-date-icon {
+        font-size: 0.875rem;
+    }
+
+    .dms-workspace-date-value {
+        font-size: var(--dms-text-xs);
+    }
+
+    .dms-workspace-date-timezone {
+        font-size: 0.6875rem;
+    }
+}
 
 /* =========================================================
    7. PAGE HEADERS

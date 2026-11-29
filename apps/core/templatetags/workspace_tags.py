@@ -7,6 +7,10 @@ the workspace should present itself to the current user.
 These helpers control presentation only. Domain views,
 policies, and services remain responsible for authorization.
 """
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.utils import timezone
 
 from django import template
 from django.template import Context
@@ -68,3 +72,50 @@ def get_workspace_navigation(context: Context) -> dict:
         navigation["role_label"] = "Student"
 
     return navigation
+
+@register.simple_tag
+def get_workspace_date(building=None) -> dict:
+    """
+    Prepare the current date for the workspace topbar.
+
+    I prefer the assigned building's campus timezone when
+    one is available. Otherwise, I use the project's default
+    timezone.
+
+    This helper is for presentation only. Assignment and
+    booking services remain responsible for calculating
+    operational deadlines.
+
+    Args:
+        building: The building assigned to the current staff
+            member, if applicable.
+
+    Returns:
+        A dictionary containing the local date, timezone
+        name, and the source of the timezone configuration.
+    """
+    display_timezone = timezone.get_default_timezone()
+    timezone_source = "Project default"
+
+    # Building-level operations should display dates using
+    # the local calendar of the associated campus.
+    if building is not None:
+        campus = getattr(building, "campus", None)
+        campus_timezone = getattr(campus, "timezone", None)
+
+        if campus_timezone:
+            try:
+                display_timezone = ZoneInfo(campus_timezone)
+                timezone_source = "Campus timezone"
+
+            except (ZoneInfoNotFoundError, ValueError):
+                # I keep the workspace accessible if a campus
+                # contains an invalid timezone configuration.
+                # The interface identifies the fallback.
+                timezone_source = "Project default (fallback)"
+
+    return {
+        "date": datetime.now(display_timezone).date(),
+        "timezone": str(display_timezone),
+        "source": timezone_source,
+    }
