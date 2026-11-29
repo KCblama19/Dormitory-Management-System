@@ -1,0 +1,47 @@
+{% comment %}
+    Display validation errors that cannot be associated with
+    an ordinary visible field.
+
+    Visible field errors are rendered by form_field.html.
+{% endcomment %}
+
+{% if form.non_field_errors %}
+
+    <div class="alert alert-danger" role="alert">
+
+        <p class="fw-semibold mb-2">
+            Please review the following:
+        </p>
+
+        <ul class="mb-0">
+
+            {% for error in form.non_field_errors %}
+                <li>{{ error }}</li>
+            {% endfor %}
+
+        </ul>
+
+    </div>
+
+{% endif %}
+
+
+{% for hidden in form.hidden_fields %}
+
+    {% if hidden.errors %}
+
+        <div class="alert alert-danger" role="alert">
+
+            {% for error in hidden.errors %}
+
+                <p class="mb-1">
+                    {{ hidden.label }}: {{ error }}
+                </p>
+
+            {% endfor %}
+
+        </div>
+
+    {% endif %}
+
+{% endfor %}

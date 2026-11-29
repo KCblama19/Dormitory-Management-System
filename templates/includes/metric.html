@@ -1,0 +1,33 @@
+{% comment %}
+    A reusable analytics summary.
+
+    The calling view supplies the actual metric value.
+    I deliberately avoid calculating business statistics
+    inside the template.
+{% endcomment %}
+
+<div class="dms-metric">
+
+    <div class="dms-metric-label">
+
+        {% if icon %}
+            <i class="bi {{ icon }}" aria-hidden="true"></i>
+        {% endif %}
+
+        <span>{{ label }}</span>
+
+    </div>
+
+    <div class="dms-metric-value">
+        {{ value|default_if_none:"—" }}
+    </div>
+
+    {% if detail %}
+
+        <p class="dms-metric-detail">
+            {{ detail }}
+        </p>
+
+    {% endif %}
+
+</div>

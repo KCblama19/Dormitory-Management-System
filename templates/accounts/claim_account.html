@@ -1,186 +1,167 @@
-{% extends "layouts/legacy.html" %}
-{% load static %}
+{% extends "layouts/public.html" %}
 
-{% block extra_head %}
+{% block title %}Activate Account{% endblock %}
 
-<link rel="stylesheet"
-      href="{% static 'accounts/css/claim_account.css' %}"
->
+{% block public_main_class %}dms-auth-main{% endblock %}
+
+
+{% block public_navigation %}
+
+    <a
+        href="{% url 'accounts:login' %}"
+        class="dms-public-nav-link"
+    >
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+        Back to sign in
+    </a>
 
 {% endblock %}
 
-{% block title %}Claim Account{% endblock %}
 
 {% block content %}
 
-<div class="row justify-content-center">
-    <div class="col-xl-6 col-lg-7">
+<div class="dms-claim-shell">
 
-        <div class="hero-card card">
-            <div class="card-body p-4 p-lg-5">
+    <!-- Workflow introduction -->
 
-                <span class="eyebrow mb-3">
-                    First-time activation
+    <header class="dms-claim-heading">
+
+        <h1>Activate your account</h1>
+
+        <p>
+            Complete the verification process to access
+            your university housing account.
+        </p>
+
+    </header>
+
+
+    <div class="dms-workflow-layout">
+
+        {% comment %}
+            The progress indicator receives its state from
+            the current server-side claiming stage.
+        {% endcomment %}
+
+        {% include "includes/workflow_progress.html" with steps=steps current_step=current_step progress_title="Account activation" only %}
+
+
+        <!-- Current verification stage -->
+
+        <section
+            class="dms-auth-panel dms-claim-panel"
+            aria-labelledby="claim-step-heading"
+        >
+
+            <header class="dms-claim-step-heading">
+
+                <span class="dms-auth-icon" aria-hidden="true">
+
+                    {% if step == "verify_credentials" %}
+
+                        <i class="bi bi-key"></i>
+
+                    {% elif step == "verify_date_of_birth" %}
+
+                        <i class="bi bi-person-check"></i>
+
+                    {% else %}
+
+                        <i class="bi bi-shield-lock"></i>
+
+                    {% endif %}
+
                 </span>
 
-                <!-- Claim progress line -->
-                <div class="claim-progress mb-4">
+                <h2 id="claim-step-heading">
+                    {{ title }}
+                </h2>
 
-                    <!-- Step 1: Credentials -->
-                    <div class="
-                        claim-step
-                        {% if step == 'verify_credentials' %}
-                            active
-                        {% elif step == 'verify_date_of_birth' or step == 'update_password' %}
-                            completed
-                        {% endif %}
-                    ">
-                        <div class="claim-step-circle">
-                            {% if step == 'verify_date_of_birth' or step == 'update_password' %}
-                                ✓
-                            {% else %}
-                                1
-                            {% endif %}
-                        </div>
+                <p>{{ description }}</p>
 
-                        <span>Credentials</span>
-                    </div>
+            </header>
 
 
-                    <!-- Connector -->
-                    <div class="claim-step-line"></div>
+            <form method="post" novalidate>
+
+                {% csrf_token %}
+
+                {% for hidden in form.hidden_fields %}
+                    {{ hidden }}
+                {% endfor %}
+
+                {% include "includes/form_errors.html" with form=form only %}
 
 
-                    <!-- Step 2: Date_of_birth -->
-                    <div class="
-                        claim-step
-                        {% if step == 'verify_date_of_birth' %}
-                            active
-                        {% elif step == 'update_password' %}
-                            completed
-                        {% endif %}
-                    ">
-                        <div class="claim-step-circle">
-                            {% if step == 'update_password' %}
-                                ✓
-                            {% else %}
-                                2
-                            {% endif %}
-                        </div>
+                <div class="d-grid gap-4">
 
-                        <span>Identity</span>
-                    </div>
+                    {% for field in form.visible_fields %}
 
+                        {% include "includes/form_field.html" with field=field only %}
 
-                    <!-- Connector -->
-                    <div class="claim-step-line"></div>
-
-
-                    <!-- Step 3: Password -->
-                    <div class="
-                        claim-step
-                        {% if step == 'set_password' %}
-                            active
-                        {% endif %}
-                    ">
-                        <div class="claim-step-circle">
-                            3
-                        </div>
-
-                        <span>Password</span>
-                    </div>
+                    {% endfor %}
 
                 </div>
-                <!-- End claim progress line-->
 
 
-                <h1 class="page-heading mb-2">
-                    {{ title }}
-                </h1>
+                <button
+                    type="submit"
+                    class="btn btn-primary d-flex align-items-center justify-content-center gap-2 w-100 mt-4"
+                >
 
-                <p class="section-copy mb-4">
-                    Please enter the user ID and password that was sent by mail.
+                    {{ submit_label }}
+
+                    {% if step == "update_password" %}
+
+                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+
+                    {% else %}
+
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+
+                    {% endif %}
+
+                </button>
+
+            </form>
+
+
+            <footer class="dms-auth-footer">
+
+                <p class="mb-1">
+                    Already activated your account?
                 </p>
 
-                    <form method="post">
+                <a
+                    href="{% url 'accounts:login' %}"
+                    class="dms-public-nav-link"
+                >
+                    Sign in instead
+                </a>
 
-                        {% csrf_token %}
+            </footer>
 
-                        {% if form.non_field_errors %}
-                            <div class="alert alert-danger">
-                                {{ form.non_field_errors }}
-                            </div>
-                        {% endif %}
-
-                        {% if messages %}
-                            <div class="error-container">
-                                {% for message in messages %}
-                                    <div class="alert alert-danger" role="alert">
-                                        {{ message }}
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        {% endif %}
-
-
-                        {% for field in form %}
-
-                            <div class="mb-3">
-
-                                <label
-                                    class="form-label"
-                                    for="{{ field.id_for_label }}"
-                                >
-                                    {{ field.label }}
-                                </label>
-
-                                {{ field }}
-
-                                {% if field.help_text %}
-                                    <div class="form-text">
-                                        {{ field.help_text }}
-                                    </div>
-                                {% endif %}
-
-                                {% for error in field.errors %}
-                                    <div class="text-danger small mt-1">
-                                        {{ error }}
-                                    </div>
-                                {% endfor %}
-
-                            </div>
-                            
-                        {% endfor %}
-
-                        <button
-                            class="btn btn-primary w-100 mt-2"
-                            type="submit"
-                        >
-                        {% if step == "verify_credentials" or "verify_date_of_birth"%}
-                            Next Step
-                        {% else %}
-                            Activate account
-                        {% endif %}
-                        </button>
-
-                    </form>
-
-                <div class="soft-divider"></div>
-
-                <p class="section-copy mb-0">
-                    Already activated?
-                    <a
-                        class="fw-semibold"
-                        href="{% url 'accounts:login' %}"
-                    >
-                        Sign in instead
-                    </a>.
-                </p>
-
-            </div>
-        </div>
+        </section>
 
     </div>
+
+
+    <!-- Account activation guidance -->
+
+    <p class="dms-claim-guidance">
+
+        <i
+            class="bi bi-info-circle"
+            aria-hidden="true"
+        ></i>
+
+        <span>
+            If your institutional credentials or identity details
+            are incorrect, contact your university's administration.
+        </span>
+
+    </p>
+
 </div>
 
 {% endblock %}

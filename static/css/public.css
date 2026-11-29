@@ -355,6 +355,142 @@
     text-align: center;
 }
 
+/* =========================================================
+   AUTHENTICATION DETAILS
+
+   I keep the authentication panel focused on the form,
+   with a clear heading and comfortable control spacing.
+   ========================================================= */
+
+.dms-auth-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 48px;
+    height: 48px;
+
+    margin-bottom: var(--dms-space-4);
+
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+
+    font-size: 1.375rem;
+}
+
+.dms-auth-panel .dms-form-field :where(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+    select
+) {
+    min-height: 44px;
+}
+
+.dms-auth-panel button[type="submit"] {
+    min-height: 44px;
+}
+
+.dms-auth-footer a {
+    font-weight: var(--dms-weight-semibold);
+}
+
+/* =========================================================
+   ACCOUNT ACTIVATION
+
+   I give the claiming workflow more space than the login
+   page because it includes a separate progress indicator.
+   Both still share the same authentication components.
+   ========================================================= */
+
+.dms-claim-shell {
+    width: 100%;
+    max-width: 820px;
+
+    margin-inline: auto;
+}
+
+.dms-claim-heading {
+    margin-bottom: var(--dms-space-6);
+}
+
+.dms-claim-heading h1 {
+    margin-bottom: var(--dms-space-2);
+
+    font-size: var(--dms-text-2xl);
+}
+
+.dms-claim-heading p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+}
+
+.dms-claim-panel {
+    min-width: 0;
+}
+
+.dms-claim-step-heading {
+    margin-bottom: var(--dms-space-6);
+}
+
+.dms-claim-step-heading h2 {
+    margin-bottom: var(--dms-space-2);
+
+    font-size: var(--dms-text-xl);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-claim-step-heading p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+}
+
+.dms-claim-guidance {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dms-space-2);
+
+    margin-top: var(--dms-space-5);
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-claim-guidance i {
+    flex-shrink: 0;
+
+    color: var(--dms-primary);
+}
+
+
+/* Keep password requirements compact and readable. */
+
+.dms-auth-panel .helptext ul {
+    margin-top: var(--dms-space-2);
+    margin-bottom: 0;
+
+    padding-left: var(--dms-space-5);
+}
+
+.dms-auth-panel .helptext li + li {
+    margin-top: var(--dms-space-1);
+}
+
+
+@media (max-width: 575.98px) {
+    .dms-claim-step-heading h2 {
+        font-size: var(--dms-text-lg);
+    }
+
+    .dms-claim-heading {
+        margin-bottom: var(--dms-space-4);
+    }
+}
+
 
 /* =========================================================
    6. PUBLIC FOOTER

@@ -71,7 +71,8 @@ MIDDLEWARE = [
 ]
 
 AUTHENTICATION_BACKENDS = [
-    'django.contrib.auth.backends.ModelBackend',
+    # Use our institutional authentication backend as the
+    # single entry point for authentication and session restoration.
     'apps.accounts.backends.auth_backends.MultiIdentifierBackend', #Custom backend for multi-identification login
 ]
 

@@ -1,0 +1,88 @@
+{% comment %}
+    Display the current progress of a guided workflow.
+
+    Each step contains:
+        label: Human-readable step name.
+        state: completed, current, or upcoming.
+
+    The view supplies the steps and current step number.
+    This component does not perform workflow transitions.
+{% endcomment %}
+
+<section
+    class="dms-workflow-progress"
+    aria-label="Workflow progress"
+>
+
+    <h2 class="dms-workflow-progress-title">
+
+        {{ progress_title|default:"Progress" }}
+
+    </h2>
+
+    <p class="dms-workflow-progress-meta">
+
+        Step {{ current_step }} of {{ steps|length }}
+
+    </p>
+
+    <progress
+        class="dms-workflow-progress-bar"
+        value="{{ current_step }}"
+        max="{{ steps|length }}"
+        aria-label="Current workflow step position"
+    >
+        Step {{ current_step }} of {{ steps|length }}
+    </progress>
+
+    <ol class="dms-workflow-steps">
+
+        {% for step in steps %}
+
+            <li
+                class="dms-workflow-step"
+                data-state="{{ step.state }}"
+
+                {% if step.state == "current" %}
+                    aria-current="step"
+                {% endif %}
+            >
+
+                <span
+                    class="dms-workflow-marker"
+                    aria-hidden="true"
+                >
+
+                    {% if step.state == "completed" %}
+
+                        <i class="bi bi-check-lg"></i>
+
+                    {% else %}
+
+                        {{ forloop.counter }}
+
+                    {% endif %}
+
+                </span>
+
+                <span class="dms-workflow-step-label">
+
+                    {{ step.label }}
+
+                    {% if step.state == "completed" %}
+
+                        <span class="visually-hidden">
+                            (Completed)
+                        </span>
+
+                    {% endif %}
+
+                </span>
+
+            </li>
+
+        {% endfor %}
+
+    </ol>
+
+</section>

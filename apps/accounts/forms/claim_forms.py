@@ -1,45 +1,119 @@
-"""Input validation for the existing account-claim wizard."""
+"""Input validation for the institutional account-claim workflow."""
+
+from datetime import date
 
 from django import forms
-from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.password_validation import (
+    password_validators_help_text_html,
+    validate_password,
+)
 from django.utils import timezone
 
 
 class VerifyUserCredentialsForm(forms.Form):
-    identifier = forms.CharField(label="Student or staff ID", max_length=10)
-    temp_password = forms.CharField(
-        label="Temporary password", widget=forms.PasswordInput,
+    """Collect the institution-issued ID and temporary password."""
+
+    identifier = forms.CharField(
+        label="Student or staff ID",
+        max_length=10,
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "Enter your institutional ID",
+                "autocomplete": "username",
+                "autocapitalize": "none",
+                "spellcheck": "false",
+            }
+        ),
     )
 
-    def clean_identifier(self):
-        """Both numeric student IDs and alphanumeric staff IDs are valid."""
+    temp_password = forms.CharField(
+        label="Temporary password",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "placeholder": "Enter your temporary password",
+                "autocomplete": "current-password",
+            }
+        ),
+    )
+
+    def clean_identifier(self) -> str:
+        """Support both numeric and alphanumeric institutional IDs."""
         return self.cleaned_data["identifier"].strip()
 
 
 class VerifyUserDOBForm(forms.Form):
+    """Collect the date of birth used to verify institutional identity."""
+
     date_of_birth = forms.DateField(
-        widget=forms.DateInput(attrs={"type": "date"}), label="Date of birth",
+        label="Date of birth",
+        help_text="Use the date of birth registered with your university.",
+        widget=forms.DateInput(
+            attrs={
+                "type": "date",
+                "autocomplete": "bday",
+            }
+        ),
     )
 
-    def clean_date_of_birth(self):
+    def clean_date_of_birth(self) -> date:
+        """Reject dates of birth that are in the future."""
         dob = self.cleaned_data["date_of_birth"]
+
         if dob > timezone.localdate():
-            raise forms.ValidationError("Date of birth cannot be in the future.")
+            raise forms.ValidationError(
+                "Date of birth cannot be in the future."
+            )
+
         return dob
 
 
 class UpdateUserPasswordForm(forms.Form):
-    new_password = forms.CharField(widget=forms.PasswordInput, label="New password")
-    confirm_password = forms.CharField(widget=forms.PasswordInput, label="Confirm password")
+    """Collect and validate the account's permanent password."""
 
-    def clean_new_password(self):
+    new_password = forms.CharField(
+        label="New password",
+        strip=False,
+        help_text=password_validators_help_text_html(),
+        widget=forms.PasswordInput(
+            attrs={
+                "placeholder": "Enter a new password",
+                "autocomplete": "new-password",
+            }
+        ),
+    )
+
+    confirm_password = forms.CharField(
+        label="Confirm password",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "placeholder": "Re-enter your new password",
+                "autocomplete": "new-password",
+            }
+        ),
+    )
+
+    def clean_new_password(self) -> str:
+        """Apply the project's configured password validators."""
         password = self.cleaned_data["new_password"]
+
         validate_password(password)
+
         return password
 
-    def clean(self):
+    def clean(self) -> dict:
+        """Ensure that both password fields contain the same value."""
         data = super().clean()
-        if data.get("new_password") and data.get("confirm_password"):
-            if data["new_password"] != data["confirm_password"]:
-                self.add_error("confirm_password", "Passwords do not match.")
+
+        new_password = data.get("new_password")
+        confirm_password = data.get("confirm_password")
+
+        if new_password and confirm_password:
+            if new_password != confirm_password:
+                self.add_error(
+                    "confirm_password",
+                    "Passwords do not match.",
+                )
+
         return data

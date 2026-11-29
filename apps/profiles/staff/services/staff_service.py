@@ -34,10 +34,6 @@ class StaffService:
 
         user = StaffService._lock_staff_account(user.pk)
         staff_id = staff_id.strip()
-        if user.staff_id and staff_id != user.staff_id.strip():
-            raise ValidationError(
-                {"staff_id": ["Use the staff ID on the selected account."]}
-            )
 
         StaffService._check_duplicate_profile(user, staff_id)
         staff = Staff(

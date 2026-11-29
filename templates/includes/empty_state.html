@@ -1,0 +1,37 @@
+{% comment %}
+    Display an informative empty state.
+
+    An action is rendered only when the calling template
+    supplies both a valid URL and an action label.
+{% endcomment %}
+
+<div class="dms-empty-state">
+
+    <span class="dms-empty-icon" aria-hidden="true">
+
+        <i class="bi {{ icon|default:'bi-inbox' }}"></i>
+
+    </span>
+
+    <h3>{{ title }}</h3>
+
+    {% if description %}
+
+        <p class="dms-empty-description">
+            {{ description }}
+        </p>
+
+    {% endif %}
+
+    {% if action_url and action_label %}
+
+        <a
+            href="{{ action_url }}"
+            class="btn btn-primary"
+        >
+            {{ action_label }}
+        </a>
+
+    {% endif %}
+
+</div>
