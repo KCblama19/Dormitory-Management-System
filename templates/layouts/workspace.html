@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static workspace_tags %}
 
 {% block body_class %}workspace-page{% endblock %}
 
@@ -8,6 +8,8 @@
 {% endblock %}
 
 {% block body %}
+
+{% get_workspace_navigation as workspace_nav %}
 
 <div class="dms-workspace">
 
@@ -63,6 +65,27 @@
                 </span>
             </a>
 
+            <div class="dms-workspace-context">
+
+                <span class="dms-workspace-context-label">
+                    Current workspace
+                </span>
+
+                <span class="dms-workspace-context-name">
+                    {{ workspace_nav.role_label }}
+                </span>
+
+                {% if workspace_nav.building %}
+
+                    <span class="dms-workspace-context-detail">
+                        <i class="bi bi-building" aria-hidden="true"></i>
+                        {{ workspace_nav.building }}
+                    </span>
+
+                {% endif %}
+
+            </div>            
+
             <!-- Main navigation -->
 
             <nav
@@ -71,26 +94,7 @@
             >
 
                 {% block workspace_navigation %}
-
-                    <div class="dms-nav-group">
-
-                        <p class="dms-nav-heading">
-                            Workspace
-                        </p>
-
-                        <a
-                            href="{% url 'accounts:dashboard' %}"
-                            class="dms-nav-link"
-                            {% if request.resolver_match.view_name == "accounts:dashboard" %}
-                                aria-current="page"
-                            {% endif %}
-                        >
-                            <i class="bi bi-grid" aria-hidden="true"></i>
-                            <span>Overview</span>
-                        </a>
-
-                    </div>
-
+                    {% include "includes/sidebar.html" %}
                 {% endblock %}
 
             </nav>
@@ -111,7 +115,7 @@
                     <div class="dms-account-details">
 
                         <span class="dms-account-name">
-                            {{ request.user.get_account_type_display }}
+                            {{ workspace_nav.role_label }}
                         </span>
 
                         <span class="dms-account-identifier">

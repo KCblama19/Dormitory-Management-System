@@ -1,0 +1,175 @@
+"""
+Regression tests for workspace navigation presentation.
+
+I verify that the workspace reflects the existing policy
+rules without granting operational navigation based solely
+on an account's institutional type.
+"""
+
+from types import SimpleNamespace
+
+from django.test import RequestFactory, SimpleTestCase
+from django.urls import resolve, reverse
+
+from apps.core.templatetags.workspace_tags import (
+    get_workspace_navigation,
+)
+
+
+class WorkspaceNavigationTests(SimpleTestCase):
+    """Verify role-aware workspace navigation."""
+
+    def setUp(self) -> None:
+        self.factory = RequestFactory()
+
+    def make_actor(
+        self,
+        account_type: str,
+        *,
+        account_status: str = "ACTIVE",
+        staff_profile=None,
+    ) -> SimpleNamespace:
+        """
+        Create a lightweight actor containing the attributes
+        required by the existing authorization policies.
+
+        I avoid database records because these tests concern
+        navigation presentation rather than model persistence.
+        """
+        return SimpleNamespace(
+            is_authenticated=True,
+            is_active=True,
+            account_type=account_type,
+            accountStatus=account_status,
+            staff_profile=staff_profile,
+        )
+
+    def get_navigation(
+        self,
+        actor,
+        view_name: str = "accounts:dashboard",
+    ) -> dict:
+        """Prepare navigation context for a named application route."""
+        request = self.factory.get(reverse(view_name))
+        request.user = actor
+        request.resolver_match = resolve(request.path)
+
+        return get_workspace_navigation({"request": request})
+
+    def test_global_admin_has_academic_navigation(self) -> None:
+        """An active global administrator can see academic navigation."""
+        actor = self.make_actor("ADMIN")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Global administrator",
+        )
+        self.assertTrue(navigation["show_academic_years"])
+
+    def test_building_manager_has_correct_workspace(self) -> None:
+        """A building manager receives their assigned building context."""
+        building = SimpleNamespace(pk=1)
+
+        staff = SimpleNamespace(
+            role="BUILDING_MANAGER",
+            status="ACTIVE",
+            building=building,
+        )
+
+        actor = self.make_actor("STAFF", staff_profile=staff)
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Building manager",
+        )
+        self.assertIs(navigation["building"], building)
+        self.assertFalse(navigation["show_academic_years"])
+
+    def test_building_staff_has_correct_workspace(self) -> None:
+        """Ordinary building staff are distinguished from managers."""
+        staff = SimpleNamespace(
+            role="BUILDING_STAFF",
+            status="ACTIVE",
+            building=SimpleNamespace(pk=1),
+        )
+
+        actor = self.make_actor("STAFF", staff_profile=staff)
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Building staff",
+        )
+        self.assertFalse(navigation["show_academic_years"])
+
+    def test_student_has_student_workspace(self) -> None:
+        """Students do not receive institutional administration links."""
+        actor = self.make_actor("STUDENT")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(navigation["role_label"], "Student")
+        self.assertFalse(navigation["show_academic_years"])
+
+    def test_staff_without_profile_has_limited_workspace(self) -> None:
+        """A staff account alone does not establish operational authority."""
+        actor = self.make_actor("STAFF")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Limited workspace",
+        )
+        self.assertIsNone(navigation["building"])
+        self.assertFalse(navigation["show_academic_years"])
+
+    def test_inactive_staff_profile_has_limited_workspace(self) -> None:
+        """Inactive staff profiles do not receive operational identity."""
+        staff = SimpleNamespace(
+            role="BUILDING_MANAGER",
+            status="INACTIVE",
+            building=SimpleNamespace(pk=1),
+        )
+
+        actor = self.make_actor("STAFF", staff_profile=staff)
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Limited workspace",
+        )
+
+    def test_suspended_admin_has_limited_workspace(self) -> None:
+        """An unusable admin account does not receive admin navigation."""
+        actor = self.make_actor(
+            "ADMIN",
+            account_status="SUSPENDED",
+        )
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(
+            navigation["role_label"],
+            "Limited workspace",
+        )
+        self.assertFalse(navigation["show_academic_years"])
+
+    def test_academic_year_navigation_is_active(self) -> None:
+        """The current academic directory is identified correctly."""
+        actor = self.make_actor("ADMIN")
+
+        navigation = self.get_navigation(
+            actor,
+            "profiles:academic-year-list",
+        )
+
+        self.assertTrue(navigation["academic_years_active"])
+        self.assertTrue(navigation["academic_years_current"])
+        self.assertFalse(navigation["is_overview"])

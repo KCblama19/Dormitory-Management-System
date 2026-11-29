@@ -1,0 +1,528 @@
+/* =========================================================
+   DMS AUTHENTICATED WORKSPACE
+
+   I keep structural styling here and rely on base.css for
+   design tokens, typography, buttons, and form controls.
+
+   This stylesheet is loaded only by the workspace layout.
+   ========================================================= */
+
+
+/* =========================================================
+   1. WORKSPACE STRUCTURE
+   ========================================================= */
+
+.dms-workspace {
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.dms-workspace-main {
+    min-width: 0;
+    min-height: 100vh;
+
+    background-color: var(--dms-canvas);
+}
+
+.dms-main-content {
+    width: 100%;
+    max-width: 1600px;
+
+    margin-inline: auto;
+    padding: var(--dms-content-padding);
+}
+
+
+/* =========================================================
+   2. SIDEBAR
+   ========================================================= */
+
+.dms-sidebar {
+    --bs-offcanvas-width: min(280px, 88vw);
+    --bs-offcanvas-bg: var(--dms-sidebar);
+
+    color: var(--dms-text);
+}
+
+.dms-sidebar-mobile-header {
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-sidebar .dms-sidebar-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+
+    min-height: 0;
+
+    padding: var(--dms-space-4);
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+
+/* =========================================================
+   3. APPLICATION BRAND
+   ========================================================= */
+
+.dms-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-2);
+    margin-bottom: var(--dms-space-4);
+
+    color: var(--dms-text);
+    text-decoration: none;
+}
+
+.dms-brand:hover {
+    color: var(--dms-text);
+}
+
+.dms-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 36px;
+    height: 36px;
+
+    color: #ffffff;
+    background-color: var(--dms-primary);
+
+    border-radius: var(--dms-radius-md);
+
+    font-size: 1.125rem;
+}
+
+.dms-brand-text {
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+}
+
+.dms-brand-name {
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-semibold);
+
+    line-height: 1.4;
+}
+
+.dms-brand-subtitle {
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+
+    line-height: 1.5;
+}
+
+/* =========================================================
+   WORKSPACE CONTEXT
+
+   I display the user's operational role and assigned
+   building separately from the application brand.
+
+   This makes the current operational scope visible
+   without presenting a misleading workspace selector.
+   ========================================================= */
+
+.dms-workspace-context {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dms-space-1);
+
+    min-width: 0;
+
+    padding: var(--dms-space-3);
+    margin-bottom: var(--dms-space-6);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-md);
+}
+
+.dms-workspace-context-label {
+    color: var(--dms-text-muted);
+
+    font-size: var(--dms-text-xs);
+    font-weight: var(--dms-weight-medium);
+}
+
+.dms-workspace-context-name {
+    color: var(--dms-text);
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-semibold);
+
+    overflow-wrap: anywhere;
+}
+
+.dms-workspace-context-detail {
+    display: flex;
+    align-items: baseline;
+    gap: var(--dms-space-2);
+
+    color: var(--dms-text-muted);
+
+    font-size: var(--dms-text-xs);
+
+    overflow-wrap: anywhere;
+}
+
+.dms-workspace-context-detail i {
+    flex-shrink: 0;
+}
+
+
+/* =========================================================
+   4. SIDEBAR NAVIGATION
+
+   Active navigation uses a soft background instead of a
+   heavily saturated block. This keeps the sidebar quiet
+   while clearly identifying the current page.
+   ========================================================= */
+
+.dms-sidebar-navigation {
+    flex: 1;
+}
+
+.dms-nav-group {
+    margin-bottom: var(--dms-space-6);
+}
+
+.dms-nav-heading {
+    margin: 0 0 var(--dms-space-2);
+    padding-inline: var(--dms-space-3);
+
+    color: var(--dms-text-muted);
+
+    font-size: var(--dms-text-xs);
+    font-weight: var(--dms-weight-medium);
+
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+}
+
+.dms-nav-link {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    width: 100%;
+    min-height: 40px;
+
+    padding: var(--dms-space-2) var(--dms-space-3);
+    margin-bottom: var(--dms-space-1);
+
+    color: var(--dms-text);
+
+    background-color: transparent;
+    border: 0;
+    border-radius: var(--dms-radius-md);
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+
+    text-align: left;
+    text-decoration: none;
+
+    cursor: pointer;
+
+    transition:
+        color var(--dms-transition),
+        background-color var(--dms-transition);
+}
+
+.dms-nav-link i {
+    flex-shrink: 0;
+
+    width: 20px;
+
+    color: var(--dms-text-muted);
+
+    font-size: 1rem;
+    text-align: center;
+}
+
+.dms-nav-link:hover {
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+}
+
+.dms-nav-link[aria-current="page"],
+.dms-nav-link[aria-current="location"] {
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-nav-link:hover i,
+.dms-nav-link[aria-current="page"] i,
+.dms-nav-link[aria-current="location"] i {
+    color: var(--dms-primary);
+}
+
+
+/* =========================================================
+   5. SIDEBAR ACCOUNT SECTION
+   ========================================================= */
+
+.dms-sidebar-footer {
+    margin-top: auto;
+    padding-top: var(--dms-space-4);
+
+    border-top: 1px solid var(--dms-border);
+}
+
+.dms-account-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    padding: var(--dms-space-2);
+    margin-bottom: var(--dms-space-3);
+}
+
+.dms-account-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 36px;
+    height: 36px;
+
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    border: 1px solid var(--dms-border);
+    border-radius: 50%;
+}
+
+.dms-account-details {
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+}
+
+.dms-account-name {
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-account-identifier {
+    overflow: hidden;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dms-signout {
+    color: var(--dms-text-muted);
+}
+
+.dms-signout:hover {
+    color: var(--dms-danger);
+    background-color: var(--dms-danger-soft);
+}
+
+.dms-signout:hover i {
+    color: var(--dms-danger);
+}
+
+
+/* =========================================================
+   6. TOPBAR
+   ========================================================= */
+
+.dms-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dms-space-4);
+
+    min-height: var(--dms-topbar-height);
+
+    padding: var(--dms-space-2) var(--dms-content-padding);
+
+    background-color: var(--dms-surface);
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-topbar-leading,
+.dms-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    min-width: 0;
+}
+
+.dms-topbar-location {
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: var(--dms-control-height);
+    height: var(--dms-control-height);
+
+    padding: 0;
+
+    color: var(--dms-text);
+    background-color: var(--dms-surface);
+
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-md);
+
+    font-size: 1.125rem;
+}
+
+.dms-icon-button:hover {
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+}
+
+
+/* =========================================================
+   7. PAGE HEADERS
+
+   These headers introduce the current task without occupying
+   the large amount of space used by the previous hero layout.
+   ========================================================= */
+
+.dms-page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-4);
+
+    margin-bottom: var(--dms-space-6);
+}
+
+.dms-page-title {
+    margin-bottom: var(--dms-space-1);
+
+    font-size: var(--dms-text-2xl);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-page-description {
+    max-width: 75ch;
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+}
+
+.dms-page-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dms-space-2);
+}
+
+
+/* =========================================================
+   8. DESKTOP LAYOUT
+
+   At Bootstrap's large breakpoint, the offcanvas navigation
+   becomes a permanent sidebar.
+
+   I keep the sidebar sticky rather than fixing the entire
+   document viewport, allowing normal browser scrolling.
+   ========================================================= */
+
+@media (min-width: 992px) {
+    .dms-workspace {
+        display: grid;
+
+        grid-template-columns:
+            var(--dms-sidebar-width) minmax(0, 1fr);
+
+        align-items: start;
+    }
+
+    .dms-sidebar {
+        position: sticky;
+        top: 0;
+
+        display: flex;
+        flex-direction: column;
+
+        width: var(--dms-sidebar-width);
+
+        height: 100vh;
+        height: 100dvh;
+
+        /*
+         * Bootstrap applies a transparent background to
+         * responsive offcanvas elements at this breakpoint.
+         * I override that rule to retain the sidebar surface.
+         */
+        background-color: var(--dms-sidebar) !important;
+
+        border-right: 1px solid var(--dms-border);
+    }
+
+    .dms-sidebar .dms-sidebar-body {
+        flex: 1;
+        padding: var(--dms-space-4);
+        overflow-y: auto;
+    }
+}
+
+
+/* =========================================================
+   9. MOBILE ADJUSTMENTS
+   ========================================================= */
+
+@media (max-width: 991.98px) {
+    .dms-nav-link {
+        min-height: 44px;
+    }
+
+    .dms-main-content {
+        padding: var(--dms-content-padding);
+    }
+}
+
+@media (max-width: 575.98px) {
+    .dms-topbar {
+        gap: var(--dms-space-2);
+    }
+
+    .dms-topbar-leading,
+    .dms-topbar-actions {
+        gap: var(--dms-space-2);
+    }
+
+    .dms-page-header {
+        margin-bottom: var(--dms-space-4);
+    }
+
+    .dms-page-actions {
+        width: 100%;
+    }
+}

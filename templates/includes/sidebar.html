@@ -1,0 +1,56 @@
+{% comment %}
+    Navigation is render using the context prepared by the
+    workspace template tag.
+
+    Only integrated destinations are included here.
+    Visibility does not replace server-side authorization.
+{% endcomment %}
+
+<div class="dms-nav-group">
+
+    <p class="dms-nav-heading">
+        Workspace
+    </p>
+
+    <a
+        href="{% url 'accounts:dashboard' %}"
+        class="dms-nav-link"
+        {% if workspace_nav.is_overview %}
+            aria-current="page"
+        {% endif %}
+    >
+        <i class="bi bi-grid" aria-hidden="true"></i>
+        <span>Overview</span>
+    </a>
+
+</div>
+
+
+{% if workspace_nav.show_academic_years %}
+
+    <div class="dms-nav-group">
+
+        <p class="dms-nav-heading">
+            Institution
+        </p>
+
+        <a
+            href="{% url 'profiles:academic-year-list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.academic_years_current %}
+                aria-current="page"
+            {% elif workspace_nav.academic_years_active %}
+                aria-current="location"
+            {% endif %}
+        >
+            <i
+                class="bi bi-calendar-range"
+                aria-hidden="true"
+            ></i>
+
+            <span>Academic years</span>
+        </a>
+
+    </div>
+
+{% endif %}
