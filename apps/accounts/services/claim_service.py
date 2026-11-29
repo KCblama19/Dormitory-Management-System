@@ -5,6 +5,9 @@ from datetime import date
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils.crypto import constant_time_compare
+
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied
 from apps.core.policies import AccountPolicy
@@ -51,22 +54,54 @@ class ClaimService:
 
     @staticmethod
     @transaction.atomic
-    def update_user_password(user: User, new_password: str) -> User | None:
-        """Finalize a verified claim; calling view must enforce verified session state."""
-        if user is None or not new_password:
+    def update_user_password(
+        user: User,
+        new_password: str,
+        *,
+        expected_auth_hash: str,
+    ) -> User | None:
+        """
+        Activate an account after successful credential and DOB verification.
+
+        The calling view must establish the verified claim session.
+        I recheck the account and its password state under a database
+        row lock before committing the new password.
+        """
+        if user is None or not new_password or not expected_auth_hash:
             return None
-        user = User.objects.select_for_update().filter(pk=user.pk).first()
+
+        user = (
+            User.objects.select_for_update()
+            .filter(pk=user.pk)
+            .first()
+        )
+
         if user is None or user.is_claimed or not user.is_active:
             return None
+
         if user.accountStatus != User.AccountStatus.ACTIVE:
             return None
+
+        # The temporary password may have changed after the view
+        # validated the claim session but before this row was locked.
+        if not constant_time_compare(
+            expected_auth_hash,
+            user.get_session_auth_hash(),
+        ):
+            return None
+
         if user.check_password(new_password):
-            from django.core.exceptions import ValidationError as DjangoValidationError
             raise DjangoValidationError(
                 "Choose a password different from the temporary claim password."
             )
+
         validate_password(new_password, user=user)
+
         user.set_password(new_password)
         user.is_claimed = True
-        user.save(update_fields=("password", "is_claimed"))
+
+        user.save(
+            update_fields=("password", "is_claimed"),
+        )
+
         return user
