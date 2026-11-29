@@ -82,12 +82,65 @@ class ClaimSessionMixin:
         self.claim_user = user
         return super().dispatch(request, *args, **kwargs)
 
+class ClaimFormView(FormView):
+    """Provide consistent presentation for the three claiming stages.
 
-class VerifyCredentialsView(FormView):
+    I keep workflow presentation separate from claim-session
+    verification and account activation logic.
+    """
+
     template_name = "accounts/claim_account.html"
+
+    workflow_steps = (
+        ("verify_credentials", "Credentials"),
+        ("verify_date_of_birth", "Verify identity"),
+        ("update_password", "Set password"),
+    )
+
+    def get_context_data(self, **kwargs) -> dict:
+        """Describe workflow progress using the current server-side stage."""
+        context = super().get_context_data(**kwargs)
+
+        step_keys = [key for key, _ in self.workflow_steps]
+        current_index = step_keys.index(context["step"])
+
+        steps = []
+
+        for index, (_, label) in enumerate(self.workflow_steps):
+            if index < current_index:
+                state = "completed"
+            elif index == current_index:
+                state = "current"
+            else:
+                state = "upcoming"
+
+            steps.append(
+                {
+                    "label": label,
+                    "state": state,
+                }
+            )
+
+        context.update(
+            steps=steps,
+            current_step=current_index + 1,
+        )
+
+        return context
+    
+class VerifyCredentialsView(FormView):
+    template_name="accounts/claim_account.html"
     form_class = VerifyUserCredentialsForm
     success_url = reverse_lazy("accounts:verify-dob")
-    extra_context = {"step": "verify_credentials", "title": "Verify your credentials"}
+    extra_context = {
+        "step": "verify_credentials",
+        "title": "Verify your credentials",
+        "description": (
+            "Enter your institutional ID and the temporary password "
+            "provided by your university."
+        ),
+        "submit_label": "Continue",
+    }
 
     def form_valid(self, form):
         user = ClaimService.verify_user_credentials(
@@ -108,11 +161,20 @@ class VerifyCredentialsView(FormView):
         return super().form_valid(form)
 
 
-class VerifyUserDOBView(ClaimSessionMixin, FormView):
-    template_name = "accounts/claim_account.html"
+class VerifyUserDOBView(ClaimSessionMixin, ClaimFormView):
+    template_name="accounts/claim_account.html"
     form_class = VerifyUserDOBForm
     success_url = reverse_lazy("accounts:update-password")
-    extra_context = {"step": "verify_date_of_birth", "title": "Verify your date of birth"}
+
+    extra_context = {
+        "step": "verify_date_of_birth",
+        "title": "Verify your identity",
+        "description": (
+            "Confirm your date of birth to verify that this "
+            "institutional account belongs to you."
+        ),
+        "submit_label": "Continue",
+    }
 
     def form_valid(self, form):
         if ClaimService.verify_user_DOB(
@@ -133,12 +195,21 @@ class VerifyUserDOBView(ClaimSessionMixin, FormView):
         return self.form_invalid(form)
 
 
-class UpdatePasswordView(ClaimSessionMixin, FormView):
-    template_name = "accounts/claim_account.html"
+class UpdatePasswordView(ClaimSessionMixin, ClaimFormView):
+    template_name="accounts/claim_account.html"
     form_class = UpdateUserPasswordForm
     success_url = reverse_lazy("accounts:login")
-    extra_context = {"step": "update_password", "title": "Set your account password"}
     require_dob = True
+
+    extra_context = {
+        "step": "update_password",
+        "title": "Set your account password",
+        "description": (
+            "Choose a secure password to replace your temporary "
+            "password and activate your account."
+        ),
+        "submit_label": "Activate account",
+    }
 
     def form_valid(self, form):
         try:
