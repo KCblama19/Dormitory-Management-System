@@ -374,6 +374,7 @@
 }
 
 .dms-topbar-location {
+    min-width: 0;
     color: var(--dms-text-muted);
     font-size: var(--dms-text-sm);
 }
