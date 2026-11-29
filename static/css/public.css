@@ -1,0 +1,416 @@
+/* =========================================================
+   DMS PUBLIC LAYOUT
+
+   I use the shared design tokens to maintain visual
+   consistency between public pages, authentication,
+   and the authenticated workspace.
+   ========================================================= */
+
+
+/* =========================================================
+   1. DOCUMENT STRUCTURE
+   ========================================================= */
+
+.dms-public-layout {
+    display: flex;
+    flex-direction: column;
+
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.dms-public-container {
+    width: 100%;
+    max-width: 1200px;
+
+    margin-inline: auto;
+    padding-inline: var(--dms-content-padding);
+}
+
+.dms-public-main {
+    flex: 1;
+
+    padding-block: var(--dms-space-12);
+}
+
+
+/* =========================================================
+   2. PUBLIC HEADER
+   ========================================================= */
+
+.dms-public-header {
+    background-color: var(--dms-surface);
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-public-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-4);
+
+    min-height: 76px;
+
+    padding-block: var(--dms-space-3);
+}
+
+.dms-public-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-3);
+
+    color: var(--dms-text);
+    text-decoration: none;
+}
+
+.dms-public-brand:hover {
+    color: var(--dms-text);
+}
+
+.dms-public-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 38px;
+    height: 38px;
+
+    color: #ffffff;
+    background-color: var(--dms-primary);
+    border-radius: var(--dms-radius-md);
+
+    font-size: 1.125rem;
+}
+
+.dms-public-brand-text {
+    display: flex;
+    flex-direction: column;
+
+    line-height: 1.5;
+}
+
+.dms-public-brand-name {
+    font-size: var(--dms-text-base);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-public-brand-subtitle {
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+}
+
+.dms-public-navigation {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dms-space-4);
+}
+
+.dms-public-nav-link {
+    color: var(--dms-primary);
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-medium);
+
+    text-decoration: none;
+}
+
+.dms-public-nav-link:hover {
+    color: var(--dms-primary-hover);
+    text-decoration: underline;
+}
+
+
+/* =========================================================
+   3. PUBLIC LANDING PAGE
+
+   The landing page introduces the housing service rather
+   than promoting fictional metrics or product features.
+   ========================================================= */
+
+.dms-landing-intro {
+    padding-block: var(--dms-space-12);
+}
+
+.dms-landing-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+
+    margin-bottom: var(--dms-space-5);
+
+    color: var(--dms-primary);
+
+    font-size: var(--dms-text-xs);
+    font-weight: var(--dms-weight-semibold);
+
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.dms-landing-eyebrow::before {
+    content: "";
+
+    width: 24px;
+    height: 2px;
+
+    background-color: var(--dms-primary);
+}
+
+.dms-landing-title {
+    max-width: 19ch;
+
+    margin-bottom: var(--dms-space-5);
+
+    font-size: clamp(2rem, 4vw, 3.25rem);
+    font-weight: var(--dms-weight-semibold);
+
+    line-height: 1.18;
+    letter-spacing: -0.04em;
+}
+
+.dms-landing-copy {
+    max-width: 58ch;
+
+    margin-bottom: var(--dms-space-8);
+
+    color: var(--dms-text-muted);
+
+    font-size: 1rem;
+    line-height: 1.8;
+}
+
+.dms-landing-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dms-space-3);
+}
+
+
+/* =========================================================
+   4. GETTING STARTED PANEL
+
+   I use a simple numbered sequence to introduce students
+   to the housing process. This is informational, not a
+   representation of their actual workflow state.
+   ========================================================= */
+
+.dms-getting-started {
+    padding: var(--dms-space-8);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+
+    box-shadow: var(--dms-shadow-sm);
+}
+
+.dms-getting-started-header {
+    padding-bottom: var(--dms-space-5);
+    margin-bottom: var(--dms-space-6);
+
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-getting-started-header h2 {
+    margin-bottom: var(--dms-space-1);
+
+    font-size: var(--dms-text-lg);
+}
+
+.dms-getting-started-header p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-start-steps {
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.dms-start-step {
+    position: relative;
+
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: var(--dms-space-4);
+
+    padding-bottom: var(--dms-space-6);
+}
+
+/* Connect adjacent steps without suggesting completion. */
+
+.dms-start-step:not(:last-child)::after {
+    position: absolute;
+    top: 32px;
+    bottom: 0;
+    left: 15px;
+
+    width: 1px;
+
+    background-color: var(--dms-border);
+
+    content: "";
+}
+
+.dms-start-step:last-child {
+    padding-bottom: 0;
+}
+
+.dms-start-step-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 32px;
+    height: 32px;
+
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    border-radius: 50%;
+
+    font-size: var(--dms-text-sm);
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-start-step-content h3 {
+    margin: 3px 0 var(--dms-space-1);
+
+    font-size: var(--dms-text-base);
+}
+
+.dms-start-step-content p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-sm);
+}
+
+
+/* =========================================================
+   5. AUTHENTICATION FOUNDATION
+
+   Login and account claiming will use this narrower
+   composition when implemented in the accounts phase.
+   ========================================================= */
+
+.dms-auth-main {
+    display: flex;
+    align-items: center;
+}
+
+.dms-auth-shell {
+    width: 100%;
+    max-width: var(--dms-auth-width);
+
+    margin-inline: auto;
+}
+
+.dms-auth-panel {
+    padding: var(--dms-space-8);
+
+    background-color: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-xl);
+
+    box-shadow: var(--dms-shadow-sm);
+}
+
+.dms-auth-heading {
+    margin-bottom: var(--dms-space-6);
+
+    text-align: center;
+}
+
+.dms-auth-heading h1 {
+    margin-bottom: var(--dms-space-2);
+
+    font-size: var(--dms-text-2xl);
+}
+
+.dms-auth-heading p {
+    margin-bottom: 0;
+
+    color: var(--dms-text-muted);
+}
+
+.dms-auth-footer {
+    padding-top: var(--dms-space-5);
+    margin-top: var(--dms-space-6);
+
+    border-top: 1px solid var(--dms-border);
+
+    color: var(--dms-text-muted);
+
+    font-size: var(--dms-text-sm);
+    text-align: center;
+}
+
+
+/* =========================================================
+   6. PUBLIC FOOTER
+   ========================================================= */
+
+.dms-public-footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dms-space-2);
+
+    padding-block: var(--dms-space-5);
+
+    border-top: 1px solid var(--dms-border);
+
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-xs);
+}
+
+
+/* =========================================================
+   7. RESPONSIVE LAYOUT
+   ========================================================= */
+
+@media (max-width: 991.98px) {
+    .dms-landing-intro {
+        padding-block: var(--dms-space-6);
+    }
+}
+
+@media (max-width: 575.98px) {
+    .dms-public-header-inner {
+        align-items: flex-start;
+        gap: var(--dms-space-3);
+    }
+
+    .dms-public-navigation {
+        gap: var(--dms-space-3);
+    }
+
+    .dms-public-main {
+        padding-block: var(--dms-space-8);
+    }
+
+    .dms-landing-intro {
+        padding-block: var(--dms-space-4);
+    }
+
+    .dms-getting-started,
+    .dms-auth-panel {
+        padding: var(--dms-space-5);
+    }
+
+    .dms-public-footer-inner {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
