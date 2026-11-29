@@ -355,6 +355,47 @@
     text-align: center;
 }
 
+/* =========================================================
+   AUTHENTICATION DETAILS
+
+   I keep the authentication panel focused on the form,
+   with a clear heading and comfortable control spacing.
+   ========================================================= */
+
+.dms-auth-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 48px;
+    height: 48px;
+
+    margin-bottom: var(--dms-space-4);
+
+    color: var(--dms-primary);
+    background-color: var(--dms-primary-soft);
+
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+
+    font-size: 1.375rem;
+}
+
+.dms-auth-panel .dms-form-field :where(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+    select
+) {
+    min-height: 44px;
+}
+
+.dms-auth-panel button[type="submit"] {
+    min-height: 44px;
+}
+
+.dms-auth-footer a {
+    font-weight: var(--dms-weight-semibold);
+}
+
 
 /* =========================================================
    6. PUBLIC FOOTER

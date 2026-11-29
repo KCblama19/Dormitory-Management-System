@@ -1,39 +1,112 @@
-{% extends "layouts/legacy.html" %}
+{% extends "layouts/public.html" %}
 
 {% block title %}Sign In{% endblock %}
 
+{% block public_main_class %}dms-auth-main{% endblock %}
+
+{% block public_navigation %}
+
+    <a
+        href="{% url 'landing_page' %}"
+        class="dms-public-nav-link"
+    >
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+        Back to home
+    </a>
+
+{% endblock %}
+
+
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-xl-5 col-lg-6">
-        <div class="hero-card card">
-            <div class="card-body p-4 p-lg-5">
-                <span class="eyebrow mb-3">Secure access</span>
-                <h1 class="page-heading mb-2">Sign in</h1>
-                <p class="section-copy mb-4">
-                    Use your student ID, staff ID, email, or phone number to access the system.
-                </p>
-                <form method="post" novalidate>
-                    {% csrf_token %}
-                    {% if form.non_field_errors %}
-                        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-                    {% endif %}
-                    {% for field in form %}
-                        <div class="mb-3">
-                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                            {{ field }}
-                            {% for error in field.errors %}
-                                <div class="text-danger small mt-1">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                    {% endfor %}
-                    <button class="btn btn-primary w-100 mt-2" type="submit">Sign in</button>
-                </form>
-                <div class="soft-divider"></div>
-                <p class="section-copy mb-0">
-                    Need to activate your provisioned account first?
-                </p>
+
+<div class="dms-auth-shell">
+
+    <section
+        class="dms-auth-panel"
+        aria-labelledby="login-heading"
+    >
+
+        <!-- Authentication introduction -->
+
+        <header class="dms-auth-heading">
+
+            <span class="dms-auth-icon" aria-hidden="true">
+                <i class="bi bi-shield-lock"></i>
+            </span>
+
+            <h1 id="login-heading">
+                Welcome back
+            </h1>
+
+            <p>
+                Sign in to your university housing account.
+            </p>
+
+        </header>
+
+
+        <!-- Authentication form -->
+
+        <form method="post" novalidate>
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+            {% include "includes/form_errors.html" with form=form only %}
+
+            {% comment %}
+                I render the existing LoginForm fields through
+                our shared component to preserve their labels,
+                widget attributes, and validation errors.
+            {% endcomment %}
+
+            <div class="d-grid gap-3">
+
+                {% for field in form.visible_fields %}
+
+                    {% include "includes/form_field.html" with field=field only %}
+
+                {% endfor %}
+
             </div>
-        </div>
-    </div>
+
+            <button
+                type="submit"
+                class="btn btn-primary d-flex align-items-center justify-content-center gap-2 w-100 mt-4"
+            >
+                Sign in
+
+                <i
+                    class="bi bi-arrow-right"
+                    aria-hidden="true"
+                ></i>
+            </button>
+
+        </form>
+
+
+        <!-- First-time account activation -->
+
+        <footer class="dms-auth-footer">
+
+            <p class="mb-1">
+                Accessing the portal for the first time?
+            </p>
+
+            <a
+                href="{% url 'accounts:verify-credentials' %}"
+                class="dms-public-nav-link"
+            >
+                Activate your account
+            </a>
+
+        </footer>
+
+    </section>
+
 </div>
+
 {% endblock %}
