@@ -12,6 +12,9 @@ from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.academic_catalog.program_service import ProgramService
+from apps.profiles.student.services.academic_year_service import (
+    AcademicYearService,
+)
 
 
 class EnrollmentService:
@@ -37,7 +40,13 @@ class EnrollmentService:
             raise PermissionDenied("You do not have permission to create enrollments.")
 
         EnrollmentService._lock_student(student.pk)
+
+        academic_year = AcademicYearService.lock_for_reference(
+            academic_year,
+        )
+
         program = EnrollmentService._check_program_available(program)
+
         if (
             is_primary
             and enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE

@@ -26,7 +26,7 @@
 </div>
 
 
-{% if workspace_nav.show_academic_years or workspace_nav.show_universities or workspace_nav.show_degrees or workspace_nav.show_departments or workspace_nav.show_majors or workspace_nav.show_programs %}
+{% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
 
     <div class="dms-nav-group">
 
@@ -73,7 +73,18 @@
             </a>
 
         {% endif %}
+    </div>
 
+{% endif %}
+
+
+{% if workspace_nav.show_degrees or workspace_nav.show_departments or workspace_nav.show_majors or workspace_nav.show_programs %}
+
+    <div class="dms-nav-group">
+
+        <p class="dms-nav-heading">
+            Academic catalog
+        </p>
         {% if workspace_nav.show_degrees %}
 
             <a

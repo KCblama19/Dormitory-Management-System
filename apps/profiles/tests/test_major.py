@@ -827,3 +827,50 @@ class MajorManagementTests(TestCase):
                 response = client.post(url, data)
 
                 self.assertEqual(response.status_code, 403)
+                
+    def test_referenced_major_disables_department_field(self):
+
+        self.create_program()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.major_url("update"),
+        )
+
+        form = response.context["form"]
+
+        self.assertTrue(
+            form.fields["department"].disabled
+        )
+
+        self.assertFalse(form.fields["name"].disabled)
+        self.assertFalse(form.fields["code"].disabled)
+
+    def test_referenced_major_accepts_omitted_department_field(self):
+
+        self.create_program()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.major_url("update"),
+            {
+                "code": self.major.code,
+                "name": "Software Engineering Revised",
+            },
+        )
+
+        self.assertRedirects(response, self.list_url)
+
+        self.major.refresh_from_db()
+
+        self.assertEqual(
+            self.major.department_id,
+            self.department.pk,
+        )
+
+        self.assertEqual(
+            self.major.name,
+            "Software Engineering Revised",
+        )

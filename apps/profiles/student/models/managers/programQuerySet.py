@@ -8,14 +8,42 @@ class ProgramQuerySet(models.QuerySet):
         return self.filter(is_active=True)
 
     def available_for_enrollment(self):
-        """Return active programs whose linked catalog records are active."""
+        """
+        Return structurally valid programs with active catalog records.
+
+        Program availability must not depend solely on is_active,
+        because academic dependencies can become unavailable.
+        """
+
         return self.active().filter(
-            models.Q(degree__isnull=True) | models.Q(degree__is_active=True),
+            models.Q(degree__isnull=True)
+            | models.Q(degree__is_active=True),
+
             models.Q(major__isnull=True)
-            | models.Q(major__is_active=True, major__department__is_active=True),
+            | models.Q(
+                major__is_active=True,
+                major__department__is_active=True,
+            ),
         ).exclude(
-            models.Q(program_type="DEGREE", degree__isnull=True)
-            | models.Q(program_type="DEGREE", major__isnull=True),
+            # Degree-bearing programs require both relationships.
+            models.Q(
+                program_type="DEGREE",
+                degree__isnull=True,
+            )
+            | models.Q(
+                program_type="DEGREE",
+                major__isnull=True,
+            )
+
+            # Language programs must not carry either relationship.
+            | models.Q(
+                program_type="LANGUAGE",
+                degree__isnull=False,
+            )
+            | models.Q(
+                program_type="LANGUAGE",
+                major__isnull=False,
+            )
         )
 
     def degree_programs(self):

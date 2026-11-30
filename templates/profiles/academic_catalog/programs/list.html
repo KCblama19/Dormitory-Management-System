@@ -3,8 +3,11 @@
 
 {% block title %}Programs{% endblock %}
 
+
 {% block workspace_breadcrumbs %}
+
     {% include "includes/breadcrumbs.html" with current_label="Programs" only %}
+
 {% endblock %}
 
 
@@ -14,37 +17,57 @@
     {% url "profiles:program-list" as list_url %}
 
     <header class="dms-page-header">
+
         <div>
-            <h1 class="dms-page-title">Programs</h1>
+
+            <h1 class="dms-page-title">
+                Programs
+            </h1>
 
             <p class="dms-page-description">
                 Manage academic programs and enrollment availability.
             </p>
+
         </div>
 
         <div class="dms-page-actions">
+
             <a href="{{ create_url }}" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
                 Add program
             </a>
+
         </div>
+
     </header>
 
 
-    <section class="dms-panel" aria-labelledby="program-heading">
+    <section
+        class="dms-panel"
+        aria-labelledby="program-heading"
+    >
 
         <div class="dms-panel-header">
+
             <div>
-                <h2 class="dms-panel-title" id="program-heading">
+
+                <h2
+                    class="dms-panel-title"
+                    id="program-heading"
+                >
                     Academic programs
                 </h2>
 
                 <p class="dms-panel-description">
                     Degree and non-degree study programs.
                 </p>
+
             </div>
+
         </div>
 
+
+        <!-- Program search and result count -->
 
         <div class="dms-table-toolbar">
 
@@ -54,7 +77,11 @@
                 class="dms-table-filters"
                 role="search"
             >
-                <label for="program-search" class="visually-hidden">
+
+                <label
+                    for="program-search"
+                    class="visually-hidden"
+                >
                     Search programs
                 </label>
 
@@ -67,15 +94,21 @@
                     placeholder="Search program, degree or major"
                 >
 
-                <button type="submit" class="btn btn-outline-secondary">
+                <button
+                    type="submit"
+                    class="btn btn-outline-secondary"
+                >
                     Search
                 </button>
 
                 {% if search_term %}
+
                     <a href="{{ list_url }}" class="btn btn-link">
                         Clear
                     </a>
+
                 {% endif %}
+
             </form>
 
             <span class="small text-muted">
@@ -95,6 +128,7 @@
                 >
 
                     <thead>
+
                         <tr>
                             <th scope="col">Program</th>
                             <th scope="col">Qualification</th>
@@ -103,6 +137,7 @@
                             <th scope="col">Status</th>
                             <th scope="col">Actions</th>
                         </tr>
+
                     </thead>
 
                     <tbody>
@@ -111,14 +146,12 @@
 
                             <tr>
 
+                                <!-- Program identity -->
+
                                 <th scope="row">
 
                                     <span class="dms-table-primary">
                                         {{ program.name }}
-                                    </span>
-
-                                    <span class="dms-table-secondary">
-                                        {{ program.code }}
                                     </span>
 
                                     <span class="dms-table-secondary">
@@ -127,63 +160,113 @@
 
                                 </th>
 
+
+                                <!-- Associated academic qualifications -->
+
                                 <td>
 
-                                    {% if program.degree %}
+                                    {% comment %}
+                                        Degree and major relationships are
+                                        optional for non-degree programs.
 
-                                        <span class="dms-table-primary">
+                                        Check their foreign key identifiers
+                                        before resolving related resource URLs.
+                                    {% endcomment %}
+
+                                    {% if program.degree_id %}
+
+                                        <a
+                                            href="{% url 'profiles:degree-update' program.degree_id %}"
+                                            class="dms-table-primary"
+                                        >
                                             {{ program.degree.code }}
-                                        </span>
+                                        </a>
 
                                         {% if not program.degree.is_active %}
-                                            <span class="small text-warning-emphasis">
+
+                                            <span class="dms-table-secondary text-warning-emphasis">
                                                 Degree inactive
                                             </span>
+
                                         {% endif %}
 
                                     {% endif %}
 
-                                    {% if program.major %}
 
-                                        <span class="dms-table-secondary">
+                                    {% if program.major_id %}
+
+                                        <a
+                                            href="{% url 'profiles:major-update' program.major_id %}"
+                                            class="dms-table-secondary"
+                                        >
                                             {{ program.major.name }}
-                                        </span>
+                                        </a>
 
                                         {% if not program.major.is_active %}
-                                            <span class="small text-warning-emphasis">
+
+                                            <span class="dms-table-secondary text-warning-emphasis">
                                                 Major inactive
                                             </span>
+
                                         {% endif %}
 
+
                                         {% if not program.major.department.is_active %}
-                                            <span class="small text-warning-emphasis">
+
+                                            <span class="dms-table-secondary text-warning-emphasis">
                                                 Department inactive
                                             </span>
+
                                         {% endif %}
 
                                     {% endif %}
 
-                                    {% if not program.degree and not program.major %}
+
+                                    {% if not program.degree_id and not program.major_id %}
+
                                         <span class="text-muted">
                                             Not applicable
                                         </span>
+
                                     {% endif %}
 
                                 </td>
+
+
+                                <!-- Language of instruction -->
 
                                 <td>
                                     {{ program.get_instruction_language_display }}
                                 </td>
 
-                                <td>{{ program.enrollment_count }}</td>
+
+                                <!-- Enrollment statistics -->
+
+                                <td>
+                                    {{ program.enrollment_count }}
+                                </td>
+
+
+                                <!-- Operational status and availability -->
 
                                 <td>
 
                                     {% if program.is_active %}
+
                                         {% include "includes/status.html" with label="Active" tone="success" only %}
+
                                     {% else %}
+
                                         {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+
                                     {% endif %}
+
+
+                                    {% comment %}
+                                        An active program is not necessarily
+                                        available for enrollment if its
+                                        associated catalog records are inactive.
+                                    {% endcomment %}
 
                                     {% if program.is_available %}
 
@@ -201,6 +284,9 @@
 
                                 </td>
 
+
+                                <!-- Program management actions -->
+
                                 <td>
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -213,6 +299,7 @@
                                             Edit
                                         </a>
 
+
                                         {% if program.is_active %}
 
                                             <form
@@ -220,6 +307,7 @@
                                                 action="{% url 'profiles:program-deactivate' program.pk %}"
                                                 class="m-0"
                                             >
+
                                                 {% csrf_token %}
 
                                                 <button
@@ -229,6 +317,7 @@
                                                 >
                                                     Deactivate
                                                 </button>
+
                                             </form>
 
                                         {% else %}
@@ -238,6 +327,7 @@
                                                 action="{% url 'profiles:program-activate' program.pk %}"
                                                 class="m-0"
                                             >
+
                                                 {% csrf_token %}
 
                                                 <button
@@ -247,7 +337,18 @@
                                                 >
                                                     Activate
                                                 </button>
+
                                             </form>
+
+
+                                            {% comment %}
+                                                Permanent deletion is restricted
+                                                to inactive programs without
+                                                enrollment history.
+
+                                                The backend must independently
+                                                enforce these restrictions.
+                                            {% endcomment %}
 
                                             {% if not program.enrollment_count %}
 
@@ -265,10 +366,13 @@
 
                                     </div>
 
+
                                     {% if not program.is_active and program.enrollment_count %}
+
                                         <span class="dms-table-secondary">
                                             Enrollment history exists
                                         </span>
+
                                     {% endif %}
 
                                 </td>
@@ -283,7 +387,9 @@
 
             </div>
 
+
             {% include "includes/pagination.html" %}
+
 
         {% elif search_term %}
 
@@ -298,7 +404,10 @@
     </section>
 
 
+    <!-- Explain program availability and deletion restrictions. -->
+
     <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
         <i class="bi bi-info-circle" aria-hidden="true"></i>
 
         <p class="mb-0">
@@ -306,6 +415,7 @@
             associated academic catalog records. Programs with enrollment
             history cannot be permanently deleted.
         </p>
+
     </div>
 
 {% endblock %}

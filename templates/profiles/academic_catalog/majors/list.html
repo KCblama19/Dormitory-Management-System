@@ -127,9 +127,12 @@
 
                                 <td>
 
-                                    <span class="dms-table-primary">
+                                    <a
+                                        href="{% url 'profiles:department-update' major.department_id %}"
+                                        class="dms-table-primary"
+                                    >
                                         {{ major.department.name }}
-                                    </span>
+                                    </a>
 
                                     <span class="dms-table-secondary">
                                         {{ major.department.code }}

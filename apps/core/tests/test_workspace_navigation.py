@@ -173,3 +173,62 @@ class WorkspaceNavigationTests(SimpleTestCase):
         self.assertTrue(navigation["academic_years_active"])
         self.assertTrue(navigation["academic_years_current"])
         self.assertFalse(navigation["is_overview"])
+        
+    def test_catalog_navigation_requires_global_admin(self):
+
+        for role in ("ADMIN", "STAFF", "STUDENT"):
+
+            navigation = self.get_navigation(
+                self.make_actor(role),
+            )
+
+            for resource in (
+                "degrees",
+                "departments",
+                "majors",
+                "programs",
+            ):
+                with self.subTest(
+                    role=role,
+                    resource=resource,
+                ):
+                    self.assertEqual(
+                        navigation[f"show_{resource}"],
+                        role == "ADMIN",
+                    )
+
+    def test_catalog_navigation_identifies_current_resource(self):
+
+        actor = self.make_actor("ADMIN")
+
+        resources = (
+            ("degrees", "profiles:degree-list"),
+            ("departments", "profiles:department-list"),
+            ("majors", "profiles:major-list"),
+            ("programs", "profiles:program-list"),
+        )
+
+        for resource, view_name in resources:
+
+            with self.subTest(resource=resource):
+
+                navigation = self.get_navigation(
+                    actor,
+                    view_name,
+                )
+
+                self.assertTrue(
+                    navigation[f"{resource}_active"]
+                )
+
+                self.assertTrue(
+                    navigation[f"{resource}_current"]
+                )
+
+                for other_resource, _ in resources:
+                    if other_resource != resource:
+                        self.assertFalse(
+                            navigation[
+                                f"{other_resource}_active"
+                            ]
+                        )

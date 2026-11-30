@@ -4,6 +4,7 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from apps.core.db.locking import get_locked_instance
 
 from apps.core.exceptions import (
     ConflictError,
@@ -161,7 +162,43 @@ class AcademicYearService:
             raise ConflictError(
                 "This academic year is referenced by other records."
             ) from exc
-        
+    
+    @staticmethod
+    def lock_for_reference(
+        academic_year: AcademicYear,
+        *,
+        require_active: bool = False,
+    ) -> AcademicYear:
+        """
+        Protect an academic year while another record references it.
+
+        The caller must already own an active transaction. The shared
+        lock remains held until that transaction finishes.
+        """
+
+        try:
+            year = get_locked_instance(
+                AcademicYear,
+                academic_year.pk,
+                mode="shared",
+            )
+
+        except AcademicYear.DoesNotExist as exc:
+            raise ValidationError({
+                "academic_year": [
+                    "The selected academic year no longer exists.",
+                ],
+            }) from exc
+
+        if require_active and not year.is_active:
+            raise ValidationError({
+                "academic_year": [
+                    "Select an active academic year.",
+                ],
+            })
+
+        return year
+       
     @staticmethod
     def _lock(academic_year: AcademicYear) -> AcademicYear:
         """Reload the target inside the caller's transaction and lock its row."""

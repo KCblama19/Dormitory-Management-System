@@ -876,3 +876,113 @@ class ProgramManagementTests(TestCase):
                 response = client.post(url, data)
 
                 self.assertEqual(response.status_code, 403)
+                
+    def test_invalid_language_program_is_unavailable(self):
+
+        # Bypass model validation deliberately to represent
+        # malformed data written by an older integration.
+        program = Program.objects.create(
+            code="INVALID-LANG",
+            name="Invalid Language Program",
+            program_type=Program.ProgramType.LANGUAGE,
+            instruction_language=Program.InstructionLanguage.CHINESE,
+            degree=self.degree,
+            major=self.major,
+        )
+
+        self.assertFalse(
+            Program.objects.available_for_enrollment()
+            .filter(pk=program.pk)
+            .exists()
+        )
+
+    def test_referenced_program_disables_academic_structure_fields(self):
+
+        self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.program_url("update"),
+        )
+
+        form = response.context["form"]
+
+        for field_name in (
+            "program_type",
+            "instruction_language",
+            "degree",
+            "major",
+        ):
+            with self.subTest(field=field_name):
+                self.assertTrue(
+                    form.fields[field_name].disabled
+                )
+
+        self.assertFalse(form.fields["code"].disabled)
+        self.assertFalse(form.fields["name"].disabled)
+
+    def test_referenced_program_accepts_omitted_disabled_fields(self):
+
+        self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        # Browsers omit disabled fields when submitting forms.
+        response = self.client.post(
+            self.program_url("update"),
+            {
+                "code": self.program.code,
+                "name": "Software Engineering Revised",
+            },
+        )
+
+        self.assertRedirects(response, self.list_url)
+
+        self.program.refresh_from_db()
+
+        self.assertEqual(
+            self.program.name,
+            "Software Engineering Revised",
+        )
+
+        self.assertEqual(
+            self.program.degree_id,
+            self.degree.pk,
+        )
+
+        self.assertEqual(
+            self.program.major_id,
+            self.major.pk,
+        )
+
+        self.assertEqual(
+            self.program.instruction_language,
+            Program.InstructionLanguage.ENGLISH,
+        )
+        
+    def test_directory_renders_program_without_optional_relationships(self):
+        """Non-degree programs must render without invalid catalog URLs."""
+
+        program = ProgramService.create(
+            actor=self.admin,
+            code="LANG-ZH",
+            name="Chinese Language",
+            program_type=Program.ProgramType.LANGUAGE,
+            instruction_language=Program.InstructionLanguage.CHINESE,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.list_url,
+            {"q": program.code},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, program.name)
+        self.assertContains(response, "Not applicable")
+
+        self.assertIsNone(program.degree_id)
+        self.assertIsNone(program.major_id)
+        
