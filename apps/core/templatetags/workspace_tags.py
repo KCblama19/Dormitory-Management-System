@@ -16,7 +16,7 @@ from django import template
 from django.template import Context
 
 from apps.core.policies.base import BasePolicy
-from apps.core.policies import AccommodationPolicy
+from apps.core.policies import AccommodationPolicy, AcademicPolicy
 
 register = template.Library()
 
@@ -60,6 +60,25 @@ def get_workspace_navigation(context: Context) -> dict:
 
         "universities_current": (
             current_view == "university:university-list"
+        ),
+        "show_degrees": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "degrees_active": current_view.startswith(
+            "profiles:degree-"
+        ),
+
+        "degrees_current": (
+            current_view == "profiles:degree-list"
+        ),
+        
+        "show_departments": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "departments_active": current_view.startswith(
+            "profiles:department-"
+        ),
+
+        "departments_current": (
+            current_view == "profiles:department-list"
         ),
     }
 

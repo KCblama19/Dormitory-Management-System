@@ -71,6 +71,14 @@ from apps.profiles.academic_catalog.degree_views import (
     DegreeUpdateView,
 )
 
+from apps.profiles.academic_catalog.department_views import (
+    DepartmentCreateView,
+    DepartmentDeleteView,
+    DepartmentListView,
+    DepartmentStatusView,
+    DepartmentUpdateView,
+)
+
 
 app_name = "profiles"
 
@@ -152,6 +160,41 @@ urlpatterns = [
         "degrees/<int:pk>/delete/",
         DegreeDeleteView.as_view(),
         name="degree-delete",
+    ),
+    
+    # =========================================================
+    # DEPARTMENT MANAGEMENT
+    # =========================================================
+
+    path(
+        "departments/",
+        DepartmentListView.as_view(),
+        name="department-list",
+    ),
+    path(
+        "departments/new/",
+        DepartmentCreateView.as_view(),
+        name="department-create",
+    ),
+    path(
+        "departments/<int:pk>/edit/",
+        DepartmentUpdateView.as_view(),
+        name="department-update",
+    ),
+    path(
+        "departments/<int:pk>/activate/",
+        DepartmentStatusView.as_view(action="activate"),
+        name="department-activate",
+    ),
+    path(
+        "departments/<int:pk>/deactivate/",
+        DepartmentStatusView.as_view(action="deactivate"),
+        name="department-deactivate",
+    ),
+    path(
+        "departments/<int:pk>/delete/",
+        DepartmentDeleteView.as_view(),
+        name="department-delete",
     ),
 
     # =========================================================

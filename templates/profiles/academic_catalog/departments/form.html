@@ -1,0 +1,110 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% url "profiles:department-list" as departments_url %}
+
+    {% include "includes/breadcrumbs.html" with parent_label="Departments" parent_url=departments_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Configure an institutional academic department.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="department-details-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="department-details-heading">
+                        Department details
+                    </h2>
+
+                    <p>
+                        Define the academic unit responsible
+                        for managing related majors.
+                    </p>
+
+                </div>
+
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
+
+                    {% include "includes/form_field.html" with field=form.code only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
+
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+                    <p class="mb-0">
+                        Department activation and deactivation are
+                        managed separately from department details.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{% url 'profiles:department-list' %}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button type="submit" class="btn btn-primary">
+                    Save department
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

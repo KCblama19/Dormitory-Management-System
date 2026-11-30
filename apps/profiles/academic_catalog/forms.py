@@ -4,7 +4,7 @@ from django import forms
 
 from apps.core.forms import StyledFormMixin
 from apps.profiles.student.models.degree import Degree
-
+from apps.profiles.student.models.department import Department
 
 class DegreeDetailsForm(StyledFormMixin, forms.ModelForm):
     """
@@ -23,4 +23,14 @@ class DegreeDetailsForm(StyledFormMixin, forms.ModelForm):
             "name",
             "academic_level",
             "duration_years",
+        )
+
+class DepartmentDetailsForm(StyledFormMixin, forms.ModelForm):
+    """Collect department details independently of operational status."""
+
+    class Meta:
+        model = Department
+        fields = (
+            "code",
+            "name",
         )
