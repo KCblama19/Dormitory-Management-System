@@ -392,14 +392,28 @@ class StudentService:
         return student
 
     @staticmethod
-    def get_ready_for_accommodation(*, student_id: str) -> Student | None:
-        """"
-        Retrieves a student record if they are fully cleared
-        and ready for room assignment.
+    def get_ready_for_accommodation(
+        *,
+        student_id: str,
+    ) -> Student | None:
         """
+        Retrieve an accommodation-ready student by institutional ID.
+
+        The institutional student ID is distinct from the internal
+        Student primary key and the associated User account UUID.
+
+        Returns None when no student matches the identifier or the
+        matching student does not satisfy the basic accommodation
+        readiness requirements.
+
+        This lookup does not replace final booking or allocation
+        authorization, which must be enforced by the respective
+        domain services.
+        """
+
         return (
             Student.objects
             .ready_for_accommodation()
-            .filter(pk=student_id)
+            .filter(student_id=student_id.strip())
             .first()
         )
