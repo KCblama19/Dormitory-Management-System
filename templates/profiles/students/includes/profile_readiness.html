@@ -1,0 +1,155 @@
+
+<section
+    class="dms-panel h-100"
+    id="profile-readiness"
+    aria-labelledby="profile-readiness-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h2
+                class="dms-panel-title"
+                id="profile-readiness-heading"
+            >
+                <i class="bi bi-list-check me-2" aria-hidden="true"></i>
+                Profile readiness
+            </h2>
+
+            <p class="dms-panel-description">
+                Current institutional profile and accommodation-related
+                administrative checks.
+            </p>
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <div class="d-flex justify-content-between align-items-center gap-3 mb-2">
+
+            <div>
+                <p class="fs-3 fw-semibold mb-0">
+                    {{ readiness.passed_count }}
+                    /
+                    {{ readiness.total_count }}
+                </p>
+
+                <span class="small text-muted">
+                    Profile checks satisfied
+                </span>
+            </div>
+
+            {% if readiness.all_satisfied %}
+
+                {% include "includes/status.html" with label="Checks satisfied" tone="success" only %}
+
+            {% else %}
+
+                {% include "includes/status.html" with label="Review required" tone="warning" only %}
+
+            {% endif %}
+
+        </div>
+
+
+        <div
+            class="progress mb-4"
+            role="progressbar"
+            aria-label="Profile checks satisfied"
+            aria-valuenow="{{ readiness.passed_count }}"
+            aria-valuemin="0"
+            aria-valuemax="{{ readiness.total_count }}"
+            style="height: 6px;"
+        >
+
+            <div
+                class="progress-bar {% if readiness.all_satisfied %}bg-success{% else %}bg-primary{% endif %}"
+                style="width: {{ readiness.percentage }}%;"
+            ></div>
+
+        </div>
+
+
+        <ul class="list-unstyled mb-0">
+
+            {% for check in readiness.checks %}
+
+                <li class="d-flex align-items-start gap-3 py-3 {% if not forloop.last %}border-bottom{% endif %}">
+
+                    {% if check.passed %}
+
+                        <i
+                            class="bi bi-check-circle-fill text-success"
+                            aria-hidden="true"
+                        ></i>
+
+                    {% else %}
+
+                        <i
+                            class="bi bi-exclamation-circle text-warning-emphasis"
+                            aria-hidden="true"
+                        ></i>
+
+                    {% endif %}
+
+
+                    <div class="flex-grow-1">
+
+                        <div class="fw-medium">
+                            {{ check.label }}
+                        </div>
+
+                        <p class="small text-muted mb-0">
+                            {{ check.description }}
+                        </p>
+
+                    </div>
+
+
+                    <span class="small text-nowrap">
+
+                        {% if check.passed %}
+
+                            <span class="text-success">
+                                Satisfied
+                            </span>
+
+                        {% else %}
+
+                            <span class="text-warning-emphasis">
+                                Review
+                            </span>
+
+                        {% endif %}
+
+                    </span>
+
+                </li>
+
+            {% endfor %}
+
+        </ul>
+
+
+        <div class="border-top pt-3 mt-3">
+
+            <div class="d-flex align-items-start gap-2 small text-muted">
+
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+                <p class="mb-0">
+                    These checks describe the student's current
+                    profile. They do not authorize accommodation
+                    booking or allocation. The respective services
+                    evaluate the actual accommodation request.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>

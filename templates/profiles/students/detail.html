@@ -54,6 +54,22 @@
             </a>
 
             <a
+                href="#account-information"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                Account information
+            </a>
+
+            <a
+                href="#profile-readiness"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-list-check me-1" aria-hidden="true"></i>
+                Profile readiness
+            </a>
+
+            <a
                 href="#academic-information"
                 class="nav-link small text-body"
             >
@@ -102,6 +118,23 @@
         <div class="col-12 col-xl-4">
 
             {% include "profiles/students/includes/contact_information.html" with student=student only %}
+
+        </div>
+
+    </div>
+
+    <div class="row g-3 mb-3">
+
+        <div class="col-12 col-xl-6">
+
+            {% include "profiles/students/includes/account_information.html" with student=student only %}
+
+        </div>
+
+
+        <div class="col-12 col-xl-6">
+
+            {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
 
         </div>
 

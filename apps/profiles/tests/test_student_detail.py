@@ -372,8 +372,12 @@ class StudentDetailTests(TestCase):
         sections = (
             "personal-information",
             "contact-information",
+            "account-information",
+            "profile-readiness",
             "academic-information",
+            "enrollment-history",
             "campus-information",
+            "campus-history",
         )
 
         for section in sections:
@@ -1272,4 +1276,213 @@ class StudentDetailTests(TestCase):
 
         self.assertIn("Timezone unspecified", result)
         
-    
+ 
+    def test_unclaimed_account_requires_activation(self):
+        """An administratively active account may still be unclaimed."""
+
+        user = self.student.user
+        user.is_claimed = False
+        user.save(update_fields=["is_claimed"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Account activation required")
+        self.assertContains(response, "Unclaimed")
+
+
+    def test_locked_account_displays_sign_in_restriction(self):
+
+        user = self.student.user
+
+        user.accountStatus = User.AccountStatus.LOCKED
+        user.is_active = False
+
+        user.save(
+            update_fields=["accountStatus", "is_active"],
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Sign-in restricted")
+
+        checks = {
+            check["key"]: check["passed"]
+            for check in response.context["profile_readiness"]["checks"]
+        }
+
+        self.assertFalse(checks["account"])
+
+
+    def test_claimed_account_without_usable_password_is_identified(self):
+
+        user = self.student.user
+
+        user.is_claimed = True
+        user.set_unusable_password()
+
+        user.save(
+            update_fields=["is_claimed", "password"],
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(
+            response,
+            "Password configuration required",
+        )
+
+
+    def test_account_information_does_not_expose_credentials(self):
+
+        user = self.student.user
+
+        raw_password = "ProfileTestPassword123!"
+
+        user.set_password(raw_password)
+        user.save(update_fields=["password"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(
+            response,
+            "Account sign-in prerequisites are satisfied",
+        )
+
+        self.assertNotContains(response, raw_password)
+        self.assertNotContains(response, user.password)
+
+ 
+    def test_profile_readiness_identifies_missing_academic_records(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        readiness = response.context["profile_readiness"]
+
+        checks = {
+            check["key"]: check["passed"]
+            for check in readiness["checks"]
+        }
+
+        self.assertEqual(
+            checks,
+            {
+                "account": True,
+                "admission": True,
+                "eligibility": True,
+                "enrollment": False,
+                "campus": False,
+            },
+        )
+
+        self.assertEqual(readiness["passed_count"], 3)
+        self.assertEqual(readiness["total_count"], 5)
+        self.assertEqual(readiness["percentage"], 60)
+        self.assertFalse(readiness["all_satisfied"])
+
+
+    def test_profile_readiness_satisfies_all_current_record_checks(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        campus, _ = self.create_campuses()
+
+        self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        self.create_placement(
+            campus=campus,
+            academic_year=year,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        readiness = response.context["profile_readiness"]
+
+        self.assertEqual(readiness["passed_count"], 5)
+        self.assertEqual(readiness["total_count"], 5)
+        self.assertEqual(readiness["percentage"], 100)
+        self.assertTrue(readiness["all_satisfied"])
+
+        self.assertContains(response, "Checks satisfied")
+
+        # A completed profile must not be presented as
+        # authorization to perform an accommodation operation.
+        self.assertContains(
+            response,
+            "They do not authorize accommodation",
+        )
+
+
+    def test_profile_readiness_keeps_admission_and_eligibility_independent(self):
+
+        self.student.admission_status = (
+            Student.AdmissionStatus.PENDING
+        )
+
+        self.student.eligibility_status = (
+            Student.EligibilityStatus.ELIGIBLE
+        )
+
+        self.student.save(
+            update_fields=[
+                "admission_status",
+                "eligibility_status",
+                "updated_at",
+            ],
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        checks = {
+            check["key"]: check["passed"]
+            for check in response.context["profile_readiness"]["checks"]
+        }
+
+        self.assertFalse(checks["admission"])
+        self.assertTrue(checks["eligibility"])
+
+
+    def test_profile_readiness_does_not_execute_additional_queries(self):
+
+        # Load the profile and its account before measuring queries,
+        # just as StudentObjectMixin does for the actual request.
+        student = Student.objects.with_user().get(
+            pk=self.student.pk,
+        )
+
+        current_enrollment = student.current_enrollment
+
+        current_campus_assignment = (
+            student.current_campus_assignment
+        )
+
+        view = StudentDetailView()
+        view.object = student
+
+        with self.assertNumQueries(0):
+
+            readiness = view.get_profile_readiness(
+                current_enrollment=current_enrollment,
+                current_campus_assignment=current_campus_assignment,
+            )
+
+        self.assertEqual(readiness["passed_count"], 3)
+  

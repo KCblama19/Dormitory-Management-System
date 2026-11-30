@@ -18,6 +18,7 @@ from apps.profiles.student.forms.student_profile_forms import (
     EditStudentProfileForm,
     StudentDirectoryFilterForm,
 )
+from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
 
@@ -205,6 +206,100 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 "-pk",
             )
         )
+    
+    
+    def get_profile_readiness(
+        self,
+        *,
+        current_enrollment,
+        current_campus_assignment,
+    ) -> dict:
+        """
+        Summarize the student's current institutional profile.
+
+        These checks describe profile completeness and administrative
+        standing. They are not booking or allocation authorization.
+
+        The accommodation services remain responsible for evaluating
+        dates, inventory, existing commitments and building policies.
+        """
+
+        student = self.object
+        account = student.user
+
+        checks = [
+            {
+                "key": "account",
+                "label": "Active student account",
+                "passed": (
+                    account.account_type == User.AccountType.STUDENT
+                    and account.accountStatus == User.AccountStatus.ACTIVE
+                    and account.is_active
+                ),
+                "description": (
+                    "The associated student account must be "
+                    "administratively active."
+                ),
+            },
+            {
+                "key": "admission",
+                "label": "Accepted admission",
+                "passed": (
+                    student.admission_status
+                    == Student.AdmissionStatus.ACCEPTED
+                ),
+                "description": (
+                    "The university must have accepted the student."
+                ),
+            },
+            {
+                "key": "eligibility",
+                "label": "Housing eligibility",
+                "passed": (
+                    student.eligibility_status
+                    == Student.EligibilityStatus.ELIGIBLE
+                ),
+                "description": (
+                    "The student must be marked eligible "
+                    "for accommodation."
+                ),
+            },
+            {
+                "key": "enrollment",
+                "label": "Current primary enrollment",
+                "passed": current_enrollment is not None,
+                "description": (
+                    "A primary active enrollment is recorded "
+                    "for the current academic year."
+                ),
+            },
+            {
+                "key": "campus",
+                "label": "Current campus placement",
+                "passed": current_campus_assignment is not None,
+                "description": (
+                    "An active campus placement is recorded "
+                    "for the current academic year."
+                ),
+            },
+        ]
+
+        passed_count = sum(
+            check["passed"] for check in checks
+        )
+
+        total_count = len(checks)
+
+        return {
+            "checks": checks,
+            "passed_count": passed_count,
+            "total_count": total_count,
+            "percentage": round(
+                passed_count / total_count * 100
+            ),
+            "all_satisfied": passed_count == total_count,
+        }
+
         
     def get_context_data(self, **kwargs) -> dict:
         """Prepare authorized profile and academic information."""
@@ -256,6 +351,15 @@ class StudentDetailView(StudentObjectMixin, DetailView):
 
         context["campus_page"] = campus_paginator.get_page(
             self.request.GET.get("campus_page", 1),
+        )
+        
+        context["profile_readiness"] = (
+            self.get_profile_readiness(
+                current_enrollment=context["current_enrollment"],
+                current_campus_assignment=(
+                    context["current_campus_assignment"]
+                ),
+            )
         )
 
         return context
