@@ -99,6 +99,15 @@ def get_workspace_navigation(context: Context) -> dict:
         "programs_current": (
             current_view == "profiles:program-list"
         ),
+                "show_students": BasePolicy.is_global_admin(actor),
+
+        "students_active": current_view.startswith(
+            "profiles:student-"
+        ),
+
+        "students_current": (
+            current_view == "profiles:student-list"
+        ),
     }
 
     # I use the existing policies rather than checking Django's

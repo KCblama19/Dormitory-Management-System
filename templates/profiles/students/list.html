@@ -1,0 +1,399 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Students{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Students" only %}
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:student-list" as list_url %}
+
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Students</h1>
+
+            <p class="dms-page-description">
+                Manage student identities, academic information
+                and housing eligibility.
+            </p>
+        </div>
+    </header>
+
+
+    <!-- Institution-wide summary metrics -->
+
+    <section
+        class="row g-3 mb-4"
+        aria-label="Student summary"
+    >
+
+        <div class="col-12 col-sm-4">
+
+            <div class="dms-panel p-3 h-100">
+
+                <div class="d-flex justify-content-between align-items-center">
+
+                    <span class="small text-muted">
+                        Total students
+                    </span>
+
+                    <i
+                        class="bi bi-people text-muted"
+                        aria-hidden="true"
+                    ></i>
+
+                </div>
+
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ student_summary.total }}
+                </p>
+
+                <span class="small text-muted">
+                    Registered student profiles
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <div class="col-12 col-sm-4">
+
+            <div class="dms-panel p-3 h-100">
+
+                <div class="d-flex justify-content-between align-items-center">
+
+                    <span class="small text-muted">
+                        Housing eligible
+                    </span>
+
+                    <i
+                        class="bi bi-shield-check text-success"
+                        aria-hidden="true"
+                    ></i>
+
+                </div>
+
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ student_summary.eligible }}
+                </p>
+
+                <span class="small text-muted">
+                    Marked eligible for accommodation
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <div class="col-12 col-sm-4">
+
+            <div class="dms-panel p-3 h-100">
+
+                <div class="d-flex justify-content-between align-items-center">
+
+                    <span class="small text-muted">
+                        Pending eligibility
+                    </span>
+
+                    <i
+                        class="bi bi-hourglass-split text-warning-emphasis"
+                        aria-hidden="true"
+                    ></i>
+
+                </div>
+
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ student_summary.pending_eligibility }}
+                </p>
+
+                <span class="small text-muted">
+                    Awaiting housing eligibility review
+                </span>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- Student directory -->
+
+    <section class="dms-panel" aria-labelledby="student-directory-heading">
+
+        <div class="dms-panel-header">
+
+            <div>
+                <h2
+                    class="dms-panel-title"
+                    id="student-directory-heading"
+                >
+                    Student directory
+                </h2>
+
+                <p class="dms-panel-description">
+                    Find registered students and inspect their
+                    current academic and account information.
+                </p>
+            </div>
+
+        </div>
+
+
+        <!-- Filters are server-rendered and submitted through GET. -->
+
+        <div class="px-3 px-lg-4 py-3 border-bottom">
+
+            <form
+                method="get"
+                action="{{ list_url }}"
+                role="search"
+                aria-label="Filter student directory"
+            >
+
+                {% include "includes/form_errors.html" with form=filter_form only %}
+
+                <div class="row g-3">
+
+                    <div class="col-12">
+                        {% include "includes/form_field.html" with field=filter_form.q only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        {% include "includes/form_field.html" with field=filter_form.admission_status only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        {% include "includes/form_field.html" with field=filter_form.eligibility_status only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        {% include "includes/form_field.html" with field=filter_form.account_status only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        {% include "includes/form_field.html" with field=filter_form.claim_status only %}
+                    </div>
+
+                </div>
+
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                        Apply filters
+                    </button>
+
+                    {% if has_filters %}
+                        <a
+                            href="{{ list_url }}"
+                            class="btn btn-outline-secondary"
+                        >
+                            Reset filters
+                        </a>
+                    {% endif %}
+
+                    <span class="small text-muted ms-sm-auto">
+
+                        {{ paginator.count }}
+                        matching student{{ paginator.count|pluralize }}
+
+                    </span>
+
+                </div>
+
+            </form>
+
+        </div>
+
+
+        {% if students %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="student-directory-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Student</th>
+                            <th scope="col">Program / Campus</th>
+                            <th scope="col">Admission</th>
+                            <th scope="col">Housing eligibility</th>
+                            <th scope="col">Account</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for student in students %}
+
+                            <tr>
+
+                                <th scope="row">
+
+                                    <div class="d-flex align-items-center gap-2">
+
+                                        <span
+                                            class="dms-account-avatar flex-shrink-0"
+                                            aria-hidden="true"
+                                        >
+                                            {{ student.first_name|first|upper }}{{ student.last_name|first|upper }}
+                                        </span>
+
+                                        <div>
+
+                                            <a
+                                                href="{% url 'profiles:student-detail' student.pk %}"
+                                                class="dms-table-primary"
+                                            >
+                                                {{ student.full_name }}
+                                            </a>
+
+                                            <span class="dms-table-secondary">
+                                                {{ student.student_id }}
+                                            </span>
+
+                                        </div>
+
+                                    </div>
+
+                                </th>
+
+
+                                <td>
+
+                                    {% comment %}
+                                        These are prefetched lists, not model
+                                        properties that execute a query per row.
+                                    {% endcomment %}
+
+                                    {% with enrollment=student.directory_enrollments.0 placement=student.directory_campus_assignments.0 %}
+
+                                        {% if enrollment %}
+
+                                            <span class="dms-table-primary">
+                                                {{ enrollment.program.name }}
+                                            </span>
+
+                                            {% if enrollment.year_of_study %}
+                                                <span class="dms-table-secondary">
+                                                    Year {{ enrollment.year_of_study }}
+                                                </span>
+                                            {% endif %}
+
+                                        {% else %}
+
+                                            <span class="text-muted small">
+                                                No current enrollment
+                                            </span>
+
+                                        {% endif %}
+
+
+                                        {% if placement %}
+
+                                            <span class="dms-table-secondary">
+                                                <i
+                                                    class="bi bi-geo-alt"
+                                                    aria-hidden="true"
+                                                ></i>
+                                                {{ placement.campus.name }}
+                                            </span>
+
+                                        {% else %}
+
+                                            <span class="dms-table-secondary">
+                                                No current campus placement
+                                            </span>
+
+                                        {% endif %}
+
+                                    {% endwith %}
+
+                                </td>
+
+
+                                <td>
+                                    {% include "profiles/students/includes/status_fields.html" with student=student kind="admission" only %}
+                                </td>
+
+                                <td>
+                                    {% include "profiles/students/includes/status_fields.html" with student=student kind="eligibility" only %}
+                                </td>
+
+                                <td>
+                                    {% include "profiles/students/includes/status_fields.html" with student=student kind="account" only %}
+                                </td>
+
+
+                                <td>
+
+                                    <a
+                                        href="{% url 'profiles:student-detail' student.pk %}"
+                                        class="btn btn-sm btn-outline-secondary text-nowrap"
+                                        aria-label="View profile for {{ student.full_name }}"
+                                    >
+                                        View profile
+                                        <i
+                                            class="bi bi-chevron-right ms-1"
+                                            aria-hidden="true"
+                                        ></i>
+                                    </a>
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% include "includes/pagination.html" %}
+
+
+        {% elif filter_form.errors %}
+
+            {% include "includes/empty_state.html" with title="Invalid filter values" description="Correct the filters above or reset them to view the directory." icon="bi-exclamation-circle" action_url=list_url action_label="Reset filters" only %}
+
+        {% elif has_filters %}
+
+            {% include "includes/empty_state.html" with title="No matching students" description="Try a different student name, identifier or combination of filters." icon="bi-search" action_url=list_url action_label="Reset filters" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No students yet" description="Student profiles will appear here once they have been provisioned." icon="bi-people" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <p class="mb-0">
+            Academic information reflects the current academic year.
+            Campus placement does not indicate a room or bed assignment.
+            Housing eligibility alone does not authorize a student
+            to book accommodation.
+        </p>
+
+    </div>
+
+{% endblock %}

@@ -232,3 +232,31 @@ class WorkspaceNavigationTests(SimpleTestCase):
                                 f"{other_resource}_active"
                             ]
                         )
+                        
+    def test_student_directory_navigation_requires_admin(self):
+
+        for role in ("ADMIN", "STAFF", "STUDENT"):
+
+            with self.subTest(role=role):
+
+                navigation = self.get_navigation(
+                    self.make_actor(role),
+                )
+
+                self.assertEqual(
+                    navigation["show_students"],
+                    role == "ADMIN",
+                )
+
+    def test_student_directory_navigation_is_current(self):
+
+        navigation = self.get_navigation(
+            self.make_actor("ADMIN"),
+            "profiles:student-list",
+        )
+
+        self.assertTrue(navigation["students_active"])
+        self.assertTrue(navigation["students_current"])
+        self.assertFalse(navigation["is_overview"])
+        
+        

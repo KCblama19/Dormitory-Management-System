@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied as HttpPermissionDenied
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.forms.forms import BaseForm
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -15,6 +15,7 @@ from apps.profiles.student.forms.student_profile_forms import (
     ChangeStudentEligibilityForm,
     CreateStudentProfileForm,
     EditStudentProfileForm,
+    StudentDirectoryFilterForm,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
@@ -27,24 +28,102 @@ class StudentAdminMixin(LoginRequiredMixin, UserPassesTestMixin):
         return StudentPolicy.is_global_admin(self.request.user)
 
 
+
 class StudentListView(StudentAdminMixin, ListView):
-    """Search the administrative list of student profiles."""
+    """Display a searchable and filterable student directory."""
 
     template_name = "profiles/students/list.html"
     context_object_name = "students"
     paginate_by = 25
 
     @cached_property
-    def search_term(self) -> str:
-        return self.request.GET.get("q", "").strip()
+    def filter_form(self) -> StudentDirectoryFilterForm:
+        """Validate the filter parameters once per request."""
+
+        return StudentDirectoryFilterForm(self.request.GET)
 
     def get_queryset(self) -> QuerySet[Student]:
-        students = Student.objects.with_user().order_by("last_name", "first_name", "pk")
-        return students.search(self.search_term) if self.search_term else students
+        """Apply validated filters before paginating the results."""
+
+        students = Student.objects.with_directory_context()
+
+        # Invalid filter input must not silently expose an
+        # unfiltered directory or produce unexpected results.
+        if not self.filter_form.is_valid():
+            return students.none()
+
+        filters = self.filter_form.cleaned_data
+
+        if filters["q"]:
+            students = students.search(
+                filters["q"],
+                include_username=False,
+            )
+
+        if filters["admission_status"]:
+            students = students.filter(
+                admission_status=filters["admission_status"],
+            )
+
+        if filters["eligibility_status"]:
+            students = students.filter(
+                eligibility_status=filters["eligibility_status"],
+            )
+
+        if filters["account_status"]:
+            students = students.filter(
+                user__accountStatus=filters["account_status"],
+            )
+
+        if filters["claim_status"]:
+            students = students.filter(
+                user__is_claimed=(
+                    filters["claim_status"] == "claimed"
+                ),
+            )
+
+        return students.order_by(
+            "last_name",
+            "first_name",
+            "pk",
+        )
 
     def get_context_data(self, **kwargs) -> dict:
+
         context = super().get_context_data(**kwargs)
-        context["search_term"] = self.search_term
+
+        context["filter_form"] = self.filter_form
+
+        context["search_term"] = (
+            self.filter_form.cleaned_data.get("q", "")
+            if self.filter_form.is_valid()
+            else ""
+        )
+
+        context["has_filters"] = any(
+            self.request.GET.get(field_name, "").strip()
+            for field_name in self.filter_form.fields
+        )
+
+        # These are institution-wide summary metrics, not counts
+        # limited to the current search or pagination results.
+        # All three are calculated in a single aggregate query.
+        context["student_summary"] = Student.objects.aggregate(
+            total=Count("pk"),
+            eligible=Count(
+                "pk",
+                filter=Q(
+                    eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+                ),
+            ),
+            pending_eligibility=Count(
+                "pk",
+                filter=Q(
+                    eligibility_status=Student.EligibilityStatus.PENDING,
+                ),
+            ),
+        )
+
         return context
 
 

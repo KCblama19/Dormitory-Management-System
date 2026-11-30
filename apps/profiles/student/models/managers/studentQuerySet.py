@@ -135,32 +135,87 @@ class StudentQueryset(models.QuerySet):
             campus_assignments__status="ACTIVE",
         ).distinct()
         
-    def search(self, term):
+    def search(self, term: str, *, include_username: bool = True):
         """
-        Search students by common identifying information
-        
-        This method is intended for administrative
-        interfaces and autocomplete/search functionality
+        Search students using institutional identifiers and names.
+
+        Each search word must match at least one searchable field.
+        This supports queries such as a student's full name rather
+        than requiring the name to exist in a single database column.
+
+        Internal usernames remain searchable for existing callers,
+        but the administrative directory can exclude them.
         """
-        return self.filter(
-            models.Q(student_id__icontains=term)
-            | models.Q(first_name__icontains=term)
-            | models.Q(last_name__icontains=term)
-            | models.Q(user__username__icontains=term)
-            | models.Q(user__email__icontains=term)
-        ).distinct()
+
+        students = self
+
+        for word in term.split():
+            conditions = (
+                models.Q(student_id__icontains=word)
+                | models.Q(first_name__icontains=word)
+                | models.Q(middle_name__icontains=word)
+                | models.Q(last_name__icontains=word)
+                | models.Q(user__email__icontains=word)
+            )
+
+            if include_username:
+                conditions |= models.Q(
+                    user__username__icontains=word,
+                )
+
+            students = students.filter(conditions)
+
+        return students.distinct()            
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-    
+    def with_directory_context(self):
+        """
+        Load the relationships required by the student directory.
+
+        Only the current academic year's primary active enrollment
+        and active campus assignment are included.
+
+        Filtered prefetches avoid executing separate relationship
+        queries for every student displayed in the directory.
+        """
+
+        # Local imports avoid circular dependencies because the
+        # related models also belong to the profiles application.
+        from apps.profiles.student.models.enrollment import (
+            StudentEnrollment,
+        )
+        from apps.profiles.student.models.campus_assignment import (
+            StudentAssignCampus,
+        )
+
+        enrollments = StudentEnrollment.objects.filter(
+            academic_year__is_current=True,
+            enrollment_status=StudentEnrollment.EnrollmentStatus.ACTIVE,
+            is_primary=True,
+        ).select_related(
+            "program",
+            "program__degree",
+            "program__major",
+            "academic_year",
+        ).order_by("-start_date", "pk")
+
+        campus_assignments = StudentAssignCampus.objects.filter(
+            academic_year__is_current=True,
+            status=StudentAssignCampus.AssignmentStatus.ACTIVE,
+        ).select_related(
+            "campus",
+            "academic_year",
+        ).order_by("-start_date", "pk")
+
+        return self.with_user().prefetch_related(
+            models.Prefetch(
+                "enrollments",
+                queryset=enrollments,
+                to_attr="directory_enrollments",
+            ),
+            models.Prefetch(
+                "campus_assignments",
+                queryset=campus_assignments,
+                to_attr="directory_campus_assignments",
+            ),
+        )  
+           

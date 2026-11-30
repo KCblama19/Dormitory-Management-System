@@ -33,6 +33,58 @@ class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
         model = Student
         fields = ("first_name", "middle_name", "last_name", "nationality", "bio")
 
-
 class ChangeStudentEligibilityForm(OperationForm):
     eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)
+
+class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
+    """Validate administrative student directory filters."""
+
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "type": "search",
+                "placeholder": "Search by name, student ID or email",
+                "autocomplete": "off",
+            },
+        ),
+    )
+
+    admission_status = forms.ChoiceField(
+        label="Admission status",
+        required=False,
+        choices=[
+            ("", "All admission statuses"),
+            *Student.AdmissionStatus.choices,
+        ],
+    )
+
+    eligibility_status = forms.ChoiceField(
+        label="Housing eligibility",
+        required=False,
+        choices=[
+            ("", "All eligibility statuses"),
+            *Student.EligibilityStatus.choices,
+        ],
+    )
+
+    account_status = forms.ChoiceField(
+        label="Account status",
+        required=False,
+        choices=[
+            ("", "All account statuses"),
+            *User.AccountStatus.choices,
+        ],
+    )
+
+    claim_status = forms.ChoiceField(
+        label="Account claim status",
+        required=False,
+        choices=[
+            ("", "All claim statuses"),
+            ("claimed", "Claimed"),
+            ("unclaimed", "Unclaimed"),
+        ],
+    )

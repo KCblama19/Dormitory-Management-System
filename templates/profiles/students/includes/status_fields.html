@@ -1,0 +1,50 @@
+
+{% comment %}
+    Present one student status at a time.
+
+    Admission, housing eligibility and account status are
+    independent domain states. These labels are for presentation
+    and do not authorize booking or allocation operations.
+{% endcomment %}
+
+{% if kind == "admission" %}
+
+    {% if student.admission_status == "ACCEPTED" %}
+        {% include "includes/status.html" with label=student.get_admission_status_display tone="success" only %}
+    {% elif student.admission_status == "PENDING" %}
+        {% include "includes/status.html" with label=student.get_admission_status_display tone="warning" only %}
+    {% elif student.admission_status == "REJECTED" %}
+        {% include "includes/status.html" with label=student.get_admission_status_display tone="danger" only %}
+    {% else %}
+        {% include "includes/status.html" with label=student.get_admission_status_display tone="neutral" only %}
+    {% endif %}
+
+{% elif kind == "eligibility" %}
+
+    {% if student.eligibility_status == "ELIGIBLE" %}
+        {% include "includes/status.html" with label=student.get_eligibility_status_display tone="success" only %}
+    {% elif student.eligibility_status == "PENDING" %}
+        {% include "includes/status.html" with label=student.get_eligibility_status_display tone="warning" only %}
+    {% else %}
+        {% include "includes/status.html" with label=student.get_eligibility_status_display tone="danger" only %}
+    {% endif %}
+
+{% elif kind == "account" %}
+
+    {% if student.user.accountStatus == "ACTIVE" and student.user.is_active %}
+        {% include "includes/status.html" with label="Active" tone="success" only %}
+    {% elif student.user.accountStatus == "ACTIVE" %}
+        {% include "includes/status.html" with label="Disabled" tone="warning" only %}
+    {% else %}
+        {% include "includes/status.html" with label=student.user.get_accountStatus_display tone="danger" only %}
+    {% endif %}
+
+    <span class="dms-table-secondary">
+        {% if student.user.is_claimed %}
+            Claimed
+        {% else %}
+            Unclaimed
+        {% endif %}
+    </span>
+
+{% endif %}

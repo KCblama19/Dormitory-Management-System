@@ -25,6 +25,30 @@
 
 </div>
 
+{% if workspace_nav.show_students %}
+
+    <div class="dms-nav-group">
+
+        <p class="dms-nav-heading">
+            People
+        </p>
+
+        <a
+            href="{% url 'profiles:student-list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.students_current %}
+                aria-current="page"
+            {% elif workspace_nav.students_active %}
+                aria-current="location"
+            {% endif %}
+        >
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <span>Students</span>
+        </a>
+
+    </div>
+
+{% endif %}
 
 {% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
 
@@ -164,8 +188,6 @@
             </a>
 
         {% endif %}
-
-
 
     </div>
 
