@@ -8,6 +8,7 @@ from apps.university.views import (
     UniversityListView,
     UniversityStatusView,
     UniversityUpdateView,
+    UniversityDeleteView,
 )
 
 
@@ -39,5 +40,10 @@ urlpatterns = [
         "<int:pk>/deactivate/",
         UniversityStatusView.as_view(action="deactivate"),
         name="university-deactivate",
+    ),
+    path(
+        "<int:pk>/delete/",
+        UniversityDeleteView.as_view(),
+        name="university-delete",
     ),
 ]

@@ -1,4 +1,3 @@
-
 from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -18,6 +17,7 @@ from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
 )
+from django.db.models.deletion import ProtectedError, RestrictedError
 
 
 class UniversityService:
@@ -151,7 +151,7 @@ class UniversityService:
         university.website = website.strip()
 
         return UniversityService._save_university(university)
-
+    
     # =========================================================
     # ACTIVATE
     # =========================================================
@@ -226,3 +226,50 @@ class UniversityService:
         university.is_active = False
 
         return UniversityService._save_university(university)
+    
+    # =========================================================
+    # DELETE
+    # =========================================================
+
+    @staticmethod
+    @transaction.atomic
+    def delete_university(
+        *,
+        actor,
+        university: University,
+    ) -> None:
+        """Permanently remove an inactive, unreferenced university."""
+
+        if not AccommodationPolicy.can_delete_university(
+            actor,
+            university,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to delete this university."
+            )
+
+        # Acquire an exclusive lock to coordinate deletion
+        # with campus creation and university status changes.
+        university = UniversityService._get_locked_university(
+            university,
+            mode="exclusive",
+        )
+
+        if university.is_active:
+            raise ConflictError(
+                "Deactivate the university before deleting it."
+            )
+
+        # Preserve all dependent campuses, regardless of their status.
+        if university.campuses.exists():
+            raise ConflictError(
+                "A university with associated campuses cannot be deleted."
+            )
+
+        try:
+            university.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This university is referenced by other records."
+            ) from exc

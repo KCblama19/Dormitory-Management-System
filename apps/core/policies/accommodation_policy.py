@@ -52,6 +52,14 @@ class AccommodationPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and university is not None
         )
+        
+    @classmethod
+    def can_delete_university(cls, actor, university):
+        """Only global administrators can permanently remove universities."""
+        return (
+            cls.is_global_admin(actor)
+            and university is not None
+        )
 
     # =========================================================
     # Campus

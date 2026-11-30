@@ -1,4 +1,3 @@
-
 """Views for university configuration and operational status."""
 
 from django.contrib import messages
@@ -16,6 +15,8 @@ from django.urls import reverse_lazy
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse, reverse_lazy
 
 from apps.core.exceptions import (
     ConflictError,
@@ -206,3 +207,48 @@ class UniversityStatusView(UniversityAdminMixin, View):
             messages.success(request, success_message)
 
         return redirect("university:university-list")
+
+class UniversityDeleteView(UniversityStatusView):
+    """Confirm and permanently remove an unused university."""
+
+    action = "delete"
+
+    operations = {
+        "delete": (
+            UniversityService.delete_university,
+            "University deleted successfully.",
+        ),
+    }
+
+    def get(self, request, pk: int) -> HttpResponse:
+        university = get_object_or_404(
+            University,
+            pk=pk,
+        )
+
+        blocked_reason = ""
+
+        if university.is_active:
+            blocked_reason = (
+                "Deactivate the university before deleting it."
+            )
+
+        elif university.campuses.exists():
+            blocked_reason = (
+                "A university with associated campuses "
+                "cannot be deleted."
+            )
+
+        return render(
+            request,
+            "includes/delete_confirmation.html",
+            {
+                "resource_label": "university",
+                "object_name": university.name,
+                "parent_label": "Universities",
+                "cancel_url": reverse(
+                    "university:university-list"
+                ),
+                "blocked_reason": blocked_reason,
+            },
+        )
