@@ -1,0 +1,311 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Programs{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Programs" only %}
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:program-create" as create_url %}
+    {% url "profiles:program-list" as list_url %}
+
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Programs</h1>
+
+            <p class="dms-page-description">
+                Manage academic programs and enrollment availability.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add program
+            </a>
+        </div>
+    </header>
+
+
+    <section class="dms-panel" aria-labelledby="program-heading">
+
+        <div class="dms-panel-header">
+            <div>
+                <h2 class="dms-panel-title" id="program-heading">
+                    Academic programs
+                </h2>
+
+                <p class="dms-panel-description">
+                    Degree and non-degree study programs.
+                </p>
+            </div>
+        </div>
+
+
+        <div class="dms-table-toolbar">
+
+            <form
+                method="get"
+                action="{{ list_url }}"
+                class="dms-table-filters"
+                role="search"
+            >
+                <label for="program-search" class="visually-hidden">
+                    Search programs
+                </label>
+
+                <input
+                    type="search"
+                    name="q"
+                    id="program-search"
+                    class="form-control dms-table-search"
+                    value="{{ search_term }}"
+                    placeholder="Search program, degree or major"
+                >
+
+                <button type="submit" class="btn btn-outline-secondary">
+                    Search
+                </button>
+
+                {% if search_term %}
+                    <a href="{{ list_url }}" class="btn btn-link">
+                        Clear
+                    </a>
+                {% endif %}
+            </form>
+
+            <span class="small text-muted">
+                {{ paginator.count }} program{{ paginator.count|pluralize }}
+            </span>
+
+        </div>
+
+
+        {% if programs %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="program-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Program</th>
+                            <th scope="col">Qualification</th>
+                            <th scope="col">Language</th>
+                            <th scope="col">Enrollments</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for program in programs %}
+
+                            <tr>
+
+                                <th scope="row">
+
+                                    <span class="dms-table-primary">
+                                        {{ program.name }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ program.code }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ program.get_program_type_display }}
+                                    </span>
+
+                                </th>
+
+                                <td>
+
+                                    {% if program.degree %}
+
+                                        <span class="dms-table-primary">
+                                            {{ program.degree.code }}
+                                        </span>
+
+                                        {% if not program.degree.is_active %}
+                                            <span class="small text-warning-emphasis">
+                                                Degree inactive
+                                            </span>
+                                        {% endif %}
+
+                                    {% endif %}
+
+                                    {% if program.major %}
+
+                                        <span class="dms-table-secondary">
+                                            {{ program.major.name }}
+                                        </span>
+
+                                        {% if not program.major.is_active %}
+                                            <span class="small text-warning-emphasis">
+                                                Major inactive
+                                            </span>
+                                        {% endif %}
+
+                                        {% if not program.major.department.is_active %}
+                                            <span class="small text-warning-emphasis">
+                                                Department inactive
+                                            </span>
+                                        {% endif %}
+
+                                    {% endif %}
+
+                                    {% if not program.degree and not program.major %}
+                                        <span class="text-muted">
+                                            Not applicable
+                                        </span>
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+                                    {{ program.get_instruction_language_display }}
+                                </td>
+
+                                <td>{{ program.enrollment_count }}</td>
+
+                                <td>
+
+                                    {% if program.is_active %}
+                                        {% include "includes/status.html" with label="Active" tone="success" only %}
+                                    {% else %}
+                                        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+                                    {% endif %}
+
+                                    {% if program.is_available %}
+
+                                        <span class="dms-table-secondary">
+                                            Available for enrollment
+                                        </span>
+
+                                    {% else %}
+
+                                        <span class="dms-table-secondary">
+                                            Unavailable for new enrollments
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                                        <a
+                                            href="{% url 'profiles:program-update' program.pk %}"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            aria-label="Edit {{ program.name }}"
+                                        >
+                                            Edit
+                                        </a>
+
+                                        {% if program.is_active %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:program-deactivate' program.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Deactivate {{ program.name }}"
+                                                >
+                                                    Deactivate
+                                                </button>
+                                            </form>
+
+                                        {% else %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:program-activate' program.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-success"
+                                                    aria-label="Activate {{ program.name }}"
+                                                >
+                                                    Activate
+                                                </button>
+                                            </form>
+
+                                            {% if not program.enrollment_count %}
+
+                                                <a
+                                                    href="{% url 'profiles:program-delete' program.pk %}"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Delete {{ program.name }}"
+                                                >
+                                                    Delete
+                                                </a>
+
+                                            {% endif %}
+
+                                        {% endif %}
+
+                                    </div>
+
+                                    {% if not program.is_active and program.enrollment_count %}
+                                        <span class="dms-table-secondary">
+                                            Enrollment history exists
+                                        </span>
+                                    {% endif %}
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% include "includes/pagination.html" %}
+
+        {% elif search_term %}
+
+            {% include "includes/empty_state.html" with title="No matching programs" description="Try a different program, degree or major name." icon="bi-search" action_url=list_url action_label="Clear search" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No programs yet" description="Create an academic program to begin managing student enrollments." icon="bi-book" action_url=create_url action_label="Add program" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <p class="mb-0">
+            Enrollment availability depends on the program and its
+            associated academic catalog records. Programs with enrollment
+            history cannot be permanently deleted.
+        </p>
+    </div>
+
+{% endblock %}

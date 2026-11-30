@@ -87,6 +87,14 @@ from apps.profiles.academic_catalog.major_views import (
     MajorUpdateView,
 )
 
+from apps.profiles.academic_catalog.program_views import (
+    ProgramCreateView,
+    ProgramDeleteView,
+    ProgramListView,
+    ProgramStatusView,
+    ProgramUpdateView,
+)
+
 
 app_name = "profiles"
 
@@ -238,6 +246,41 @@ urlpatterns = [
         "majors/<int:pk>/delete/",
         MajorDeleteView.as_view(),
         name="major-delete",
+    ),
+    
+    # =========================================================
+    # PROGRAM MANAGEMENT
+    # =========================================================
+
+    path(
+        "programs/",
+        ProgramListView.as_view(),
+        name="program-list",
+    ),
+    path(
+        "programs/new/",
+        ProgramCreateView.as_view(),
+        name="program-create",
+    ),
+    path(
+        "programs/<int:pk>/edit/",
+        ProgramUpdateView.as_view(),
+        name="program-update",
+    ),
+    path(
+        "programs/<int:pk>/activate/",
+        ProgramStatusView.as_view(action="activate"),
+        name="program-activate",
+    ),
+    path(
+        "programs/<int:pk>/deactivate/",
+        ProgramStatusView.as_view(action="deactivate"),
+        name="program-deactivate",
+    ),
+    path(
+        "programs/<int:pk>/delete/",
+        ProgramDeleteView.as_view(),
+        name="program-delete",
     ),
 
     # =========================================================
