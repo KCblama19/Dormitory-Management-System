@@ -108,6 +108,20 @@ def get_workspace_navigation(context: Context) -> dict:
         "students_current": (
             current_view == "profiles:student-list"
         ),
+                "show_my_profile": (
+            BasePolicy.is_student_account(actor)
+            and getattr(actor, "student", None) is not None
+        ),
+
+        "my_profile_current": (
+            current_view == "profiles:student-detail"
+        ),
+
+        "my_profile_active": current_view in {
+            "profiles:student-self",
+            "profiles:student-detail",
+            "profiles:student-update",
+        },
     }
 
     # I use the existing policies rather than checking Django's

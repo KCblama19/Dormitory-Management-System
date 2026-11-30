@@ -259,4 +259,35 @@ class WorkspaceNavigationTests(SimpleTestCase):
         self.assertTrue(navigation["students_current"])
         self.assertFalse(navigation["is_overview"])
         
-        
+    def test_my_profile_requires_linked_student_identity(self):
+
+        actor = self.make_actor("STUDENT")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertFalse(
+            navigation["show_my_profile"]
+        )
+
+        actor.student = SimpleNamespace(pk=1)
+
+        navigation = self.get_navigation(actor)
+
+        self.assertTrue(
+            navigation["show_my_profile"]
+        )
+
+    def test_my_profile_navigation_is_unavailable_to_admin_and_staff(self):
+
+        for role in ("ADMIN", "STAFF"):
+
+            with self.subTest(role=role):
+
+                navigation = self.get_navigation(
+                    self.make_actor(role),
+                )
+
+                self.assertFalse(
+                    navigation["show_my_profile"]
+                ) 
+                   

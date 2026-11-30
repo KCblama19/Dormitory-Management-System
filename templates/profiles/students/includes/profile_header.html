@@ -1,0 +1,135 @@
+
+{% comment %}
+    Present the student's identity and independent administrative
+    statuses. Mutation controls will be added during Phase 6.5.
+{% endcomment %}
+
+<section
+    class="dms-panel mb-3"
+    aria-labelledby="student-profile-heading"
+>
+
+    <div class="p-3 p-lg-4">
+
+        <div class="d-flex flex-wrap align-items-center gap-3">
+
+            <div
+                class="dms-account-avatar rounded-circle p-4 fs-3 flex-shrink-0"
+                aria-hidden="true"
+            >
+                {{ student.first_name|first|upper }}{{ student.last_name|first|upper }}
+            </div>
+
+
+            <div class="flex-grow-1">
+
+                <p class="small text-muted mb-1">
+
+                    {% if can_manage_student %}
+                        Student profile
+                    {% else %}
+                        My profile
+                    {% endif %}
+
+                </p>
+
+                <h1
+                    class="dms-page-title text-break mb-2"
+                    id="student-profile-heading"
+                >
+                    {{ student.full_name }}
+                </h1>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
+
+                    <span>
+                        <i class="bi bi-person-vcard me-1" aria-hidden="true"></i>
+                        {{ student.student_id }}
+                    </span>
+
+                    {% if student.nationality %}
+
+                        <span aria-hidden="true">&middot;</span>
+
+                        <span>
+                            <i class="bi bi-globe me-1" aria-hidden="true"></i>
+                            {{ student.nationality.name }}
+                        </span>
+
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+
+            {% if can_manage_student %}
+
+                <div class="dms-page-actions">
+
+                    <a
+                        href="{% url 'profiles:student-list' %}"
+                        class="btn btn-outline-secondary"
+                    >
+                        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                        All students
+                    </a>
+
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </div>
+
+
+    <!-- Status categories remain independent of one another. -->
+
+    <div class="border-top px-3 px-lg-4 py-3">
+
+        <dl class="row g-3 mb-0">
+
+            <div class="col-12 col-sm-4">
+
+                <dt class="small text-muted fw-normal mb-2">
+                    University admission
+                </dt>
+
+                <dd class="mb-0">
+                    {% include "profiles/students/includes/status_fields.html" with student=student kind="admission" only %}
+                </dd>
+
+            </div>
+
+
+            <div class="col-12 col-sm-4">
+
+                <dt class="small text-muted fw-normal mb-2">
+                    Housing eligibility
+                </dt>
+
+                <dd class="mb-0">
+                    {% include "profiles/students/includes/status_fields.html" with student=student kind="eligibility" only %}
+                </dd>
+
+            </div>
+
+
+            <div class="col-12 col-sm-4">
+
+                <dt class="small text-muted fw-normal mb-2">
+                    Authentication account
+                </dt>
+
+                <dd class="mb-0">
+                    {% include "profiles/students/includes/status_fields.html" with student=student kind="account" only %}
+                </dd>
+
+            </div>
+
+        </dl>
+
+    </div>
+
+</section>

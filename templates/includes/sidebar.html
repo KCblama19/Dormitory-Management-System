@@ -23,6 +23,26 @@
         <span>Overview</span>
     </a>
 
+    {% if workspace_nav.show_my_profile %}
+
+        <a
+            href="{% url 'profiles:student-self' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.my_profile_current %}
+                aria-current="page"
+            {% elif workspace_nav.my_profile_active %}
+                aria-current="location"
+            {% endif %}
+        >
+
+            <i class="bi bi-person-circle" aria-hidden="true"></i>
+
+            <span>My profile</span>
+
+        </a>
+
+    {% endif %}
+
 </div>
 
 {% if workspace_nav.show_students %}

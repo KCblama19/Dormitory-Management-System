@@ -23,278 +23,107 @@
 
 {% block content %}
 
-    <header class="dms-page-header">
+    <!-- Student identity and independent administrative statuses. -->
 
-        <div>
-            <p class="small text-muted mb-1">
-                Student profile
-            </p>
+    {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student only %}
 
-            <h1 class="dms-page-title">
-                {{ student.full_name }}
-            </h1>
 
-            <p class="dms-page-description">
-                Student ID: {{ student.student_id }}
-            </p>
+    <!-- Native page-section navigation works without JavaScript. -->
+
+    <nav
+        class="dms-panel px-3 py-2 mb-3"
+        aria-label="Student profile sections"
+    >
+
+        <div class="nav flex-wrap gap-1">
+
+            <a
+                href="#personal-information"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-person me-1" aria-hidden="true"></i>
+                Personal information
+            </a>
+
+            <a
+                href="#contact-information"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
+                Contact information
+            </a>
+
+            <a
+                href="#academic-information"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-mortarboard me-1" aria-hidden="true"></i>
+                Academic information
+            </a>
+
+            <a
+                href="#campus-information"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-buildings me-1" aria-hidden="true"></i>
+                Campus placement
+            </a>
+
         </div>
 
-        {% if can_manage_student %}
-            <div class="dms-page-actions">
-                <a
-                    href="{% url 'profiles:student-list' %}"
-                    class="btn btn-outline-secondary"
-                >
-                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
-                    All students
-                </a>
-            </div>
-        {% endif %}
-
-    </header>
+    </nav>
 
 
-    <div class="row g-3">
-
-        <!-- Personal identity -->
+    <div class="row g-3 mb-3">
 
         <div class="col-12 col-xl-8">
 
-            <section class="dms-panel h-100" aria-labelledby="identity-heading">
-
-                <div class="dms-panel-header">
-                    <h2 class="dms-panel-title" id="identity-heading">
-                        Personal information
-                    </h2>
-                </div>
-
-                <div class="dms-panel-body p-4">
-
-                    <dl class="row g-3 mb-0">
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Full name
-                            </dt>
-                            <dd class="mb-0">{{ student.full_name }}</dd>
-                        </div>
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Student ID
-                            </dt>
-                            <dd class="mb-0">{{ student.student_id }}</dd>
-                        </div>
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Gender
-                            </dt>
-                            <dd class="mb-0">{{ student.gender.name }}</dd>
-                        </div>
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Nationality
-                            </dt>
-                            <dd class="mb-0">
-                                {{ student.nationality.name|default:"Not recorded" }}
-                            </dd>
-                        </div>
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Date of birth
-                            </dt>
-                            <dd class="mb-0">
-                                {{ student.user.date_of_birth|date:"j F Y"|default:"Not recorded" }}
-                            </dd>
-                        </div>
-
-                        <div class="col-12 col-sm-6">
-                            <dt class="small text-muted fw-normal">
-                                Email address
-                            </dt>
-                            <dd class="mb-0 text-break">
-                                {{ student.user.email|default:"Not recorded" }}
-                            </dd>
-                        </div>
-
-                    </dl>
-
-                </div>
-
-            </section>
+            {% include "profiles/students/includes/personal_information.html" with student=student only %}
 
         </div>
 
-
-        <!-- Status overview -->
 
         <div class="col-12 col-xl-4">
 
-            <section class="dms-panel h-100" aria-labelledby="status-heading">
-
-                <div class="dms-panel-header">
-                    <h2 class="dms-panel-title" id="status-heading">
-                        Student status
-                    </h2>
-                </div>
-
-                <div class="dms-panel-body p-4">
-
-                    <dl class="mb-0">
-
-                        <dt class="small text-muted fw-normal mb-1">
-                            University admission
-                        </dt>
-
-                        <dd class="mb-3">
-                            {% include "profiles/students/includes/status_fields.html" with student=student kind="admission" only %}
-                        </dd>
-
-                        <dt class="small text-muted fw-normal mb-1">
-                            Housing eligibility
-                        </dt>
-
-                        <dd class="mb-3">
-                            {% include "profiles/students/includes/status_fields.html" with student=student kind="eligibility" only %}
-                        </dd>
-
-                        <dt class="small text-muted fw-normal mb-1">
-                            Authentication account
-                        </dt>
-
-                        <dd class="mb-0">
-                            {% include "profiles/students/includes/status_fields.html" with student=student kind="account" only %}
-                        </dd>
-
-                    </dl>
-
-                </div>
-
-            </section>
-
-        </div>
-
-
-        <!-- Academic summary -->
-
-        <div class="col-12 col-lg-6">
-
-            <section class="dms-panel h-100" aria-labelledby="academic-heading">
-
-                <div class="dms-panel-header">
-                    <h2 class="dms-panel-title" id="academic-heading">
-                        Current enrollment
-                    </h2>
-                </div>
-
-                <div class="dms-panel-body p-4">
-
-                    {% if current_enrollment %}
-
-                        <p class="fw-semibold mb-1">
-                            {{ current_enrollment.program.name }}
-                        </p>
-
-                        <p class="small text-muted mb-3">
-                            {{ current_enrollment.program.code }}
-                        </p>
-
-                        <dl class="row mb-0">
-
-                            <dt class="col-6 small text-muted fw-normal">
-                                Academic year
-                            </dt>
-
-                            <dd class="col-6">
-                                {{ current_enrollment.academic_year.name }}
-                            </dd>
-
-                            <dt class="col-6 small text-muted fw-normal">
-                                Year of study
-                            </dt>
-
-                            <dd class="col-6">
-                                {{ current_enrollment.year_of_study|default_if_none:"Not specified" }}
-                            </dd>
-
-                        </dl>
-
-                    {% else %}
-
-                        <p class="text-muted mb-0">
-                            No current primary enrollment.
-                        </p>
-
-                    {% endif %}
-
-                </div>
-
-            </section>
-
-        </div>
-
-
-        <!-- Campus summary -->
-
-        <div class="col-12 col-lg-6">
-
-            <section class="dms-panel h-100" aria-labelledby="campus-heading">
-
-                <div class="dms-panel-header">
-                    <h2 class="dms-panel-title" id="campus-heading">
-                        Current campus placement
-                    </h2>
-                </div>
-
-                <div class="dms-panel-body p-4">
-
-                    {% if current_campus_assignment %}
-
-                        <p class="fw-semibold mb-1">
-                            {{ current_campus_assignment.campus.name }}
-                        </p>
-
-                        <p class="small text-muted mb-3">
-                            {{ current_campus_assignment.academic_year.name }}
-                        </p>
-
-                        <dl class="row mb-0">
-
-                            <dt class="col-6 small text-muted fw-normal">
-                                Start date
-                            </dt>
-
-                            <dd class="col-6">
-                                {{ current_campus_assignment.start_date|date:"j F Y" }}
-                            </dd>
-
-                            <dt class="col-6 small text-muted fw-normal">
-                                Status
-                            </dt>
-
-                            <dd class="col-6">
-                                {{ current_campus_assignment.get_status_display }}
-                            </dd>
-
-                        </dl>
-
-                    {% else %}
-
-                        <p class="text-muted mb-0">
-                            No current campus placement.
-                        </p>
-
-                    {% endif %}
-
-                </div>
-
-            </section>
+            {% include "profiles/students/includes/contact_information.html" with student=student only %}
 
         </div>
 
     </div>
+
+
+    <div class="row g-3">
+
+        <div class="col-12 col-xl-6">
+
+            {% include "profiles/students/includes/current_enrollment.html" with current_enrollment=current_enrollment only %}
+
+        </div>
+
+
+        <div class="col-12 col-xl-6">
+
+            {% include "profiles/students/includes/current_campus.html" with current_campus_assignment=current_campus_assignment only %}
+
+        </div>
+
+    </div>
+
+
+    {% if can_manage_student %}
+
+        <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+
+            <p class="mb-0">
+                Admission, housing eligibility and account status
+                are managed independently. Housing eligibility
+                alone does not authorize accommodation booking.
+            </p>
+
+        </div>
+
+    {% endif %}
 
 {% endblock %}

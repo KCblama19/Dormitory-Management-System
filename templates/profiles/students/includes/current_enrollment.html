@@ -1,0 +1,76 @@
+
+<section
+    class="dms-panel h-100"
+    id="academic-information"
+    aria-labelledby="academic-information-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+
+            <h2
+                class="dms-panel-title"
+                id="academic-information-heading"
+            >
+                <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>
+                Current enrollment
+            </h2>
+
+            <p class="dms-panel-description">
+                Primary active enrollment for the current academic year.
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% if current_enrollment %}
+
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+
+                <div>
+
+                    <p class="small text-muted mb-1">
+                        Primary academic program
+                    </p>
+
+                    <h3 class="fs-5 fw-semibold mb-1">
+                        {{ current_enrollment.program.name }}
+                    </h3>
+
+                    <p class="small text-muted mb-0">
+                        {{ current_enrollment.program.code }}
+                    </p>
+
+                </div>
+
+                {% include "includes/status.html" with label=current_enrollment.get_enrollment_status_display tone="success" only %}
+
+            </div>
+
+
+            <dl class="row g-3 mb-0">
+
+                {% include "includes/detail_field.html" with label="Academic year" value=current_enrollment.academic_year.name only %}
+
+                {% include "includes/detail_field.html" with label="Program type" value=current_enrollment.program.get_program_type_display only %}
+
+                {% include "includes/detail_field.html" with label="Instruction language" value=current_enrollment.program.get_instruction_language_display only %}
+
+                {% include "includes/detail_field.html" with label="Year of study" value=current_enrollment.year_of_study|default_if_none:"Not specified" only %}
+
+            </dl>
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No current primary enrollment" description="The student does not have a primary active enrollment for the current academic year." icon="bi-mortarboard" only %}
+
+        {% endif %}
+
+    </div>
+
+</section>
