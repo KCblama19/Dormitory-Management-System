@@ -31,20 +31,36 @@
 
 {% elif kind == "account" %}
 
-    {% if student.user.accountStatus == "ACTIVE" and student.user.is_active %}
-        {% include "includes/status.html" with label="Active" tone="success" only %}
-    {% elif student.user.accountStatus == "ACTIVE" %}
-        {% include "includes/status.html" with label="Disabled" tone="warning" only %}
+    {% if student.user.accountStatus == "ACTIVE" %}
+
+        {% if student.user.is_active %}
+
+            {% include "includes/status.html" with label="Active" tone="success" only %}
+
+        {% else %}
+
+            {% include "includes/status.html" with label="Active" tone="warning" only %}
+
+            <span class="dms-table-secondary text-warning-emphasis">
+                Authentication disabled
+            </span>
+
+        {% endif %}
+
     {% else %}
+
         {% include "includes/status.html" with label=student.user.get_accountStatus_display tone="danger" only %}
+
     {% endif %}
 
     <span class="dms-table-secondary">
+
         {% if student.user.is_claimed %}
             Claimed
         {% else %}
             Unclaimed
         {% endif %}
+
     </span>
 
 {% endif %}

@@ -5,6 +5,7 @@ from datetime import date
 
 from django.test import TestCase
 from django.urls import reverse
+from unittest.mock import patch
 
 from apps.accounts.models import User
 from apps.accommodations.models import Campus
@@ -15,6 +16,7 @@ from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.university.models import University
+from apps.profiles.views.student.student_views import StudentListView
 
 
 class StudentDirectoryTests(TestCase):
@@ -540,3 +542,95 @@ class StudentDirectoryTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_active_account_filter_preserves_administrative_status(self):
+        """
+        Authentication restrictions must not change how the
+        administrative account status is classified.
+        """
+
+        user = self.student.user
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+
+        self.client.force_login(self.admin)
+
+        response = self.assert_matching_students(
+            {"account_status": User.AccountStatus.ACTIVE},
+            [self.student],
+        )
+
+        self.assertContains(
+            response,
+            "Authentication disabled",
+        )
+
+        self.assertContains(
+            response,
+            """
+            <span class="dms-status" data-tone="warning">
+                Active
+            </span>
+            """,
+            html=True,
+        )
+
+    def test_directory_pagination_preserves_search_and_filters(self):
+        """Moving between pages must retain the active directory filters."""
+
+        self.other_student.admission_status = (
+            Student.AdmissionStatus.ACCEPTED
+        )
+
+        self.other_student.save(
+            update_fields=["admission_status", "updated_at"],
+        )
+
+        self.client.force_login(self.admin)
+
+        # Use a smaller page size to exercise pagination without
+        # creating dozens of unnecessary student fixtures.
+        with patch.object(StudentListView, "paginate_by", 1):
+
+            response = self.client.get(
+                self.list_url,
+                {
+                    "q": "amara",
+                    "admission_status": "ACCEPTED",
+                },
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["paginator"].count, 2)
+
+            self.assertContains(
+                response,
+                "q=amara&amp;admission_status=ACCEPTED&amp;page=2",
+            )
+
+            first_student = response.context["students"][0]
+
+            response = self.client.get(
+                self.list_url,
+                {
+                    "q": "amara",
+                    "admission_status": "ACCEPTED",
+                    "page": 2,
+                },
+            )
+
+            self.assertEqual(
+                response.context["page_obj"].number,
+                2,
+            )
+
+            second_student = response.context["students"][0]
+
+            self.assertNotEqual(first_student.pk, second_student.pk)
+
+            self.assertCountEqual(
+                [first_student.pk, second_student.pk],
+                [self.student.pk, self.other_student.pk],
+            )
+            
+        

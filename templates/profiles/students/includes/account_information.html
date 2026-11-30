@@ -34,7 +34,7 @@
 
                 {% include "includes/detail_field.html" with label="Account status" value=account.get_accountStatus_display only %}
 
-                {% include "includes/detail_field.html" with label="Sign-in enabled" value=account.is_active|yesno:"Yes,No" only %}
+                {% include "includes/detail_field.html" with label="Authentication flag" value=account.is_active|yesno:"Enabled,Disabled" only %}
 
                 {% include "includes/detail_field.html" with label="Account claimed" value=account.is_claimed|yesno:"Yes,No" only %}
 

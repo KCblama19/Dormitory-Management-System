@@ -1486,3 +1486,94 @@ class StudentDetailTests(TestCase):
 
         self.assertEqual(readiness["passed_count"], 3)
   
+    def test_unclaimed_account_does_not_change_profile_readiness(self):
+        """
+        Account claiming is required for student authentication,
+        but is not a universal administrative allocation requirement.
+        """
+
+        program, _, year, _ = self.create_academic_records()
+        campus, _ = self.create_campuses()
+
+        self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        self.create_placement(
+            campus=campus,
+            academic_year=year,
+        )
+
+        user = self.student.user
+        user.is_claimed = False
+        user.save(update_fields=["is_claimed"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        readiness = response.context["profile_readiness"]
+
+        self.assertTrue(readiness["all_satisfied"])
+        self.assertEqual(readiness["passed_count"], 5)
+
+        self.assertContains(
+            response,
+            "Account activation required",
+        )
+
+        self.assertContains(
+            response,
+            "They do not authorize accommodation",
+        )
+
+    def test_historical_records_do_not_satisfy_current_profile_checks(self):
+        """
+        Active records from a previous academic year must not
+        satisfy the current enrollment and campus profile checks.
+        """
+
+        program, _, _, previous_year = (
+            self.create_academic_records()
+        )
+
+        campus, _ = self.create_campuses()
+
+        self.create_enrollment(
+            program=program,
+            academic_year=previous_year,
+            year_of_study=3,
+        )
+
+        self.create_placement(
+            campus=campus,
+            academic_year=previous_year,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        checks = {
+            check["key"]: check["passed"]
+            for check in response.context["profile_readiness"]["checks"]
+        }
+
+        self.assertFalse(checks["enrollment"])
+        self.assertFalse(checks["campus"])
+
+        # Historical records must still be visible in the
+        # corresponding history sections.
+        self.assertEqual(
+            response.context["enrollment_page"].paginator.count,
+            1,
+        )
+
+        self.assertEqual(
+            response.context["campus_page"].paginator.count,
+            1,
+        )
