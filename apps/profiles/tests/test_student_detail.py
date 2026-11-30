@@ -10,6 +10,13 @@ from apps.accounts.models import User
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 
+from apps.profiles.student.models.academic_year import AcademicYear
+from apps.profiles.student.models.degree import Degree
+from apps.profiles.student.models.department import Department
+from apps.profiles.student.models.enrollment import StudentEnrollment
+from apps.profiles.student.models.major import Major
+from apps.profiles.student.models.program import Program
+from apps.profiles.views.student.student_views import StudentDetailView
 
 class StudentDetailTests(TestCase):
     """Verify profile presentation, privacy and role-aware navigation."""
@@ -374,3 +381,457 @@ class StudentDetailTests(TestCase):
                     response,
                     f'id="{section}"',
                 )
+                
+    
+    def create_academic_records(self):
+        """Create degree and non-degree programs for profile tests."""
+
+        department = Department.objects.create(
+            code="COMP",
+            name="School of Computer Science",
+        )
+
+        major = Major.objects.create(
+            code="CS",
+            name="Computer Science",
+            department=department,
+        )
+
+        degree = Degree.objects.create(
+            code="BSC",
+            name="Bachelor of Science",
+            academic_level=Degree.AcademicLevel.UNDERGRADUATE,
+            duration_years=4,
+        )
+
+        degree_program = Program.objects.create(
+            code="BSC-CS-EN",
+            name="Computer Science and Technology",
+            program_type=Program.ProgramType.DEGREE,
+            instruction_language=Program.InstructionLanguage.ENGLISH,
+            degree=degree,
+            major=major,
+        )
+
+        language_program = Program.objects.create(
+            code="LANG-ZH",
+            name="Chinese Language",
+            program_type=Program.ProgramType.LANGUAGE,
+            instruction_language=Program.InstructionLanguage.CHINESE,
+        )
+
+        current_year = AcademicYear.objects.create(
+            name="2026/2027",
+            start_date=date(2026, 9, 1),
+            end_date=date(2027, 8, 31),
+            is_active=True,
+            is_current=True,
+        )
+
+        previous_year = AcademicYear.objects.create(
+            name="2025/2026",
+            start_date=date(2025, 9, 1),
+            end_date=date(2026, 8, 31),
+            is_active=False,
+            is_current=False,
+        )
+
+        return (
+            degree_program,
+            language_program,
+            current_year,
+            previous_year,
+        )
+
+    def create_enrollment(
+        self,
+        *,
+        program,
+        academic_year,
+        student=None,
+        **overrides,
+    ) -> StudentEnrollment:
+        """Create a valid enrollment for a profile rendering test."""
+
+        values = {
+            "student": student or self.student,
+            "program": program,
+            "academic_year": academic_year,
+            "start_date": academic_year.start_date,
+            "is_primary": True,
+            "enrollment_status": (
+                StudentEnrollment.EnrollmentStatus.ACTIVE
+            ),
+            **overrides,
+        }
+
+        enrollment = StudentEnrollment(**values)
+
+        # Test fixtures should follow the same model validation
+        # rules as records created by the application services.
+        enrollment.full_clean()
+        enrollment.save()
+
+        return enrollment
+    
+    
+    def test_current_degree_enrollment_displays_academic_structure(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        enrollment = self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+            expected_graduation_date=date(2027, 6, 30),
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["current_enrollment"],
+            enrollment,
+        )
+
+        values = (
+            program.name,
+            program.code,
+            program.degree.name,
+            program.degree.get_academic_level_display(),
+            program.major.name,
+            program.major.department.name,
+            program.get_instruction_language_display(),
+            "Expected graduation date",
+            "30 June 2027",
+        )
+
+        for value in values:
+            with self.subTest(value=value):
+                self.assertContains(response, value)
+
+    def test_language_enrollment_handles_optional_relationships(self):
+
+        _, program, year, _ = self.create_academic_records()
+
+        enrollment = self.create_enrollment(
+            program=program,
+            academic_year=year,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["current_enrollment"],
+            enrollment,
+        )
+
+        self.assertContains(response, program.name)
+        self.assertContains(response, "Not applicable")
+
+        self.assertIsNone(program.degree_id)
+        self.assertIsNone(program.major_id)
+        self.assertIsNone(enrollment.year_of_study)
+
+    def test_previous_active_enrollment_is_not_current(self):
+
+        program, _, _, previous_year = (
+            self.create_academic_records()
+        )
+
+        enrollment = self.create_enrollment(
+            program=program,
+            academic_year=previous_year,
+            year_of_study=3,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertIsNone(
+            response.context["current_enrollment"]
+        )
+
+        self.assertContains(
+            response,
+            "No current primary enrollment",
+        )
+
+        records = list(response.context["enrollment_page"])
+
+        self.assertEqual(records, [enrollment])
+
+    def test_deactivated_program_remains_visible_in_academic_record(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        enrollment = self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        program.is_active = False
+        program.save(update_fields=["is_active"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.context["current_enrollment"],
+            enrollment,
+        )
+
+        self.assertContains(response, program.name)
+
+        self.assertContains(
+            response,
+            "This program has been deactivated",
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+        
+    
+    def test_enrollment_history_includes_all_lifecycle_statuses(self):
+
+        program, _, year, previous_year = (
+            self.create_academic_records()
+        )
+
+        current = self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        expected_records = [current]
+
+        statuses = (
+            StudentEnrollment.EnrollmentStatus.COMPLETED,
+            StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+            StudentEnrollment.EnrollmentStatus.DEFERRED,
+        )
+
+        for status in statuses:
+
+            end_date = (
+                date(2026, 6, 30)
+                if status in {
+                    StudentEnrollment.EnrollmentStatus.COMPLETED,
+                    StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+                }
+                else None
+            )
+
+            enrollment = self.create_enrollment(
+                program=program,
+                academic_year=previous_year,
+                enrollment_status=status,
+                year_of_study=3,
+                is_primary=False,
+                end_date=end_date,
+            )
+
+            expected_records.append(enrollment)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        records = list(response.context["enrollment_page"])
+
+        self.assertCountEqual(records, expected_records)
+        self.assertEqual(records[0], current)
+
+        for enrollment in expected_records:
+            with self.subTest(status=enrollment.enrollment_status):
+                self.assertContains(
+                    response,
+                    enrollment.get_enrollment_status_display(),
+                )
+
+    def test_enrollment_history_is_scoped_to_selected_student(self):
+
+        program, other_program, year, _ = (
+            self.create_academic_records()
+        )
+
+        own_enrollment = self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        self.create_enrollment(
+            student=self.other_student,
+            program=other_program,
+            academic_year=year,
+        )
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            list(response.context["enrollment_page"]),
+            [own_enrollment],
+        )
+
+        self.assertNotContains(
+            response,
+            other_program.name,
+        )
+
+    def test_enrollment_history_empty_state(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.context["enrollment_page"].paginator.count,
+            0,
+        )
+
+        self.assertContains(response, "No enrollment records")
+
+    def test_enrollment_history_is_paginated(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        expected_ids = set()
+
+        for index in range(11):
+
+            enrollment = self.create_enrollment(
+                program=program,
+                academic_year=year,
+                start_date=date(2026, 9, index + 1),
+                is_primary=False,
+            )
+
+            expected_ids.add(enrollment.pk)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        first_page = response.context["enrollment_page"]
+
+        self.assertEqual(first_page.paginator.count, 11)
+        self.assertEqual(len(first_page.object_list), 10)
+
+        self.assertContains(response, "enrollment_page=2")
+
+        self.assertContains(
+            response,
+            "#enrollment-history",
+        )
+
+        response = self.client.get(
+            self.detail_url,
+            {"enrollment_page": 2},
+        )
+
+        second_page = response.context["enrollment_page"]
+
+        self.assertEqual(len(second_page.object_list), 1)
+
+        first_ids = {
+            enrollment.pk for enrollment in first_page
+        }
+
+        second_ids = {
+            enrollment.pk for enrollment in second_page
+        }
+
+        self.assertFalse(first_ids.intersection(second_ids))
+
+        self.assertEqual(
+            first_ids.union(second_ids),
+            expected_ids,
+        )
+
+    def test_invalid_enrollment_page_falls_back_to_first_page(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url,
+            {"enrollment_page": "invalid"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["enrollment_page"].number,
+            1,
+        )
+        
+    
+    def test_current_enrollment_loads_academic_structure_in_one_query(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        self.create_enrollment(
+            program=program,
+            academic_year=year,
+            year_of_study=4,
+        )
+
+        with self.assertNumQueries(1):
+
+            enrollment = self.student.current_enrollment
+
+            self.assertIsNotNone(enrollment)
+
+            _ = enrollment.program.name
+            _ = enrollment.program.degree.name
+            _ = enrollment.program.major.name
+            _ = enrollment.program.major.department.name
+            _ = enrollment.academic_year.name
+
+    def test_enrollment_history_loads_related_records_in_one_query(self):
+
+        program, _, year, _ = self.create_academic_records()
+
+        for index in range(3):
+
+            self.create_enrollment(
+                program=program,
+                academic_year=year,
+                is_primary=False,
+                start_date=date(2026, 9, index + 1),
+            )
+
+        view = StudentDetailView()
+        view.object = self.student
+
+        with self.assertNumQueries(1):
+
+            records = list(view.get_enrollment_records())
+
+            for enrollment in records:
+
+                _ = enrollment.program.name
+                _ = enrollment.program.code
+                _ = enrollment.academic_year.name
+
+        self.assertEqual(len(records), 3)

@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
+from django.core.paginator import Paginator
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import StudentPolicy
@@ -162,20 +163,72 @@ class StudentDetailView(StudentObjectMixin, DetailView):
         if not StudentPolicy.can_view_student(self.request.user, student):
             raise HttpPermissionDenied
         return student
+    
+    def get_enrollment_records(self) -> QuerySet:
+        """
+        Return the selected student's complete academic record.
 
-    def get_context_data(self, **kwargs) -> dict:
-        context = super().get_context_data(**kwargs)
-        context["can_manage_student"] = StudentPolicy.can_manage_student(
-            self.request.user, self.object
+        Include current and historical enrollments regardless of
+        their status or the availability of their academic program.
+        """
+
+        return (
+            self.object.enrollments
+            .select_related(
+                "program",
+                "academic_year",
+            )
+            .order_by(
+                "-academic_year__start_date",
+                "-start_date",
+                "-pk",
+            )
         )
+        
+    def get_context_data(self, **kwargs) -> dict:
+        """Prepare authorized profile and academic information."""
+
+        context = super().get_context_data(**kwargs)
+
+        actor = self.request.user
+
+        context["can_manage_student"] = (
+            StudentPolicy.can_manage_student(
+                actor,
+                self.object,
+            )
+        )
+
         context["can_edit_student"] = (
             context["can_manage_student"]
-            or StudentPolicy.can_update_own_profile(self.request.user, self.object)
+            or StudentPolicy.can_update_own_profile(
+                actor,
+                self.object,
+            )
         )
-        context["current_enrollment"] = self.object.current_enrollment
-        context["current_campus_assignment"] = self.object.current_campus_assignment
-        return context
 
+        context["current_enrollment"] = (
+            self.object.current_enrollment
+        )
+
+        context["current_campus_assignment"] = (
+            self.object.current_campus_assignment
+        )
+
+        # Use an independent page parameter because the profile
+        # will later contain a separately paginated campus history.
+        enrollment_paginator = Paginator(
+            self.get_enrollment_records(),
+            per_page=10,
+        )
+
+        context["enrollment_page"] = (
+            enrollment_paginator.get_page(
+                self.request.GET.get("enrollment_page", 1),
+            )
+        )
+
+        return context
 
 class StudentFormMixin:
     """Translate service outcomes into form errors or a profile redirect."""

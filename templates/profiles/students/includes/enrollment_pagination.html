@@ -1,0 +1,80 @@
+
+{% if enrollment_page.has_other_pages %}
+
+    <nav
+        class="dms-pagination"
+        aria-label="Enrollment records pagination"
+    >
+
+        <span class="dms-pagination-summary">
+
+            Showing {{ enrollment_page.start_index }}–{{ enrollment_page.end_index }}
+            of {{ enrollment_page.paginator.count }} records
+
+        </span>
+
+
+        <div class="dms-pagination-controls">
+
+            {% if enrollment_page.has_previous %}
+
+                <a
+                    href="{% querystring enrollment_page=enrollment_page.previous_page_number %}#enrollment-history"
+                    class="btn btn-outline-secondary btn-sm"
+                    aria-label="Previous enrollment page"
+                >
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    Previous
+                </a>
+
+            {% else %}
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    disabled
+                >
+                    Previous
+                </button>
+
+            {% endif %}
+
+
+            <span
+                class="dms-pagination-current"
+                aria-current="page"
+            >
+                {{ enrollment_page.number }}
+                /
+                {{ enrollment_page.paginator.num_pages }}
+            </span>
+
+
+            {% if enrollment_page.has_next %}
+
+                <a
+                    href="{% querystring enrollment_page=enrollment_page.next_page_number %}#enrollment-history"
+                    class="btn btn-outline-secondary btn-sm"
+                    aria-label="Next enrollment page"
+                >
+                    Next
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
+
+            {% else %}
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    disabled
+                >
+                    Next
+                </button>
+
+            {% endif %}
+
+        </div>
+
+    </nav>
+
+{% endif %}

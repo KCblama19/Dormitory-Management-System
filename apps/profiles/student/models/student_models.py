@@ -177,6 +177,7 @@ class Student(TimeStampModel):
                 "program",
                 "program__degree",
                 "program__major",
+                "program__major__department",
                 "academic_year"
             )
             .first()

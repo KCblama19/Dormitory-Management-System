@@ -1,0 +1,32 @@
+{% comment %}
+    Display the status of an individual academic enrollment.
+
+    Enrollment status is independent of the student's admission,
+    account and accommodation eligibility statuses.
+{% endcomment %}
+
+{% if enrollment.enrollment_status == "ACTIVE" %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="success" only %}
+
+{% elif enrollment.enrollment_status == "COMPLETED" %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="neutral" only %}
+
+{% elif enrollment.enrollment_status == "SUSPENDED" %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="warning" only %}
+
+{% elif enrollment.enrollment_status == "DEFERRED" %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="info" only %}
+
+{% elif enrollment.enrollment_status == "WITHDRAWN" %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="danger" only %}
+
+{% else %}
+
+    {% include "includes/status.html" with label=enrollment.get_enrollment_status_display tone="neutral" only %}
+
+{% endif %}
