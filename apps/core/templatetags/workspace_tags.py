@@ -80,6 +80,15 @@ def get_workspace_navigation(context: Context) -> dict:
         "departments_current": (
             current_view == "profiles:department-list"
         ),
+        "show_majors": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "majors_active": current_view.startswith(
+            "profiles:major-"
+        ),
+
+        "majors_current": (
+            current_view == "profiles:major-list"
+        ),
     }
 
     # I use the existing policies rather than checking Django's

@@ -79,6 +79,14 @@ from apps.profiles.academic_catalog.department_views import (
     DepartmentUpdateView,
 )
 
+from apps.profiles.academic_catalog.major_views import (
+    MajorCreateView,
+    MajorDeleteView,
+    MajorListView,
+    MajorStatusView,
+    MajorUpdateView,
+)
+
 
 app_name = "profiles"
 
@@ -195,6 +203,41 @@ urlpatterns = [
         "departments/<int:pk>/delete/",
         DepartmentDeleteView.as_view(),
         name="department-delete",
+    ),
+    
+    # =========================================================
+    # MAJOR MANAGEMENT
+    # =========================================================
+
+    path(
+        "majors/",
+        MajorListView.as_view(),
+        name="major-list",
+    ),
+    path(
+        "majors/new/",
+        MajorCreateView.as_view(),
+        name="major-create",
+    ),
+    path(
+        "majors/<int:pk>/edit/",
+        MajorUpdateView.as_view(),
+        name="major-update",
+    ),
+    path(
+        "majors/<int:pk>/activate/",
+        MajorStatusView.as_view(action="activate"),
+        name="major-activate",
+    ),
+    path(
+        "majors/<int:pk>/deactivate/",
+        MajorStatusView.as_view(action="deactivate"),
+        name="major-deactivate",
+    ),
+    path(
+        "majors/<int:pk>/delete/",
+        MajorDeleteView.as_view(),
+        name="major-delete",
     ),
 
     # =========================================================

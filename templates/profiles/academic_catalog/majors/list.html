@@ -1,0 +1,287 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Majors{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Majors" only %}
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:major-create" as create_url %}
+    {% url "profiles:major-list" as list_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+            <h1 class="dms-page-title">Majors</h1>
+
+            <p class="dms-page-description">
+                Manage academic specializations and departmental relationships.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add major
+            </a>
+        </div>
+
+    </header>
+
+
+    <section class="dms-panel" aria-labelledby="major-heading">
+
+        <div class="dms-panel-header">
+            <div>
+                <h2 class="dms-panel-title" id="major-heading">
+                    Academic majors
+                </h2>
+
+                <p class="dms-panel-description">
+                    Fields of academic specialization offered by departments.
+                </p>
+            </div>
+        </div>
+
+
+        <div class="dms-table-toolbar">
+
+            <form
+                method="get"
+                action="{{ list_url }}"
+                class="dms-table-filters"
+                role="search"
+            >
+                <label for="major-search" class="visually-hidden">
+                    Search majors
+                </label>
+
+                <input
+                    type="search"
+                    name="q"
+                    id="major-search"
+                    class="form-control dms-table-search"
+                    value="{{ search_term }}"
+                    placeholder="Search major or department"
+                >
+
+                <button type="submit" class="btn btn-outline-secondary">
+                    Search
+                </button>
+
+                {% if search_term %}
+                    <a href="{{ list_url }}" class="btn btn-link">
+                        Clear
+                    </a>
+                {% endif %}
+
+            </form>
+
+            <span class="small text-muted">
+                {{ paginator.count }} major{{ paginator.count|pluralize }}
+            </span>
+
+        </div>
+
+
+        {% if majors %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="major-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Major</th>
+                            <th scope="col">Department</th>
+                            <th scope="col">Programs</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for major in majors %}
+
+                            <tr>
+
+                                <th scope="row">
+
+                                    <span class="dms-table-primary">
+                                        {{ major.name }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ major.code }}
+                                    </span>
+
+                                </th>
+
+                                <td>
+
+                                    <span class="dms-table-primary">
+                                        {{ major.department.name }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ major.department.code }}
+                                    </span>
+
+                                    {% if not major.department.is_active %}
+                                        <span class="small text-warning-emphasis">
+                                            Department inactive
+                                        </span>
+                                    {% endif %}
+
+                                </td>
+
+                                <td>{{ major.program_count }}</td>
+
+                                <td>
+
+                                    {% if major.is_active %}
+
+                                        {% include "includes/status.html" with label="Active" tone="success" only %}
+
+                                        {% if not major.department.is_active %}
+                                            <span class="dms-table-secondary">
+                                                Unavailable for new enrollments
+                                            </span>
+                                        {% endif %}
+
+                                    {% else %}
+
+                                        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                                        <a
+                                            href="{% url 'profiles:major-update' major.pk %}"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            aria-label="Edit {{ major.name }}"
+                                        >
+                                            Edit
+                                        </a>
+
+                                        {% if major.is_active %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:major-deactivate' major.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Deactivate {{ major.name }}"
+                                                >
+                                                    Deactivate
+                                                </button>
+                                            </form>
+
+                                        {% else %}
+
+                                            {% if major.department.is_active %}
+
+                                                <form
+                                                    method="post"
+                                                    action="{% url 'profiles:major-activate' major.pk %}"
+                                                    class="m-0"
+                                                >
+                                                    {% csrf_token %}
+
+                                                    <button
+                                                        type="submit"
+                                                        class="btn btn-sm btn-outline-success"
+                                                        aria-label="Activate {{ major.name }}"
+                                                    >
+                                                        Activate
+                                                    </button>
+                                                </form>
+
+                                            {% endif %}
+
+                                            {% if not major.program_count %}
+
+                                                <a
+                                                    href="{% url 'profiles:major-delete' major.pk %}"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Delete {{ major.name }}"
+                                                >
+                                                    Delete
+                                                </a>
+
+                                            {% endif %}
+
+                                        {% endif %}
+
+                                    </div>
+
+                                    {% if not major.is_active and major.program_count %}
+                                        <span class="dms-table-secondary">
+                                            Referenced by academic programs
+                                        </span>
+                                    {% endif %}
+
+                                    {% if not major.is_active and not major.department.is_active %}
+                                        <span class="dms-table-secondary">
+                                            Activate the parent department first
+                                        </span>
+                                    {% endif %}
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% include "includes/pagination.html" %}
+
+        {% elif search_term %}
+
+            {% include "includes/empty_state.html" with title="No matching majors" description="Try searching with a different major or department name." icon="bi-search" action_url=list_url action_label="Clear search" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No majors yet" description="Create an academic major under an existing active department." icon="bi-journal-bookmark" action_url=create_url action_label="Add major" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <p class="mb-0">
+            A major and its parent department must be active for
+            associated programs to accept new enrollments.
+            Only inactive majors without programs can be permanently deleted.
+        </p>
+
+    </div>
+
+{% endblock %}
