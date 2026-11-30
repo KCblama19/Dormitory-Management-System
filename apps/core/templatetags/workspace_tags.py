@@ -7,7 +7,7 @@ the workspace should present itself to the current user.
 These helpers control presentation only. Domain views,
 policies, and services remain responsible for authorization.
 """
-from datetime import datetime
+from datetime import datetime, timezone as datetime_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.utils import timezone
@@ -189,3 +189,69 @@ def get_workspace_date(building=None) -> dict:
         "timezone": str(display_timezone),
         "source": timezone_source,
     }
+    
+@register.simple_tag
+def format_campus_arrival(
+    value: datetime | None,
+    campus,
+) -> str:
+    """
+    Format an actual arrival timestamp in its campus timezone.
+
+    Formatting is performed here so Django's template timezone
+    conversion cannot inadvertently change the displayed timezone.
+
+    Invalid campus timezone configuration falls back to UTC.
+    Naive timestamps are displayed without inventing a timezone.
+    """
+
+    if value is None:
+        return "Not recorded"
+
+    if timezone.is_naive(value):
+        return (
+            f"{value:%d %b %Y, %H:%M:%S} "
+            "(Timezone unspecified)"
+        )
+
+    timezone_name = getattr(campus, "timezone", None)
+
+    try:
+        if not timezone_name:
+            raise ValueError("Campus timezone is missing.")
+
+        campus_timezone = ZoneInfo(timezone_name)
+        zone_label = timezone_name
+
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        campus_timezone = datetime_timezone.utc
+        zone_label = "UTC fallback"
+
+    local_value = timezone.localtime(
+        value,
+        timezone=campus_timezone,
+    )
+
+    return (
+        f"{local_value:%d %b %Y, %H:%M:%S} "
+        f"({zone_label}, UTC{local_value:%z})"
+    )
+   
+@register.simple_tag
+def history_page_url(
+    request,
+    page_parameter: str,
+    page_number: int,
+    section_id: str,
+) -> str:
+    """
+    Build a history pagination URL without losing other query parameters.
+
+    Each history section controls its own page parameter while
+    preserving the state of the other sections.
+    """
+
+    parameters = request.GET.copy()
+    parameters[page_parameter] = str(page_number)
+
+    return f"?{parameters.urlencode()}#{section_id}" 

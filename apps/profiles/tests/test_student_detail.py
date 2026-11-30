@@ -1,9 +1,10 @@
 
 """Integration tests for the read-only student profile workspace."""
 
-from datetime import date
+from datetime import date, datetime, timezone as datetime_timezone
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from django.urls import reverse
 
 from apps.accounts.models import User
@@ -17,6 +18,12 @@ from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.major import Major
 from apps.profiles.student.models.program import Program
 from apps.profiles.views.student.student_views import StudentDetailView
+
+from apps.accommodations.models import Campus
+from apps.core.templatetags.workspace_tags import format_campus_arrival
+from apps.profiles.student.models.campus_assignment import StudentAssignCampus
+from apps.university.models import University
+
 
 class StudentDetailTests(TestCase):
     """Verify profile presentation, privacy and role-aware navigation."""
@@ -835,3 +842,434 @@ class StudentDetailTests(TestCase):
                 _ = enrollment.academic_year.name
 
         self.assertEqual(len(records), 3)
+        
+    def create_campuses(self) -> tuple[Campus, Campus]:
+        """Create two campuses for placement and transfer history tests."""
+
+        university = University.objects.create(
+            code="UNI",
+            name="Test University",
+        )
+
+        main_campus = Campus.objects.create(
+            university=university,
+            code="MAIN",
+            name="Main Campus",
+            address="University Road",
+            city="Taiyuan",
+            province="Shanxi",
+            country="CN",
+            timezone="Asia/Shanghai",
+        )
+
+        second_campus = Campus.objects.create(
+            university=university,
+            code="SECOND",
+            name="Second Campus",
+            address="Campus Road",
+            city="Taiyuan",
+            province="Shanxi",
+            country="CN",
+            timezone="Asia/Shanghai",
+        )
+
+        return main_campus, second_campus
+
+    def create_placement(
+        self,
+        *,
+        campus,
+        academic_year,
+        student=None,
+        **overrides,
+    ) -> StudentAssignCampus:
+        """Create a validated placement record for profile tests."""
+
+        values = {
+            "student": student or self.student,
+            "campus": campus,
+            "academic_year": academic_year,
+            "start_date": academic_year.start_date,
+            "status": StudentAssignCampus.AssignmentStatus.ACTIVE,
+            **overrides,
+        }
+
+        placement = StudentAssignCampus(**values)
+        placement.full_clean()
+        placement.save()
+
+        return placement
+    
+    
+    @override_settings(USE_TZ=True)
+    def test_current_campus_displays_local_arrival_time(self):
+
+        _, _, year, _ = self.create_academic_records()
+        campus, _ = self.create_campuses()
+
+        arrival = datetime(
+            2026, 9, 3, 1, 15, 29,
+            tzinfo=datetime_timezone.utc,
+        )
+
+        placement = self.create_placement(
+            campus=campus,
+            academic_year=year,
+            campus_arrival_date=arrival,
+            reason="Initial academic campus placement",
+        )
+
+        self.client.force_login(self.admin)
+
+        # The request timezone must not override the timezone
+        # of the campus associated with the placement.
+        with timezone.override("UTC"):
+            response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["current_campus_assignment"],
+            placement,
+        )
+
+        self.assertContains(response, campus.name)
+        self.assertContains(response, "09:15:29")
+        self.assertContains(response, "Asia/Shanghai")
+        self.assertContains(response, "Actual campus arrival")
+        self.assertContains(response, placement.reason)
+
+
+    def test_campus_history_includes_all_placement_statuses(self):
+
+        _, _, year, previous_year = self.create_academic_records()
+
+        main_campus, second_campus = self.create_campuses()
+
+        status = StudentAssignCampus.AssignmentStatus
+
+        transferred = self.create_placement(
+            campus=second_campus,
+            academic_year=previous_year,
+            status=status.TRANSFERRED,
+            end_date=date(2026, 2, 1),
+        )
+
+        ended = self.create_placement(
+            campus=main_campus,
+            academic_year=previous_year,
+            status=status.ENDED,
+            start_date=date(2026, 2, 1),
+            end_date=date(2026, 8, 31),
+        )
+
+        current = self.create_placement(
+            campus=main_campus,
+            academic_year=year,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            list(response.context["campus_page"]),
+            [current, ended, transferred],
+        )
+
+        self.assertContains(response, "Transferred")
+        self.assertContains(response, "Ended")
+        self.assertContains(response, "Active")
+        self.assertContains(response, "Current campus placement")
+
+
+    def test_previous_active_placement_is_not_current(self):
+
+        _, _, _, previous_year = self.create_academic_records()
+
+        campus, _ = self.create_campuses()
+
+        placement = self.create_placement(
+            campus=campus,
+            academic_year=previous_year,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertIsNone(
+            response.context["current_campus_assignment"],
+        )
+
+        self.assertEqual(
+            list(response.context["campus_page"]),
+            [placement],
+        )
+
+        self.assertContains(
+            response,
+            "No current campus placement",
+        )
+
+
+    def test_inactive_campus_does_not_erase_existing_placement(self):
+
+        _, _, year, _ = self.create_academic_records()
+
+        campus, _ = self.create_campuses()
+
+        placement = self.create_placement(
+            campus=campus,
+            academic_year=year,
+        )
+
+        campus.is_active = False
+        campus.save(update_fields=["is_active"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.context["current_campus_assignment"],
+            placement,
+        )
+
+        self.assertContains(response, "This campus is inactive")
+
+        placement.refresh_from_db()
+
+        self.assertEqual(
+            placement.status,
+            StudentAssignCampus.AssignmentStatus.ACTIVE,
+        )
+        
+    
+    def test_campus_history_is_scoped_to_profile_owner(self):
+
+        _, _, year, _ = self.create_academic_records()
+
+        main_campus, second_campus = self.create_campuses()
+
+        own_placement = self.create_placement(
+            campus=main_campus,
+            academic_year=year,
+        )
+
+        self.create_placement(
+            student=self.other_student,
+            campus=second_campus,
+            academic_year=year,
+            reason="Another student's placement",
+        )
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            list(response.context["campus_page"]),
+            [own_placement],
+        )
+
+        self.assertNotContains(response, second_campus.name)
+
+
+    def test_campus_history_empty_state(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.context["campus_page"].paginator.count,
+            0,
+        )
+
+        self.assertContains(
+            response,
+            "No campus placement records",
+        )
+        
+    
+    def test_campus_and_enrollment_histories_paginate_independently(self):
+
+        program, _, year, previous_year = (
+            self.create_academic_records()
+        )
+
+        campus, _ = self.create_campuses()
+
+        placement_ids = set()
+
+        for index in range(11):
+
+            self.create_enrollment(
+                program=program,
+                academic_year=year,
+                is_primary=False,
+                start_date=date(2026, 9, index + 1),
+            )
+
+            placement = self.create_placement(
+                campus=campus,
+                academic_year=previous_year,
+                status=StudentAssignCampus.AssignmentStatus.ENDED,
+                start_date=date(2025, 9, index + 1),
+                end_date=date(2025, 9, index + 2),
+            )
+
+            placement_ids.add(placement.pk)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url,
+            {
+                "enrollment_page": 2,
+                "campus_page": 1,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        enrollment_page = response.context["enrollment_page"]
+        first_campus_page = response.context["campus_page"]
+
+        self.assertEqual(enrollment_page.number, 2)
+        self.assertEqual(first_campus_page.number, 1)
+        self.assertEqual(len(first_campus_page), 10)
+
+        # Following the campus pagination link must preserve
+        # the selected enrollment history page.
+        self.assertContains(
+            response,
+            "?enrollment_page=2&amp;campus_page=2#campus-history",
+        )
+
+        response = self.client.get(
+            self.detail_url,
+            {
+                "enrollment_page": 2,
+                "campus_page": 2,
+            },
+        )
+
+        second_campus_page = response.context["campus_page"]
+
+        self.assertEqual(
+            response.context["enrollment_page"].number,
+            2,
+        )
+
+        self.assertEqual(second_campus_page.number, 2)
+        self.assertEqual(len(second_campus_page), 1)
+
+        first_ids = {
+            placement.pk for placement in first_campus_page
+        }
+
+        second_ids = {
+            placement.pk for placement in second_campus_page
+        }
+
+        self.assertFalse(first_ids.intersection(second_ids))
+
+        self.assertEqual(
+            first_ids.union(second_ids),
+            placement_ids,
+        )
+
+        # Enrollment pagination must also preserve the
+        # currently selected campus history page.
+        self.assertContains(
+            response,
+            "?enrollment_page=1&amp;campus_page=2#enrollment-history",
+        )
+
+
+    def test_invalid_campus_page_falls_back_to_first_page(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url,
+            {"campus_page": "invalid"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["campus_page"].number,
+            1,
+        )
+        
+    
+    def test_campus_history_loads_relationships_in_one_query(self):
+
+        _, _, year, _ = self.create_academic_records()
+
+        campus, _ = self.create_campuses()
+
+        for index in range(3):
+
+            self.create_placement(
+                campus=campus,
+                academic_year=year,
+                status=StudentAssignCampus.AssignmentStatus.ENDED,
+                start_date=date(2026, 9, index + 1),
+                end_date=date(2026, 9, index + 2),
+            )
+
+        view = StudentDetailView()
+        view.object = self.student
+
+        with self.assertNumQueries(1):
+
+            records = list(view.get_campus_records())
+
+            for placement in records:
+
+                _ = placement.campus.name
+                _ = placement.campus.timezone
+                _ = placement.academic_year.name
+
+        self.assertEqual(len(records), 3)
+
+
+    def test_arrival_formatter_handles_missing_and_invalid_timezones(self):
+
+        campus, _ = self.create_campuses()
+
+        timestamp = datetime(
+            2026, 9, 3, 1, 15, 29,
+            tzinfo=datetime_timezone.utc,
+        )
+
+        self.assertEqual(
+            format_campus_arrival(None, campus),
+            "Not recorded",
+        )
+
+        # Simulate malformed legacy configuration without
+        # persisting an invalid timezone to the database.
+        campus.timezone = "Invalid/Timezone"
+
+        result = format_campus_arrival(timestamp, campus)
+
+        self.assertIn("01:15:29", result)
+        self.assertIn("UTC fallback", result)
+
+        naive_timestamp = timestamp.replace(tzinfo=None)
+
+        result = format_campus_arrival(
+            naive_timestamp,
+            campus,
+        )
+
+        self.assertIn("Timezone unspecified", result)
+        
+    

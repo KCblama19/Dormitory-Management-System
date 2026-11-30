@@ -77,6 +77,14 @@
                 Campus placement
             </a>
 
+            <a
+                href="#campus-history"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-clock-history me-1" aria-hidden="true"></i>
+                Campus records
+            </a>
+
         </div>
 
     </nav>
@@ -120,6 +128,12 @@
     <div class="mt-3">
 
         {% include "profiles/students/includes/enrollment_history.html" with enrollment_page=enrollment_page current_enrollment=current_enrollment %}
+
+    </div>
+
+    <div class="mt-3">
+
+        {% include "profiles/students/includes/campus_history.html" with campus_page=campus_page current_campus_assignment=current_campus_assignment %}
 
     </div>
 

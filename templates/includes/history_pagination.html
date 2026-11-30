@@ -1,27 +1,29 @@
 
-{% if enrollment_page.has_other_pages %}
+{% load workspace_tags %}
+
+{% if page_obj.has_other_pages %}
 
     <nav
         class="dms-pagination"
-        aria-label="Enrollment records pagination"
+        aria-label="{{ pagination_label }}"
     >
 
         <span class="dms-pagination-summary">
 
-            Showing {{ enrollment_page.start_index }}–{{ enrollment_page.end_index }}
-            of {{ enrollment_page.paginator.count }} records
+            Showing {{ page_obj.start_index }}–{{ page_obj.end_index }}
+            of {{ page_obj.paginator.count }} records
 
         </span>
 
 
         <div class="dms-pagination-controls">
 
-            {% if enrollment_page.has_previous %}
+            {% if page_obj.has_previous %}
 
                 <a
-                    href="{% querystring enrollment_page=enrollment_page.previous_page_number %}#enrollment-history"
+                    href="{% history_page_url request page_parameter page_obj.previous_page_number section_id %}"
                     class="btn btn-outline-secondary btn-sm"
-                    aria-label="Previous enrollment page"
+                    aria-label="Previous page"
                 >
                     <i class="bi bi-chevron-left" aria-hidden="true"></i>
                     Previous
@@ -40,22 +42,21 @@
             {% endif %}
 
 
-            <span
-                class="dms-pagination-current"
-                aria-current="page"
-            >
-                {{ enrollment_page.number }}
+            <span class="dms-pagination-current" aria-current="page">
+
+                {{ page_obj.number }}
                 /
-                {{ enrollment_page.paginator.num_pages }}
+                {{ page_obj.paginator.num_pages }}
+
             </span>
 
 
-            {% if enrollment_page.has_next %}
+            {% if page_obj.has_next %}
 
                 <a
-                    href="{% querystring enrollment_page=enrollment_page.next_page_number %}#enrollment-history"
+                    href="{% history_page_url request page_parameter page_obj.next_page_number section_id %}"
                     class="btn btn-outline-secondary btn-sm"
-                    aria-label="Next enrollment page"
+                    aria-label="Next page"
                 >
                     Next
                     <i class="bi bi-chevron-right" aria-hidden="true"></i>

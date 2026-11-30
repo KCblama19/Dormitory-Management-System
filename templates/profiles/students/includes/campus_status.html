@@ -1,0 +1,12 @@
+{% comment %}
+    Campus placement status describes an academic location,
+    not physical dormitory occupancy.
+{% endcomment %}
+
+{% if placement.status == "ACTIVE" %}
+    {% include "includes/status.html" with label=placement.get_status_display tone="success" only %}
+{% elif placement.status == "TRANSFERRED" %}
+    {% include "includes/status.html" with label=placement.get_status_display tone="info" only %}
+{% else %}
+    {% include "includes/status.html" with label=placement.get_status_display tone="neutral" only %}
+{% endif %}

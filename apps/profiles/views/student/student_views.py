@@ -184,6 +184,27 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 "-pk",
             )
         )
+    
+    def get_campus_records(self) -> QuerySet:
+        """
+        Return the student's complete academic campus placement history.
+
+        Include ended and transferred placements because they remain
+        part of the student's institutional record.
+        """
+
+        return (
+            self.object.campus_assignments
+            .select_related(
+                "campus",
+                "academic_year",
+            )
+            .order_by(
+                "-academic_year__start_date",
+                "-start_date",
+                "-pk",
+            )
+        )
         
     def get_context_data(self, **kwargs) -> dict:
         """Prepare authorized profile and academic information."""
@@ -226,6 +247,15 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             enrollment_paginator.get_page(
                 self.request.GET.get("enrollment_page", 1),
             )
+        )
+        
+        campus_paginator = Paginator(
+            self.get_campus_records(),
+            per_page=10,
+        )
+
+        context["campus_page"] = campus_paginator.get_page(
+            self.request.GET.get("campus_page", 1),
         )
 
         return context

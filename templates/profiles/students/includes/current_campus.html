@@ -1,4 +1,6 @@
 
+{% load workspace_tags %}
+
 <section
     class="dms-panel h-100"
     id="campus-information"
@@ -6,9 +8,7 @@
 >
 
     <div class="dms-panel-header">
-
         <div>
-
             <h2
                 class="dms-panel-title"
                 id="campus-information-heading"
@@ -20,63 +20,92 @@
             <p class="dms-panel-description">
                 Active campus placement for the current academic year.
             </p>
-
         </div>
-
     </div>
-
 
     <div class="dms-panel-body p-3 p-lg-4">
 
         {% if current_campus_assignment %}
 
-            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+            {% with placement=current_campus_assignment %}
 
-                <div>
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
 
-                    <p class="small text-muted mb-1">
-                        Assigned campus
-                    </p>
+                    <div>
+                        <p class="small text-muted mb-1">
+                            Assigned campus
+                        </p>
 
-                    <h3 class="fs-5 fw-semibold mb-1">
-                        {{ current_campus_assignment.campus.name }}
-                    </h3>
+                        <h3 class="fs-5 fw-semibold text-break mb-1">
+                            {{ placement.campus.name }}
+                        </h3>
 
-                    <p class="small text-muted mb-0">
-                        {{ current_campus_assignment.campus.code }}
-                    </p>
+                        <p class="small text-muted mb-0">
+                            {{ placement.campus.code }}
+                        </p>
+                    </div>
+
+                    {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
 
                 </div>
 
-                {% include "includes/status.html" with label=current_campus_assignment.get_status_display tone="success" only %}
+                {% format_campus_arrival placement.campus_arrival_date placement.campus as arrival_display %}
 
-            </div>
+                <dl class="row g-3 mb-0">
 
+                    {% include "includes/detail_field.html" with label="Academic year" value=placement.academic_year.name only %}
 
-            <dl class="row g-3 mb-0">
+                    {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone only %}
 
-                {% include "includes/detail_field.html" with label="Academic year" value=current_campus_assignment.academic_year.name only %}
+                    {% include "includes/detail_field.html" with label="Placement start date" value=placement.start_date|date:"j F Y" only %}
 
-                {% include "includes/detail_field.html" with label="Placement start date" value=current_campus_assignment.start_date|date:"j F Y" only %}
+                    {% include "includes/detail_field.html" with label="Placement end date" value=placement.end_date|date:"j F Y" only %}
 
-            </dl>
+                    {% include "includes/detail_field.html" with label="Actual campus arrival" value=arrival_display column_class="col-12" only %}
 
+                </dl>
+
+                {% if placement.reason %}
+
+                    <hr class="my-4">
+
+                    <h3 class="fs-6 fw-semibold">
+                        Placement reason
+                    </h3>
+
+                    <p class="text-break mb-0">
+                        {{ placement.reason|linebreaksbr }}
+                    </p>
+
+                {% endif %}
+
+                {% if not placement.campus.is_active %}
+
+                    <div class="alert alert-warning mt-4 mb-0">
+                        This campus is inactive. The existing
+                        campus placement remains part of the
+                        student's institutional record.
+                    </div>
+
+                {% endif %}
+
+            {% endwith %}
 
             <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
 
                 <i class="bi bi-info-circle" aria-hidden="true"></i>
 
                 <p class="mb-0">
-                    Campus placement identifies the student's academic
-                    location. It does not establish a dormitory room
-                    or bed assignment.
+                    Campus placement identifies the student's
+                    academic location. It does not establish
+                    a dormitory room or bed assignment.
                 </p>
 
             </div>
 
         {% else %}
 
-            {% include "includes/empty_state.html" with title="No current campus placement" description="The student does not have an active campus placement for the current academic year." icon="bi-buildings" only %}
+            {% include "includes/empty_state.html" with title="No current campus placement" description="The student does not have an active campus placement for the current academic year. Previous placement records may still exist below." icon="bi-buildings" only %}
 
         {% endif %}
 

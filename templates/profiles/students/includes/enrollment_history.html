@@ -184,7 +184,7 @@
         </div>
 
 
-        {% include "profiles/students/includes/enrollment_pagination.html" with enrollment_page=enrollment_page %}
+        {% include "includes/history_pagination.html" with page_obj=enrollment_page page_parameter="enrollment_page" section_id="enrollment-history" pagination_label="Enrollment records pagination" request=request only %}
 
 
     {% else %}
