@@ -26,7 +26,7 @@
 </div>
 
 
-{% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
+{% if workspace_nav.show_academic_years or workspace_nav.show_universities or workspace_nav.show_degrees %}
 
     <div class="dms-nav-group">
 
@@ -73,6 +73,27 @@
             </a>
 
         {% endif %}
+
+        {% if workspace_nav.show_degrees %}
+
+            <a
+                href="{% url 'profiles:degree-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.degrees_current %}
+                    aria-current="page"
+                {% elif workspace_nav.degrees_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i class="bi bi-mortarboard" aria-hidden="true"></i>
+
+                <span>Degrees</span>
+
+            </a>
+
+        {% endif %}
+
 
 
     </div>

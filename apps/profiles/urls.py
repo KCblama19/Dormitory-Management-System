@@ -17,6 +17,7 @@ from apps.profiles.views.student.academic_year_views import (
     AcademicYearCreateView,
     AcademicYearStatusView,
     AcademicYearUpdateView,
+    AcademicYearDeleteView,
 )
 
 # Student views
@@ -61,6 +62,15 @@ from apps.profiles.views.student.campus_assignment_views import (
     CampusAssignmentTransferView,
 )
 
+# Academic Catalog views
+from apps.profiles.academic_catalog.degree_views import (
+    DegreeCreateView,
+    DegreeDeleteView,
+    DegreeListView,
+    DegreeStatusView,
+    DegreeUpdateView,
+)
+
 
 app_name = "profiles"
 
@@ -102,6 +112,46 @@ urlpatterns = [
         "academic-years/<int:pk>/set-current/",
         AcademicYearStatusView.as_view(action="set-current"),
         name="academic-year-set-current",
+    ),
+    path(
+        "academic-years/<int:pk>/delete/",
+        AcademicYearDeleteView.as_view(),
+        name="academic-year-delete",
+    ),
+    
+    # =========================================================
+    # DEGREE MANAGEMENT
+    # =========================================================
+
+    path(
+        "degrees/",
+        DegreeListView.as_view(),
+        name="degree-list",
+    ),
+    path(
+        "degrees/new/",
+        DegreeCreateView.as_view(),
+        name="degree-create",
+    ),
+    path(
+        "degrees/<int:pk>/edit/",
+        DegreeUpdateView.as_view(),
+        name="degree-update",
+    ),
+    path(
+        "degrees/<int:pk>/activate/",
+        DegreeStatusView.as_view(action="activate"),
+        name="degree-activate",
+    ),
+    path(
+        "degrees/<int:pk>/deactivate/",
+        DegreeStatusView.as_view(action="deactivate"),
+        name="degree-deactivate",
+    ),
+    path(
+        "degrees/<int:pk>/delete/",
+        DegreeDeleteView.as_view(),
+        name="degree-delete",
     ),
 
     # =========================================================

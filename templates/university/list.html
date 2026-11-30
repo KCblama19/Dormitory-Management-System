@@ -87,6 +87,8 @@
 
                             <tr>
 
+                                <!-- Institutional identity -->
+
                                 <th scope="row">
 
                                     <span class="dms-table-primary">
@@ -98,6 +100,9 @@
                                     </span>
 
                                 </th>
+
+
+                                <!-- University website -->
 
                                 <td>
 
@@ -121,6 +126,9 @@
 
                                 </td>
 
+
+                                <!-- Campus statistics -->
+
                                 <td>
 
                                     <span class="fw-medium">
@@ -132,6 +140,9 @@
                                     </span>
 
                                 </td>
+
+
+                                <!-- Operational status -->
 
                                 <td>
 
@@ -147,6 +158,9 @@
 
                                 </td>
 
+
+                                <!-- University management actions -->
+
                                 <td>
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -159,6 +173,15 @@
                                             Edit
                                         </a>
 
+
+                                        {% comment %}
+                                            Inactive universities can be reactivated.
+
+                                            Active universities can only be
+                                            deactivated when they have no
+                                            active campuses.
+                                        {% endcomment %}
+
                                         {% if not university.is_active %}
 
                                             <form
@@ -166,6 +189,7 @@
                                                 action="{% url 'university:university-activate' university.pk %}"
                                                 class="m-0"
                                             >
+
                                                 {% csrf_token %}
 
                                                 <button
@@ -185,6 +209,7 @@
                                                 action="{% url 'university:university-deactivate' university.pk %}"
                                                 class="m-0"
                                             >
+
                                                 {% csrf_token %}
 
                                                 <button
@@ -199,7 +224,33 @@
 
                                         {% endif %}
 
+
+                                        {% comment %}
+                                            Permanent deletion is available only
+                                            for inactive universities without
+                                            any associated campuses.
+
+                                            The existing campus_count annotation
+                                            avoids additional database queries.
+
+                                            The deletion view and service must
+                                            independently enforce these rules.
+                                        {% endcomment %}
+
+                                        {% if not university.is_active and not university.campus_count %}
+
+                                            <a
+                                                href="{% url 'university:university-delete' university.pk %}"
+                                                class="btn btn-sm btn-outline-danger"
+                                                aria-label="Delete {{ university.name }}"
+                                            >
+                                                Delete
+                                            </a>
+
+                                        {% endif %}
+
                                     </div>
+
 
                                     {% if university.is_active and university.active_campus_count %}
 
@@ -230,14 +281,25 @@
     </section>
 
 
+    <!-- Explain institutional lifecycle restrictions. -->
+
     <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
 
         <i class="bi bi-info-circle" aria-hidden="true"></i>
 
-        <p class="mb-0">
-            A university must have no active campuses before
-            it can be deactivated.
-        </p>
+        <div>
+
+            <p class="mb-1">
+                A university must have no active campuses before
+                it can be deactivated.
+            </p>
+
+            <p class="mb-0">
+                Only inactive universities without associated
+                campuses can be permanently deleted.
+            </p>
+
+        </div>
 
     </div>
 

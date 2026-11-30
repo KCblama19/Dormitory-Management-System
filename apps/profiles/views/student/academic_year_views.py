@@ -7,6 +7,12 @@ from django.urls import reverse_lazy
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
+from django.db.models import Exists, OuterRef
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse, reverse_lazy
+
+from apps.profiles.student.models.enrollment import StudentEnrollment
+from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
@@ -28,6 +34,22 @@ class AcademicYearListView(AcademicYearAdminMixin, ListView):
     model = AcademicYear
     template_name = "profiles/academic_year/list.html"
     context_object_name = "academic_years"
+    
+    def get_queryset(self):
+        """Identify years containing academic or campus placement history."""
+
+        return AcademicYear.objects.annotate(
+            has_enrollments=Exists(
+                StudentEnrollment.objects.filter(
+                    academic_year_id=OuterRef("pk"),
+                )
+            ),
+            has_campus_assignments=Exists(
+                StudentAssignCampus.objects.filter(
+                    academic_year_id=OuterRef("pk"),
+                )
+            ),
+        )
 
 
 class AcademicYearFormView(AcademicYearAdminMixin, FormView):
@@ -71,7 +93,6 @@ class AcademicYearFormView(AcademicYearAdminMixin, FormView):
 
         return super().form_valid(form)
 
-        return super().form_valid(form)
 
     def save_year(self, form: AcademicYearDetailsForm) -> AcademicYear:
         """Persist the validated fields for the current operation."""
@@ -145,3 +166,53 @@ class AcademicYearStatusView(AcademicYearAdminMixin, View):
             messages.success(request, success_message)
 
         return redirect("profiles:academic-year-list")
+
+class AcademicYearDeleteView(AcademicYearStatusView):
+    """Confirm permanent removal of an unused academic year."""
+
+    action = "delete"
+
+    operations = {
+        "delete": (
+            AcademicYearService.delete,
+            "Academic year deleted successfully.",
+        ),
+    }
+
+    def get(self, request, pk: int) -> HttpResponse:
+        year = get_object_or_404(AcademicYear, pk=pk)
+
+        blocked_reason = ""
+
+        if year.is_current:
+            blocked_reason = (
+                "The current academic year cannot be deleted."
+            )
+
+        elif year.is_active:
+            blocked_reason = (
+                "Deactivate the academic year before deleting it."
+            )
+
+        elif (
+            year.student_enrollments.exists()
+            or year.campus_assignments.exists()
+        ):
+            blocked_reason = (
+                "This academic year contains academic "
+                "or campus placement history."
+            )
+
+        return render(
+            request,
+            "includes/delete_confirmation.html",
+            {
+                "resource_label": "academic year",
+                "object_name": year.name,
+                "parent_label": "Academic years",
+                "cancel_url": reverse(
+                    "profiles:academic-year-list"
+                ),
+                "blocked_reason": blocked_reason,
+            },
+        )

@@ -199,6 +199,29 @@
 
                                         {% endif %}
 
+
+                                        {% comment %}
+                                            Permanent deletion is restricted to
+                                            inactive, non-current academic years
+                                            without enrollment or campus assignment
+                                            records.
+
+                                            The deletion service independently
+                                            enforces these restrictions.
+                                        {% endcomment %}
+
+                                        {% if not year.is_active and not year.is_current and not year.has_enrollments and not year.has_campus_assignments %}
+
+                                            <a
+                                                href="{% url 'profiles:academic-year-delete' year.pk %}"
+                                                class="btn btn-sm btn-outline-danger"
+                                                aria-label="Delete academic year {{ year.name }}"
+                                            >
+                                                Delete
+                                            </a>
+
+                                        {% endif %}
+
                                     </div>
 
                                 </td>
@@ -222,14 +245,26 @@
     </section>
 
 
+    <!-- Explain academic year lifecycle restrictions. -->
+
     <div class="d-flex align-items-start gap-2 mt-3 text-muted small">
 
         <i class="bi bi-info-circle" aria-hidden="true"></i>
 
-        <p class="mb-0">
-            Only one academic year can be current at a time.
-            The current year cannot be deactivated.
-        </p>
+        <div>
+
+            <p class="mb-1">
+                Only one academic year can be current at a time.
+                The current year cannot be deactivated.
+            </p>
+
+            <p class="mb-0">
+                Only inactive, non-current academic years without
+                enrollment or campus assignment records can be
+                permanently deleted.
+            </p>
+
+        </div>
 
     </div>
 

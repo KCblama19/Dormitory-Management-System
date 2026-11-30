@@ -13,6 +13,7 @@ from apps.core.exceptions import (
 )
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
+from django.db.models.deletion import ProtectedError, RestrictedError
 
 
 class AcademicYearService:
@@ -115,6 +116,52 @@ class AcademicYearService:
         AcademicYearService._make_current(year)
         return year
 
+    @staticmethod
+    @transaction.atomic
+    def delete(
+        *,
+        actor: AbstractBaseUser,
+        academic_year: AcademicYear,
+    ) -> None:
+        """Delete an inactive academic year without academic history."""
+
+        if not AcademicPolicy.can_delete_academic_year(
+            actor,
+            academic_year,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to delete academic years."
+            )
+
+        year = AcademicYearService._lock(academic_year)
+
+        if year.is_current:
+            raise ConflictError(
+                "The current academic year cannot be deleted."
+            )
+
+        if year.is_active:
+            raise ConflictError(
+                "Deactivate the academic year before deleting it."
+            )
+
+        if (
+            year.student_enrollments.exists()
+            or year.campus_assignments.exists()
+        ):
+            raise ConflictError(
+                "An academic year with enrollment or campus "
+                "assignment records cannot be deleted."
+            )
+
+        try:
+            year.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This academic year is referenced by other records."
+            ) from exc
+        
     @staticmethod
     def _lock(academic_year: AcademicYear) -> AcademicYear:
         """Reload the target inside the caller's transaction and lock its row."""
