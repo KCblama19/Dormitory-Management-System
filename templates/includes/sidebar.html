@@ -26,7 +26,7 @@
 </div>
 
 
-{% if workspace_nav.show_academic_years %}
+{% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
 
     <div class="dms-nav-group">
 
@@ -34,22 +34,46 @@
             Institution
         </p>
 
-        <a
-            href="{% url 'profiles:academic-year-list' %}"
-            class="dms-nav-link"
-            {% if workspace_nav.academic_years_current %}
-                aria-current="page"
-            {% elif workspace_nav.academic_years_active %}
-                aria-current="location"
-            {% endif %}
-        >
-            <i
-                class="bi bi-calendar-range"
-                aria-hidden="true"
-            ></i>
+        {% if workspace_nav.show_universities %}
 
-            <span>Academic years</span>
-        </a>
+            <a
+                href="{% url 'university:university-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.universities_current %}
+                    aria-current="page"
+                {% elif workspace_nav.universities_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i class="bi bi-buildings" aria-hidden="true"></i>
+
+                <span>Universities</span>
+
+            </a>
+
+        {% endif %}
+
+        {% if workspace_nav.show_academic_years %}
+            <a
+                href="{% url 'profiles:academic-year-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.academic_years_current %}
+                    aria-current="page"
+                {% elif workspace_nav.academic_years_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i
+                    class="bi bi-calendar-range"
+                    aria-hidden="true"
+                ></i>
+
+                <span>Academic years</span>
+            </a>
+
+        {% endif %}
+
 
     </div>
 

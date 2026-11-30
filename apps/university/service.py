@@ -116,6 +116,43 @@ class UniversityService:
         return UniversityService._save_university(university)
 
     # =========================================================
+    # UPDATE
+    # =========================================================
+
+    @staticmethod
+    @transaction.atomic
+    def update_university(
+        *,
+        actor,
+        university: University,
+        code: str,
+        name: str,
+        website: str = "",
+    ) -> University:
+        """Update university details without changing operational status."""
+
+        if not AccommodationPolicy.can_update_university(
+            actor,
+            university,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to update this university."
+            )
+
+        # Reload the latest record so concurrent status operations
+        # cannot be overwritten by an outdated university instance.
+        university = UniversityService._get_locked_university(
+            university,
+            mode="exclusive",
+        )
+
+        university.code = code.strip()
+        university.name = name.strip()
+        university.website = website.strip()
+
+        return UniversityService._save_university(university)
+
+    # =========================================================
     # ACTIVATE
     # =========================================================
 
