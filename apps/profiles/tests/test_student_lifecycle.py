@@ -1,0 +1,423 @@
+
+"""Regression tests for student profile lifecycle operations."""
+
+from datetime import date
+from unittest.mock import patch
+
+from django.test import TestCase
+
+from apps.accounts.models import User
+from apps.assignments.services.assignment_service import AssignmentService
+from apps.core.exceptions import (
+    ConflictError,
+    PermissionDenied,
+    ValidationError,
+)
+from apps.core.models.gender_model import Gender
+from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.student_service import StudentService
+
+
+class StudentLifecycleTests(TestCase):
+    """Verify authorization, state changes and transactional integrity."""
+
+    @classmethod
+    def setUpTestData(cls):
+
+        cls.admin = User.objects.create_superuser(
+            email="lifecycle-admin@example.com",
+            password="LifecycleTestPassword123!",
+        )
+
+        cls.staff = User.objects.create_staff(
+            date_of_birth=date(1990, 1, 1),
+        )
+
+        cls.gender, _ = Gender.objects.get_or_create(
+            code="M",
+            defaults={"name": "Male"},
+        )
+
+        cls.user = User.objects.create_student(
+            date_of_birth=date(2003, 4, 8),
+        )
+
+        cls.student = StudentService.create_student(
+            actor=cls.admin,
+            user=cls.user,
+            student_id="STU001",
+            first_name="Amara",
+            last_name="Mensah",
+            gender=cls.gender,
+            nationality="LR",
+            admission_status=Student.AdmissionStatus.ACCEPTED,
+            eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    # ---------------------------------------------------------
+    # ADMISSION WITHDRAWAL
+    # ---------------------------------------------------------
+
+    def test_admin_can_withdraw_accepted_student(self):
+        """Withdrawal must invoke the authorization policy correctly."""
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            result = StudentService.withdraw_student(
+                actor=self.admin,
+                student=self.student,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.WITHDRAWN,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+        # Admission and eligibility remain independent fields.
+        # Nevertheless, losing accepted admission requires review.
+        review.assert_called_once_with(student=result)
+
+    def test_pending_student_withdrawal_does_not_open_eligibility_review(self):
+
+        self.student.admission_status = (
+            Student.AdmissionStatus.PENDING
+        )
+
+        self.student.save(
+            update_fields=["admission_status", "updated_at"],
+        )
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            StudentService.withdraw_student(
+                actor=self.admin,
+                student=self.student,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.WITHDRAWN,
+        )
+
+        review.assert_not_called()
+
+    def test_rejected_student_cannot_be_withdrawn(self):
+
+        self.student.admission_status = (
+            Student.AdmissionStatus.REJECTED
+        )
+
+        self.student.save(
+            update_fields=["admission_status", "updated_at"],
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.withdraw_student(
+                actor=self.admin,
+                student=self.student,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.REJECTED,
+        )
+
+    # ---------------------------------------------------------
+    # AUTHORIZATION
+    # ---------------------------------------------------------
+
+    def test_unauthorized_lifecycle_operations_do_not_lock_student(self):
+        """Administrative permission must be checked before locking."""
+
+        operations = (
+            ("accept", StudentService.accept_student, {}),
+            ("reject", StudentService.reject_student, {}),
+            ("withdraw", StudentService.withdraw_student, {}),
+            (
+                "eligibility",
+                StudentService.set_eligibility,
+                {
+                    "eligibility_status": (
+                        Student.EligibilityStatus.INELIGIBLE
+                    ),
+                },
+            ),
+            ("activate", StudentService.activate_account, {}),
+            ("lock", StudentService.deactivate_account, {}),
+            ("suspend", StudentService.suspend_account, {}),
+            ("restore", StudentService.restore_account, {}),
+        )
+
+        for actor in (self.user, self.staff):
+
+            for name, operation, extra in operations:
+
+                with self.subTest(
+                    actor=actor.account_type,
+                    operation=name,
+                ):
+
+                    with patch.object(
+                        StudentService,
+                        "_get_locked_student",
+                    ) as lock:
+
+                        with self.assertRaises(PermissionDenied):
+
+                            operation(
+                                actor=actor,
+                                student=self.student,
+                                **extra,
+                            )
+
+                        lock.assert_not_called()
+
+        self.student.refresh_from_db()
+        self.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+    # ---------------------------------------------------------
+    # HOUSING ELIGIBILITY
+    # ---------------------------------------------------------
+
+    def test_invalid_eligibility_status_is_rejected_before_locking(self):
+
+        with patch.object(
+            StudentService,
+            "_get_locked_student",
+        ) as lock:
+
+            with self.assertRaises(ValidationError):
+
+                StudentService.set_eligibility(
+                    actor=self.admin,
+                    student=self.student,
+                    eligibility_status="INVALID",
+                )
+
+            lock.assert_not_called()
+
+    def test_losing_housing_eligibility_flags_assignment_review(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            result = StudentService.set_eligibility(
+                actor=self.admin,
+                student=self.student,
+                eligibility_status=(
+                    Student.EligibilityStatus.SUSPENDED
+                ),
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.SUSPENDED,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        review.assert_called_once_with(student=result)
+
+    def test_repeated_ineligible_status_does_not_reopen_review(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            for _ in range(2):
+
+                StudentService.set_eligibility(
+                    actor=self.admin,
+                    student=self.student,
+                    eligibility_status=(
+                        Student.EligibilityStatus.INELIGIBLE
+                    ),
+                )
+
+        # Only the original transition out of eligible standing
+        # should initiate an assignment review.
+        review.assert_called_once()
+
+    def test_eligibility_change_rolls_back_if_assignment_review_fails(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+            side_effect=ConflictError(
+                "Assignment review could not be opened."
+            ),
+        ):
+
+            with self.assertRaises(ConflictError):
+
+                StudentService.set_eligibility(
+                    actor=self.admin,
+                    student=self.student,
+                    eligibility_status=(
+                        Student.EligibilityStatus.INELIGIBLE
+                    ),
+                )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    # ---------------------------------------------------------
+    # ACCOUNT LIFECYCLE
+    # ---------------------------------------------------------
+
+    def test_account_lock_preserves_identity_and_credentials(self):
+
+        self.user.set_password("StudentTestPassword123!")
+        self.user.is_claimed = True
+
+        self.user.save(
+            update_fields=["password", "is_claimed"],
+        )
+
+        original_password = self.user.password
+
+        StudentService.deactivate_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.user.refresh_from_db()
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.LOCKED,
+        )
+
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(self.user.is_claimed)
+
+        self.assertEqual(
+            self.user.password,
+            original_password,
+        )
+
+        self.assertEqual(self.student.student_id, "STU001")
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_account_operation_rejects_invalid_linked_account_type(self):
+        """Student operations must not administer staff accounts."""
+
+        # Deliberately introduce an invalid legacy relationship
+        # by bypassing normal student provisioning.
+        Student.objects.filter(
+            pk=self.student.pk,
+        ).update(
+            user_id=self.staff.pk,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.deactivate_account(
+                actor=self.admin,
+                student=self.student,
+            )
+
+        self.staff.refresh_from_db()
+
+        self.assertTrue(self.staff.is_active)
+
+        self.assertEqual(
+            self.staff.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+    def test_restore_account_requires_suspended_status(self):
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.restore_account(
+                actor=self.admin,
+                student=self.student,
+            )
+
+        StudentService.suspend_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.SUSPENDED,
+        )
+
+        self.assertFalse(self.user.is_active)
+
+        StudentService.restore_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+        self.assertTrue(self.user.is_active)
+
+        # Administrative restoration must not claim an account
+        # on behalf of the student.
+        self.assertFalse(self.user.is_claimed)

@@ -238,21 +238,21 @@ class StudentService:
     def reject_student(
         *,
         actor: User,
-        student: Student
-        ) -> Student:
+        student: Student,
+    ) -> Student:
         """
-        Rejects a student application.
+        Reject a student's university admission application.
+
+        Authorization is checked before acquiring the database lock.
+        Admission transition validation uses the freshly locked record.
         """
+
+        if not StudentPolicy.can_reject_student(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to reject this student."
+            )
 
         student = StudentService._get_locked_student(student)
-
-        if not StudentPolicy.can_reject_student(
-            actor, student,
-        ):
-            raise PermissionDenied(
-                "You do not have the permission to "
-                "reject this student."
-            )
 
         if student.admission_status == Student.AdmissionStatus.ACCEPTED:
             raise ConflictError(
@@ -260,25 +260,32 @@ class StudentService:
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.REJECTED,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.REJECTED,
         )
-
+        
     @staticmethod
     @transaction.atomic
     def withdraw_student(
         *,
         actor: User,
-        student: Student
+        student: Student,
     ) -> Student:
         """
-        Marks a student application as withdrawn
+        Mark a student's university admission as withdrawn.
+
+        Withdrawal does not delete the student's identity,
+        academic history, or accommodation assignments.
+
+        If withdrawal removes accommodation eligibility,
+        existing active assignments are flagged for review
+        within the same transaction.
         """
-        if not StudentPolicy.can_withdraw_student(
-            actor,
-        ):
+
+        if not StudentPolicy.can_withdraw_student(actor, student):
             raise PermissionDenied(
-                "You do not have the permission to "
-                "withdraw this student"
+                "You do not have permission to withdraw this student."
             )
 
         student = StudentService._get_locked_student(student)
@@ -289,43 +296,46 @@ class StudentService:
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.WITHDRAWN,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.WITHDRAWN,
         )
-
+        
     @staticmethod
     @transaction.atomic
     def set_eligibility(
         *,
         actor: User,
         student: Student,
-        eligibility_status: str
+        eligibility_status: str,
     ) -> Student:
-        """Update the student's accommodation eligibility status."""
-        student = StudentService._get_locked_student(student)
+        """
+        Update the student's administrative housing eligibility.
 
-        if not StudentPolicy.can_set_eligibility(
-            actor,
-            student,
-        ):
+        Losing accommodation eligibility may require an existing
+        assignment to be reviewed by authorized accommodation staff.
+        """
+
+        if not StudentPolicy.can_set_eligibility(actor, student):
             raise PermissionDenied(
                 "You do not have permission to change this "
                 "student's eligibility."
             )
 
-        valid_statuses = {
-            value
-            for value, _ in Student.EligibilityStatus.choices
-        }
-
-        if eligibility_status not in valid_statuses:
+        # Invalid input can be rejected before acquiring a row lock.
+        if eligibility_status not in Student.EligibilityStatus.values:
             raise ValidationError(
                 f"Invalid eligibility status: {eligibility_status}"
             )
 
-        return StudentService._save_housing_status(
-            student, field="eligibility_status", value=eligibility_status,
-        )
+        student = StudentService._get_locked_student(student)
 
+        return StudentService._save_housing_status(
+            student,
+            field="eligibility_status",
+            value=eligibility_status,
+        )
+        
     @staticmethod
     @transaction.atomic
     def activate_account(*, actor: User, student: Student) -> Student:
@@ -373,22 +383,62 @@ class StudentService:
         *,
         expected_status: User.AccountStatus | None = None,
     ) -> Student:
-        """Update both account status fields inside the caller's transaction."""
-        student = StudentService._get_locked_student(student)
-        user = User.objects.select_for_update().get(pk=student.user_id)
+        """
+        Update the linked student's authentication account status.
 
-        if expected_status is not None and user.accountStatus != expected_status:
-            raise ConflictError("Only suspended student accounts can be restored.")
+        The surrounding operation must provide an active transaction.
+
+        Lock the Student first and then the associated User to
+        coordinate with other student and account lifecycle operations.
+
+        Administrative account changes must not alter claim status,
+        passwords, institutional identity, or academic records.
+        """
+
+        student = StudentService._get_locked_student(student)
+
+        try:
+            user = User.objects.select_for_update().get(
+                pk=student.user_id,
+            )
+        except User.DoesNotExist as exc:
+            raise NotFoundError(
+                "The associated student account no longer exists."
+            ) from exc
+
+        # A Student profile must never be used to administer an
+        # account belonging to another institutional account type.
+        if user.account_type != User.AccountType.STUDENT:
+            raise ConflictError(
+                "The linked account is not a student account."
+            )
+
+        if (
+            expected_status is not None
+            and user.accountStatus != expected_status
+        ):
+            raise ConflictError(
+                "Only suspended student accounts can be restored."
+            )
 
         user.accountStatus = status
+
+        # Keep Django's authentication flag synchronized with the
+        # administrative account status.
         user.is_active = status == User.AccountStatus.ACTIVE
 
         try:
-            user.save(update_fields=["is_active", "accountStatus"])
+            user.save(
+                update_fields=[
+                    "is_active",
+                    "accountStatus",
+                ],
+            )
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict) from exc
 
         student.user = user
+
         return student
 
     @staticmethod
@@ -417,3 +467,5 @@ class StudentService:
             .filter(student_id=student_id.strip())
             .first()
         )
+        
+        
