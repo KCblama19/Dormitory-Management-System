@@ -36,21 +36,40 @@ class AcademicYearFormView(AcademicYearAdminMixin, FormView):
     form_class = AcademicYearDetailsForm
     template_name = "profiles/academic_year/form.html"
     success_url = reverse_lazy("profiles:academic-year-list")
+    success_message = "Academic year saved successfully."
 
-    def form_valid(self, form: AcademicYearDetailsForm) -> HttpResponse:
+    def form_valid(
+        self,
+        form: AcademicYearDetailsForm,
+    ) -> HttpResponse:
+        """Save validated calendar details through the domain service."""
+
         try:
             self.save_year(form)
+
         except PermissionDenied as exc:
             raise HttpPermissionDenied(exc.message) from exc
+
         except NotFoundError as exc:
             raise Http404(exc.message) from exc
+
         except (ConflictError, ValidationError) as exc:
+            # Associate service validation errors with their form
+            # fields whenever possible so the user can correct them.
             if isinstance(exc.message, dict):
                 for field, errors in exc.message.items():
-                    form.add_error(field if field in form.fields else None, errors)
+                    form.add_error(
+                        field if field in form.fields else None,
+                        errors,
+                    )
             else:
                 form.add_error(None, exc.message)
+
             return self.form_invalid(form)
+
+        messages.success(self.request, self.success_message)
+
+        return super().form_valid(form)
 
         return super().form_valid(form)
 
@@ -61,8 +80,9 @@ class AcademicYearFormView(AcademicYearAdminMixin, FormView):
 
 class AcademicYearCreateView(AcademicYearFormView):
     """Create an active academic year from its name and dates."""
-
+    
     extra_context = {"title": "Add academic year"}
+    success_message = "Academic year created successfully."
 
     def test_func(self) -> bool:
         return AcademicPolicy.can_create_academic_year(self.request.user)
@@ -75,7 +95,8 @@ class AcademicYearUpdateView(AcademicYearFormView):
     """Edit an academic year's name and dates."""
 
     extra_context = {"title": "Edit academic year"}
-
+    success_message = "Academic year updated successfully."
+    
     @cached_property
     def academic_year(self) -> AcademicYear:
         return get_object_or_404(AcademicYear, pk=self.kwargs["pk"])

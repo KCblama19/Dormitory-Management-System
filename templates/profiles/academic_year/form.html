@@ -1,19 +1,117 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ title }}</title>
-</head>
-<body>
-<main>
-  <h1>{{ title }}</h1>
-  <form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Save academic year</button>
-    <a href="{% url 'profiles:academic-year-list' %}">Cancel</a>
-  </form>
-</main>
-</body>
-</html>
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% url "profiles:academic-year-list" as academic_years_url %}
+
+    {% include "includes/breadcrumbs.html" with parent_label="Academic years" parent_url=academic_years_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Configure the name and dates of an academic period.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="academic-year-details-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="academic-year-details-heading">
+                        Academic year details
+                    </h2>
+
+                    <p>
+                        Define the calendar period used for
+                        institutional academic records.
+                    </p>
+
+                </div>
+
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
+
+                    {% include "includes/form_field.html" with field=form.start_date only %}
+
+                    {% include "includes/form_field.html" with field=form.end_date only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-4 text-muted small">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Academic year status is managed separately
+                        from calendar details.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{% url 'profiles:academic-year-list' %}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button type="submit" class="btn btn-primary">
+
+                    Save academic year
+
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}
