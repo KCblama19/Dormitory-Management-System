@@ -48,6 +48,29 @@ class AcademicPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and academic_year is not None
         )
+        
+        
+    @classmethod
+    def can_delete_academic_year(cls, actor, academic_year):
+        """Restrict permanent calendar removal to global administrators."""
+        return (
+            cls.is_global_admin(actor)
+            and academic_year is not None
+        )
+    
+    # ---------------------------------------------------------
+    # Academic Catalog
+    # ---------------------------------------------------------
+
+    @classmethod
+    def can_manage_academic_catalog(cls, actor):
+        """
+        Restrict academic catalog administration to global admins.
+
+        The same authority applies to degrees, departments,
+        majors and academic programs.
+        """
+        return cls.is_global_admin(actor)
 
     # ---------------------------------------------------------
     # Enrollment

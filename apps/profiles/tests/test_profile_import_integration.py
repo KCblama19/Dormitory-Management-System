@@ -9,7 +9,7 @@ from django.test import RequestFactory, TestCase
 
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied, ValidationError
-from apps.profiles.academic_catalog.admin import DegreeAdmin, register_academic_catalog
+from apps.profiles.academic_catalog.admin import register_academic_catalog
 from apps.profiles.bulk_import.service import ROW_FORMS, ProfilesImportService
 from apps.profiles.bulk_import.tabular import ImportRow
 from apps.profiles.student.models.degree import Degree
@@ -29,15 +29,51 @@ class AcademicCatalogTests(TestCase):
         for model in (Degree, Department, Major, Program):
             self.assertTrue(site.is_registered(model))
 
-    def test_admin_role_required_for_catalog_changes(self):
-        model_admin = DegreeAdmin(Degree, AdminSite(name="academic_catalog_tests"))
+    def test_catalog_admin_is_read_only(self):
+
+        site = AdminSite(name="academic_catalog_tests")
+        register_academic_catalog(site)
+
         request = RequestFactory().post("/")
-        request.user = actor(User.AccountType.STAFF)
-        self.assertFalse(model_admin.has_add_permission(request))
-        request.user = actor(User.AccountType.ADMIN)
-        self.assertTrue(model_admin.has_add_permission(request))
-        request.user.accountStatus = User.AccountStatus.LOCKED
-        self.assertFalse(model_admin.has_change_permission(request))
+
+        for model in (Degree, Department, Major, Program):
+
+            model_admin = site.get_model_admin(model)
+
+            for role in (
+                User.AccountType.ADMIN,
+                User.AccountType.STAFF,
+                User.AccountType.STUDENT,
+            ):
+                with self.subTest(
+                    model=model.__name__,
+                    role=role,
+                ):
+                    request.user = actor(role)
+
+                    self.assertEqual(
+                        model_admin.has_view_permission(request),
+                        role == User.AccountType.ADMIN,
+                    )
+
+                    self.assertFalse(
+                        model_admin.has_add_permission(request)
+                    )
+
+                    self.assertFalse(
+                        model_admin.has_change_permission(request)
+                    )
+
+                    self.assertFalse(
+                        model_admin.has_delete_permission(request)
+                    )
+
+            request.user = actor(User.AccountType.ADMIN)
+            request.user.accountStatus = User.AccountStatus.LOCKED
+
+            self.assertFalse(
+                model_admin.has_view_permission(request)
+            )
 
     def test_inactive_department_hides_program_for_new_enrollment(self):
         department = Department.objects.create(code="SOC", name="Social Sciences")

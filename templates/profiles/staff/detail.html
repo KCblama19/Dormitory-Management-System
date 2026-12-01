@@ -1,0 +1,25 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ staff_member.full_name }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "profiles:staff-list" as list_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Staff" parent_url=list_url current_label=staff_member.full_name only %}
+{% endblock %}
+
+{% block content %}
+    <section class="dms-panel p-3 p-lg-4">
+        <header class="mb-4">
+            <h1 class="dms-page-title">{{ staff_member.full_name }}</h1>
+            <p class="text-muted mb-0">{{ staff_member.staff_id }}</p>
+        </header>
+
+        <dl class="row g-3 mb-0">
+            {% include "includes/detail_field.html" with label="Role" value=staff_member.get_role_display only %}
+            {% include "includes/detail_field.html" with label="Building" value=staff_member.building.name only %}
+            {% include "includes/detail_field.html" with label="Campus" value=staff_member.building.campus.name only %}
+            {% include "includes/detail_field.html" with label="Profile status" value=staff_member.get_status_display only %}
+            {% include "includes/detail_field.html" with label="Account status" value=staff_member.user.get_accountStatus_display only %}
+        </dl>
+    </section>
+{% endblock %}

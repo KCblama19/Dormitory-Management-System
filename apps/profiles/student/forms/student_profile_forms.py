@@ -25,14 +25,180 @@ class CreateStudentProfileForm(StyledFormMixin, forms.ModelForm):
             account_type=User.AccountType.STUDENT, student__isnull=True,
         )
 
-
 class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
-    """Only ordinary personal details can be edited by the student."""
+    """Allow students to edit ordinary personal profile information."""
 
     class Meta:
         model = Student
-        fields = ("first_name", "middle_name", "last_name", "nationality", "bio")
 
+        fields = ("bio",)
 
+        widgets = {
+            "bio": forms.Textarea(
+                attrs={
+                    "rows": 4,
+                    "maxlength": 300,
+                    "placeholder": "Write a short introduction.",
+                },
+            ),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        errors = []
+
+        # Reject manually submitted nationality values when the
+        # current form does not permit nationality corrections.
+        if (
+            "nationality" not in self.fields
+            and self.add_prefix("nationality") in self.data
+        ):
+            errors.append(
+                forms.ValidationError(
+                    "Nationality can only be changed by a "
+                    "university administrator.",
+                    code="protected_nationality",
+                )
+            )
+
+        # Institutional names are protected even when a student
+        # manually includes these fields in a POST request.
+        protected_name_fields = (
+            "first_name",
+            "middle_name",
+            "last_name",
+        )
+
+        if any(
+            field_name not in self.fields
+            and self.add_prefix(field_name) in self.data
+            for field_name in protected_name_fields
+        ):
+            errors.append(
+                forms.ValidationError(
+                    "Institutional names can only be changed by "
+                    "a university administrator.",
+                    code="protected_student_name",
+                )
+            )
+
+        if errors:
+            raise forms.ValidationError(errors)
+
+        return cleaned_data
+    
+class AdminEditStudentProfileForm(EditStudentProfileForm):
+    """Allow administrators to correct institutional names and nationality."""
+
+    class Meta(EditStudentProfileForm.Meta):
+        fields = (
+            "first_name",
+            "middle_name",
+            "last_name",
+            "nationality",
+            "bio",
+        )
+
+        help_texts = {
+            "nationality": (
+                "Use the student's verified institutional records. "
+                "Changing between domestic and international "
+                "nationality classifications may require an "
+                "accommodation assignment review."
+            ),
+        }
+        
 class ChangeStudentEligibilityForm(OperationForm):
-    eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)
+    """Validate an administrative housing eligibility decision."""
+
+    eligibility_status = forms.ChoiceField(
+        label="New housing eligibility",
+        choices=Student.EligibilityStatus.choices,
+        help_text=(
+            "Select the student's administrative accommodation "
+            "eligibility status."
+        ),
+    )
+
+    expected_eligibility_status = forms.ChoiceField(
+        choices=Student.EligibilityStatus.choices,
+        widget=forms.HiddenInput(),
+    )
+   
+class ChangeStudentAccountStatusForm(OperationForm):
+    """Validate the account state observed during confirmation."""
+
+    expected_account_status = forms.ChoiceField(
+        choices=User.AccountStatus.choices,
+        widget=forms.HiddenInput(),
+    )
+     
+class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
+    """Validate administrative student directory filters."""
+
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "type": "search",
+                "placeholder": "Search by name, student ID or email",
+                "autocomplete": "off",
+            },
+        ),
+    )
+
+    admission_status = forms.ChoiceField(
+        label="Admission status",
+        required=False,
+        choices=[
+            ("", "All admission statuses"),
+            *Student.AdmissionStatus.choices,
+        ],
+    )
+
+    eligibility_status = forms.ChoiceField(
+        label="Housing eligibility",
+        required=False,
+        choices=[
+            ("", "All eligibility statuses"),
+            *Student.EligibilityStatus.choices,
+        ],
+    )
+
+    account_status = forms.ChoiceField(
+        label="Account status",
+        required=False,
+        choices=[
+            ("", "All account statuses"),
+            *User.AccountStatus.choices,
+        ],
+    )
+
+    claim_status = forms.ChoiceField(
+        label="Account claim status",
+        required=False,
+        choices=[
+            ("", "All claim statuses"),
+            ("claimed", "Claimed"),
+            ("unclaimed", "Unclaimed"),
+        ],
+    )
+    
+class DeleteStudentIdentityForm(OperationForm):
+    """Require explicit confirmation of permanent identity removal."""
+
+    confirmation_student_id = forms.CharField(
+        label="Confirm student ID",
+        max_length=10,
+        strip=True,
+        help_text="Enter the student's institutional ID to confirm deletion.",
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Enter student ID",
+            },
+        ),
+    )  

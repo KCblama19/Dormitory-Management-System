@@ -1,0 +1,88 @@
+
+<section
+    class="dms-panel h-100"
+    id="eligibility-management"
+    aria-labelledby="eligibility-management-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h3
+                class="dms-panel-title"
+                id="eligibility-management-heading"
+            >
+                <i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>
+                Housing eligibility management
+            </h3>
+
+            <p class="dms-panel-description">
+                Manage the student's administrative
+                accommodation eligibility.
+            </p>
+        </div>
+
+        {% include "includes/record_action.html" with modal_id="studentEligibilityModal" icon="bi-pencil-square" label="Change housing eligibility" only %}
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+
+            <span class="small text-muted">
+                Current eligibility
+            </span>
+
+            {% include "profiles/students/includes/status_fields.html" with student=student kind="eligibility" only %}
+
+        </div>
+
+
+        {% if student.eligibility_status == "PENDING" %}
+
+            <p class="mb-0">
+                The student's accommodation eligibility
+                has not yet been determined.
+            </p>
+
+        {% elif student.eligibility_status == "ELIGIBLE" %}
+
+            <p class="mb-0">
+                The student is administratively eligible
+                for accommodation. Additional booking and
+                allocation requirements still apply.
+            </p>
+
+        {% elif student.eligibility_status == "INELIGIBLE" %}
+
+            <p class="mb-0">
+                The student does not currently qualify
+                for accommodation.
+            </p>
+
+        {% elif student.eligibility_status == "SUSPENDED" %}
+
+            <p class="mb-0">
+                The student's accommodation eligibility
+                is currently suspended.
+            </p>
+
+        {% endif %}
+
+
+        <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+            <p class="mb-0">
+                Eligibility changes do not automatically modify
+                university admission or authentication account status.
+            </p>
+
+        </div>
+
+    </div>
+
+</section>

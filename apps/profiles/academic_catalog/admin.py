@@ -9,25 +9,45 @@ from apps.profiles.student.models.program import Program
 
 
 class AcademicCatalogAdmin(admin.ModelAdmin):
-    """Apply the project's academic authorization to Django admin operations."""
+    """
+    Provide read-only academic catalog inspection in Django admin.
+
+    All operational changes must use the dedicated workspace,
+    which delegates writes to the academic catalog services.
+    """
+
+    actions = None
 
     def has_module_permission(self, request: HttpRequest) -> bool:
         return AcademicPolicy.is_global_admin(request.user)
 
-    def has_view_permission(self, request: HttpRequest, obj=None) -> bool:
+    def has_view_permission(
+        self,
+        request: HttpRequest,
+        obj=None,
+    ) -> bool:
         return AcademicPolicy.is_global_admin(request.user)
 
-    def has_add_permission(self, request: HttpRequest) -> bool:
-        return AcademicPolicy.is_global_admin(request.user)
-
-    def has_change_permission(self, request: HttpRequest, obj=None) -> bool:
-        return AcademicPolicy.is_global_admin(request.user)
-
-    def has_delete_permission(self, request: HttpRequest, obj=None) -> bool:
-        # Retire catalog records with is_active rather than deleting history.
+    def has_add_permission(
+        self,
+        request: HttpRequest,
+    ) -> bool:
         return False
 
+    def has_change_permission(
+        self,
+        request: HttpRequest,
+        obj=None,
+    ) -> bool:
+        return False
 
+    def has_delete_permission(
+        self,
+        request: HttpRequest,
+        obj=None,
+    ) -> bool:
+        return False
+    
 class DegreeAdmin(AcademicCatalogAdmin):
     list_display = ("code", "name", "academic_level", "duration_years", "is_active")
     list_filter = ("academic_level", "is_active")

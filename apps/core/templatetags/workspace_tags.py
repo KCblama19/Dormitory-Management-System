@@ -7,7 +7,7 @@ the workspace should present itself to the current user.
 These helpers control presentation only. Domain views,
 policies, and services remain responsible for authorization.
 """
-from datetime import datetime
+from datetime import datetime, timezone as datetime_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.utils import timezone
@@ -16,7 +16,11 @@ from django import template
 from django.template import Context
 
 from apps.core.policies.base import BasePolicy
-
+from apps.core.policies import (
+    AccommodationPolicy,
+    AcademicPolicy,
+    StaffPolicy,
+)
 
 register = template.Library()
 
@@ -51,6 +55,85 @@ def get_workspace_navigation(context: Context) -> dict:
         ),
         "academic_years_current": (
             current_view == "profiles:academic-year-list"
+        ),
+        "show_universities": AccommodationPolicy.can_view_universities(actor),
+
+        "universities_active": current_view.startswith(
+            "university:university-"
+        ),
+
+        "universities_current": (
+            current_view == "university:university-list"
+        ),
+        "show_degrees": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "degrees_active": current_view.startswith(
+            "profiles:degree-"
+        ),
+
+        "degrees_current": (
+            current_view == "profiles:degree-list"
+        ),
+        
+        "show_departments": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "departments_active": current_view.startswith(
+            "profiles:department-"
+        ),
+
+        "departments_current": (
+            current_view == "profiles:department-list"
+        ),
+        "show_majors": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "majors_active": current_view.startswith(
+            "profiles:major-"
+        ),
+
+        "majors_current": (
+            current_view == "profiles:major-list"
+        ),
+        
+        "show_programs": AcademicPolicy.can_manage_academic_catalog(actor),
+
+        "programs_active": current_view.startswith(
+            "profiles:program-"
+        ),
+
+        "programs_current": (
+            current_view == "profiles:program-list"
+        ),
+                "show_students": BasePolicy.is_global_admin(actor),
+
+        "students_active": current_view.startswith(
+            "profiles:student-"
+        ),
+
+        "students_current": (
+            current_view == "profiles:student-list"
+        ),
+                "show_my_profile": (
+            BasePolicy.is_student_account(actor)
+            and getattr(actor, "student", None) is not None
+        ),
+
+        "my_profile_current": (
+            current_view == "profiles:student-detail"
+        ),
+
+        "my_profile_active": current_view in {
+            "profiles:student-self",
+            "profiles:student-detail",
+            "profiles:student-update",
+        },
+                "show_staff": StaffPolicy.can_view_staff(actor),
+
+        "staff_active": current_view.startswith(
+            "profiles:staff-"
+        ),
+
+        "staff_current": (
+            current_view == "profiles:staff-list"
         ),
     }
 
@@ -119,3 +202,69 @@ def get_workspace_date(building=None) -> dict:
         "timezone": str(display_timezone),
         "source": timezone_source,
     }
+    
+@register.simple_tag
+def format_campus_arrival(
+    value: datetime | None,
+    campus,
+) -> str:
+    """
+    Format an actual arrival timestamp in its campus timezone.
+
+    Formatting is performed here so Django's template timezone
+    conversion cannot inadvertently change the displayed timezone.
+
+    Invalid campus timezone configuration falls back to UTC.
+    Naive timestamps are displayed without inventing a timezone.
+    """
+
+    if value is None:
+        return "Not recorded"
+
+    if timezone.is_naive(value):
+        return (
+            f"{value:%d %b %Y, %H:%M:%S} "
+            "(Timezone unspecified)"
+        )
+
+    timezone_name = getattr(campus, "timezone", None)
+
+    try:
+        if not timezone_name:
+            raise ValueError("Campus timezone is missing.")
+
+        campus_timezone = ZoneInfo(timezone_name)
+        zone_label = timezone_name
+
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        campus_timezone = datetime_timezone.utc
+        zone_label = "UTC fallback"
+
+    local_value = timezone.localtime(
+        value,
+        timezone=campus_timezone,
+    )
+
+    return (
+        f"{local_value:%d %b %Y, %H:%M:%S} "
+        f"({zone_label}, UTC{local_value:%z})"
+    )
+   
+@register.simple_tag
+def history_page_url(
+    request,
+    page_parameter: str,
+    page_number: int,
+    section_id: str,
+) -> str:
+    """
+    Build a history pagination URL without losing other query parameters.
+
+    Each history section controls its own page parameter while
+    preserving the state of the other sections.
+    """
+
+    parameters = request.GET.copy()
+    parameters[page_parameter] = str(page_number)
+
+    return f"?{parameters.urlencode()}#{section_id}" 

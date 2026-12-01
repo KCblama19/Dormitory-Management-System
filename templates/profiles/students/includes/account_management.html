@@ -1,0 +1,82 @@
+
+<section
+    class="dms-panel h-100"
+    id="account-management"
+    aria-labelledby="account-management-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h3
+                class="dms-panel-title"
+                id="account-management-heading"
+            >
+                <i class="bi bi-shield-lock me-2" aria-hidden="true"></i>
+                Account management
+            </h3>
+
+            <p class="dms-panel-description">
+                Manage administrative authentication restrictions.
+            </p>
+        </div>
+
+        {% include "profiles/students/includes/status_fields.html" with student=student kind="account" only %}
+
+    </div>
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <dl class="row g-3 mb-4">
+
+            {% include "includes/detail_field.html" with label="Account claimed" value=student.user.is_claimed|yesno:"Yes,No" only %}
+
+            {% include "includes/detail_field.html" with label="Authentication flag" value=student.user.is_active|yesno:"Enabled,Disabled" only %}
+
+        </dl>
+
+        {% if account_actions %}
+
+            <div class="d-flex flex-wrap gap-2">
+
+                {% for action in account_actions %}
+
+                    <button
+                        type="button"
+                        class="btn {{ action.trigger_class }}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#{{ action.modal_id }}"
+                        aria-controls="{{ action.modal_id }}"
+                    >
+                        <i class="bi {{ action.icon }} me-1" aria-hidden="true"></i>
+                        {{ action.label }}
+                    </button>
+
+                {% endfor %}
+
+            </div>
+
+        {% else %}
+
+            <p class="small text-muted mb-0">
+                No account operations are currently available.
+                Review the linked authentication account.
+            </p>
+
+        {% endif %}
+
+        <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+            <p class="mb-0">
+                Account restrictions affect authentication.
+                They do not automatically change admission,
+                housing eligibility or accommodation assignments.
+            </p>
+
+        </div>
+
+    </div>
+
+</section>

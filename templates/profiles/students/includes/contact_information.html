@@ -1,0 +1,55 @@
+
+<section
+    class="dms-panel h-100"
+    id="contact-information"
+    aria-labelledby="contact-information-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+
+            <h2
+                class="dms-panel-title"
+                id="contact-information-heading"
+            >
+                <i class="bi bi-person-lines-fill me-2" aria-hidden="true"></i>
+                Contact and record information
+            </h2>
+
+            <p class="dms-panel-description">
+                Institutional identity and registered contact details.
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <dl class="row g-4 mb-0">
+
+            {% include "includes/detail_field.html" with label="Student ID" value=student.student_id column_class="col-12" only %}
+
+            {% include "includes/detail_field.html" with label="Email address" value=student.user.email column_class="col-12" only %}
+
+            {% include "includes/detail_field.html" with label="Phone number" value=student.user.phone_number column_class="col-12" only %}
+
+        </dl>
+
+
+        <hr class="my-4">
+
+
+        <dl class="row g-3 mb-0">
+
+            {% include "includes/detail_field.html" with label="Profile created" value=student.created_at|date:"j F Y" only %}
+
+            {% include "includes/detail_field.html" with label="Last profile update" value=student.updated_at|date:"j F Y" only %}
+
+        </dl>
+
+    </div>
+
+</section>

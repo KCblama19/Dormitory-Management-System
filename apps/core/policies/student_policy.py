@@ -151,3 +151,38 @@ class StudentPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and student is not None
         )
+        
+    @classmethod
+    def can_change_student_name(cls, actor, student):
+        """Restrict institutional name corrections to global administrators."""
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+        )
+        
+    @classmethod
+    def can_change_nationality(cls, actor, student):
+        """
+        Restrict nationality corrections to global administrators.
+
+        Nationality influences accommodation population rules,
+        so it is not an ordinary self-service profile field.
+        """
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+        )
+
+    @classmethod
+    def can_delete_student(cls, actor, student) -> bool:
+        """Permanent identity removal is a global administrator operation."""
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+            and student.user_id != actor.pk
+        )
+        
+        

@@ -4,6 +4,7 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from apps.core.db.locking import get_locked_instance
 
 from apps.core.exceptions import (
     ConflictError,
@@ -13,6 +14,7 @@ from apps.core.exceptions import (
 )
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
+from django.db.models.deletion import ProtectedError, RestrictedError
 
 
 class AcademicYearService:
@@ -115,6 +117,88 @@ class AcademicYearService:
         AcademicYearService._make_current(year)
         return year
 
+    @staticmethod
+    @transaction.atomic
+    def delete(
+        *,
+        actor: AbstractBaseUser,
+        academic_year: AcademicYear,
+    ) -> None:
+        """Delete an inactive academic year without academic history."""
+
+        if not AcademicPolicy.can_delete_academic_year(
+            actor,
+            academic_year,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to delete academic years."
+            )
+
+        year = AcademicYearService._lock(academic_year)
+
+        if year.is_current:
+            raise ConflictError(
+                "The current academic year cannot be deleted."
+            )
+
+        if year.is_active:
+            raise ConflictError(
+                "Deactivate the academic year before deleting it."
+            )
+
+        if (
+            year.student_enrollments.exists()
+            or year.campus_assignments.exists()
+        ):
+            raise ConflictError(
+                "An academic year with enrollment or campus "
+                "assignment records cannot be deleted."
+            )
+
+        try:
+            year.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This academic year is referenced by other records."
+            ) from exc
+    
+    @staticmethod
+    def lock_for_reference(
+        academic_year: AcademicYear,
+        *,
+        require_active: bool = False,
+    ) -> AcademicYear:
+        """
+        Protect an academic year while another record references it.
+
+        The caller must already own an active transaction. The shared
+        lock remains held until that transaction finishes.
+        """
+
+        try:
+            year = get_locked_instance(
+                AcademicYear,
+                academic_year.pk,
+                mode="shared",
+            )
+
+        except AcademicYear.DoesNotExist as exc:
+            raise ValidationError({
+                "academic_year": [
+                    "The selected academic year no longer exists.",
+                ],
+            }) from exc
+
+        if require_active and not year.is_active:
+            raise ValidationError({
+                "academic_year": [
+                    "Select an active academic year.",
+                ],
+            })
+
+        return year
+       
     @staticmethod
     def _lock(academic_year: AcademicYear) -> AcademicYear:
         """Reload the target inside the caller's transaction and lock its row."""

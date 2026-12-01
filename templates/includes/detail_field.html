@@ -1,0 +1,18 @@
+{% comment %}
+    Display a read-only field inside a definition list.
+
+    The caller supplies the label and value. Missing values
+    are displayed explicitly rather than leaving blank spaces.
+{% endcomment %}
+
+<div class="{{ column_class|default:'col-12 col-sm-6' }}">
+
+    <dt class="small text-muted fw-normal mb-1">
+        {{ label }}
+    </dt>
+
+    <dd class="fw-medium text-break mb-0">
+        {{ value|default_if_none:""|default:"Not recorded" }}
+    </dd>
+
+</div>

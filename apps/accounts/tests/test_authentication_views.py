@@ -190,3 +190,109 @@ class AuthenticationViewTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertIn(SESSION_KEY, client.session)
+        
+
+    def test_valid_credentials_receive_relevant_restriction_message(self):
+        """Correct credentials should receive meaningful account feedback."""
+
+        status = User.AccountStatus
+
+        cases = (
+            (status.LOCKED, False, True, "account_locked"),
+            (status.SUSPENDED, False, True, "account_suspended"),
+            (status.ACTIVE, False, True, "authentication_disabled"),
+            (status.ACTIVE, True, False, "account_not_claimed"),
+        )
+
+        for account_status, is_active, is_claimed, expected_code in cases:
+
+            with self.subTest(code=expected_code):
+
+                User.objects.filter(pk=self.admin.pk).update(
+                    accountStatus=account_status,
+                    is_active=is_active,
+                    is_claimed=is_claimed,
+                )
+
+                response = self.client.post(
+                    self.login_url,
+                    self.login_data(),
+                )
+
+                self.assertEqual(response.status_code, 200)
+
+                errors = (
+                    response.context["form"]
+                    .non_field_errors()
+                    .as_data()
+                )
+
+                self.assertEqual(errors[0].code, expected_code)
+
+                self.assertNotIn(
+                    SESSION_KEY,
+                    self.client.session,
+                )
+
+    def test_incorrect_password_does_not_disclose_account_status(self):
+        """Account restrictions must not be exposed to unauthorized users."""
+
+        for status in User.AccountStatus.values:
+
+            with self.subTest(status=status):
+
+                User.objects.filter(pk=self.admin.pk).update(
+                    accountStatus=status,
+                    is_active=status == User.AccountStatus.ACTIVE,
+                )
+
+                response = self.client.post(
+                    self.login_url,
+                    self.login_data(
+                        password="IncorrectPassword123!",
+                    ),
+                )
+
+                self.assertEqual(response.status_code, 200)
+
+                errors = (
+                    response.context["form"]
+                    .non_field_errors()
+                    .as_data()
+                )
+
+                self.assertEqual(
+                    errors[0].code,
+                    "invalid_credentials",
+                )
+
+                self.assertContains(
+                    response,
+                    "Invalid account identifier or password.",
+                )
+
+                self.assertNotIn(
+                    SESSION_KEY,
+                    self.client.session,
+                )
+
+    def test_unknown_identifier_receives_generic_credentials_error(self):
+
+        response = self.client.post(
+            self.login_url,
+            self.login_data(
+                identifier="unknown-account@example.com",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertContains(
+            response,
+            "Invalid account identifier or password.",
+        )
+
+        self.assertNotIn(
+            SESSION_KEY,
+            self.client.session,
+        )

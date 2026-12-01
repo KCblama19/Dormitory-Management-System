@@ -17,6 +17,7 @@ from apps.profiles.views.student.academic_year_views import (
     AcademicYearCreateView,
     AcademicYearStatusView,
     AcademicYearUpdateView,
+    AcademicYearDeleteView,
 )
 
 # Student views
@@ -28,6 +29,8 @@ from apps.profiles.views.student.student_views import (
     StudentSelfView,
     StudentStatusView,
     StudentUpdateView,
+    StudentAdmissionConfirmationView,
+    StudentDeleteView,
 )
 
 # Staff views
@@ -59,6 +62,39 @@ from apps.profiles.views.student.campus_assignment_views import (
     CampusAssignmentEndView,
     CampusAssignmentListView,
     CampusAssignmentTransferView,
+)
+
+# Academic Catalog views
+from apps.profiles.academic_catalog.degree_views import (
+    DegreeCreateView,
+    DegreeDeleteView,
+    DegreeListView,
+    DegreeStatusView,
+    DegreeUpdateView,
+)
+
+from apps.profiles.academic_catalog.department_views import (
+    DepartmentCreateView,
+    DepartmentDeleteView,
+    DepartmentListView,
+    DepartmentStatusView,
+    DepartmentUpdateView,
+)
+
+from apps.profiles.academic_catalog.major_views import (
+    MajorCreateView,
+    MajorDeleteView,
+    MajorListView,
+    MajorStatusView,
+    MajorUpdateView,
+)
+
+from apps.profiles.academic_catalog.program_views import (
+    ProgramCreateView,
+    ProgramDeleteView,
+    ProgramListView,
+    ProgramStatusView,
+    ProgramUpdateView,
 )
 
 
@@ -103,6 +139,151 @@ urlpatterns = [
         AcademicYearStatusView.as_view(action="set-current"),
         name="academic-year-set-current",
     ),
+    path(
+        "academic-years/<int:pk>/delete/",
+        AcademicYearDeleteView.as_view(),
+        name="academic-year-delete",
+    ),
+    
+    # =========================================================
+    # DEGREE MANAGEMENT
+    # =========================================================
+
+    path(
+        "degrees/",
+        DegreeListView.as_view(),
+        name="degree-list",
+    ),
+    path(
+        "degrees/new/",
+        DegreeCreateView.as_view(),
+        name="degree-create",
+    ),
+    path(
+        "degrees/<int:pk>/edit/",
+        DegreeUpdateView.as_view(),
+        name="degree-update",
+    ),
+    path(
+        "degrees/<int:pk>/activate/",
+        DegreeStatusView.as_view(action="activate"),
+        name="degree-activate",
+    ),
+    path(
+        "degrees/<int:pk>/deactivate/",
+        DegreeStatusView.as_view(action="deactivate"),
+        name="degree-deactivate",
+    ),
+    path(
+        "degrees/<int:pk>/delete/",
+        DegreeDeleteView.as_view(),
+        name="degree-delete",
+    ),
+    
+    # =========================================================
+    # DEPARTMENT MANAGEMENT
+    # =========================================================
+
+    path(
+        "departments/",
+        DepartmentListView.as_view(),
+        name="department-list",
+    ),
+    path(
+        "departments/new/",
+        DepartmentCreateView.as_view(),
+        name="department-create",
+    ),
+    path(
+        "departments/<int:pk>/edit/",
+        DepartmentUpdateView.as_view(),
+        name="department-update",
+    ),
+    path(
+        "departments/<int:pk>/activate/",
+        DepartmentStatusView.as_view(action="activate"),
+        name="department-activate",
+    ),
+    path(
+        "departments/<int:pk>/deactivate/",
+        DepartmentStatusView.as_view(action="deactivate"),
+        name="department-deactivate",
+    ),
+    path(
+        "departments/<int:pk>/delete/",
+        DepartmentDeleteView.as_view(),
+        name="department-delete",
+    ),
+    
+    # =========================================================
+    # MAJOR MANAGEMENT
+    # =========================================================
+
+    path(
+        "majors/",
+        MajorListView.as_view(),
+        name="major-list",
+    ),
+    path(
+        "majors/new/",
+        MajorCreateView.as_view(),
+        name="major-create",
+    ),
+    path(
+        "majors/<int:pk>/edit/",
+        MajorUpdateView.as_view(),
+        name="major-update",
+    ),
+    path(
+        "majors/<int:pk>/activate/",
+        MajorStatusView.as_view(action="activate"),
+        name="major-activate",
+    ),
+    path(
+        "majors/<int:pk>/deactivate/",
+        MajorStatusView.as_view(action="deactivate"),
+        name="major-deactivate",
+    ),
+    path(
+        "majors/<int:pk>/delete/",
+        MajorDeleteView.as_view(),
+        name="major-delete",
+    ),
+    
+    # =========================================================
+    # PROGRAM MANAGEMENT
+    # =========================================================
+
+    path(
+        "programs/",
+        ProgramListView.as_view(),
+        name="program-list",
+    ),
+    path(
+        "programs/new/",
+        ProgramCreateView.as_view(),
+        name="program-create",
+    ),
+    path(
+        "programs/<int:pk>/edit/",
+        ProgramUpdateView.as_view(),
+        name="program-update",
+    ),
+    path(
+        "programs/<int:pk>/activate/",
+        ProgramStatusView.as_view(action="activate"),
+        name="program-activate",
+    ),
+    path(
+        "programs/<int:pk>/deactivate/",
+        ProgramStatusView.as_view(action="deactivate"),
+        name="program-deactivate",
+    ),
+    path(
+        "programs/<int:pk>/delete/",
+        ProgramDeleteView.as_view(),
+        name="program-delete",
+    ),
 
     # =========================================================
     # STUDENT MANAGEMENT
@@ -141,6 +322,11 @@ urlpatterns = [
         StudentEligibilityView.as_view(),
         name="student-eligibility",
     ),
+        path(
+        "<int:pk>/delete/",
+        StudentDeleteView.as_view(),
+        name="student-delete",
+    ),
 
     # Student admission operations
     path(
@@ -157,6 +343,11 @@ urlpatterns = [
         "<int:pk>/withdraw/",
         StudentStatusView.as_view(action="withdraw"),
         name="student-withdraw",
+    ),
+        path(
+        "<int:pk>/admission/<str:action>/confirm/",
+        StudentAdmissionConfirmationView.as_view(),
+        name="student-admission-confirm",
     ),
 
     # Student account operations

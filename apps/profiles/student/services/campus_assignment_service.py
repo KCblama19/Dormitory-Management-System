@@ -11,6 +11,9 @@ from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.academic_year_service import (
+    AcademicYearService,
+)
 
 
 class CampusAssignmentService:
@@ -34,8 +37,10 @@ class CampusAssignmentService:
 
         CampusAssignmentService._lock_student(student.pk)
         CampusAssignmentService._validate_arrival(campus_arrival_date)
-        if not AcademicYear.objects.active().filter(pk=academic_year.pk).exists():
-            raise ValidationError({"academic_year": ["Select an active academic year."]})
+        academic_year = AcademicYearService.lock_for_reference(
+            academic_year,
+            require_active=True,
+        )
         if not Campus.objects.active().filter(pk=campus.pk).exists():
             raise ValidationError({"campus": ["Select an active campus."]})
 

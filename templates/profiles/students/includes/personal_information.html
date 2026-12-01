@@ -1,0 +1,75 @@
+
+<section
+    class="dms-panel h-100"
+    id="personal-information"
+    aria-labelledby="personal-information-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+
+            <h2
+                class="dms-panel-title"
+                id="personal-information-heading"
+            >
+                <i class="bi bi-person me-2" aria-hidden="true"></i>
+                Personal information
+            </h2>
+
+            <p class="dms-panel-description">
+                Personal identity associated with the student profile.
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <dl class="row g-4 mb-0">
+
+            {% include "includes/detail_field.html" with label="First name" value=student.first_name only %}
+
+            {% include "includes/detail_field.html" with label="Last name" value=student.last_name only %}
+
+            {% include "includes/detail_field.html" with label="Middle name" value=student.middle_name|default:"Not provided" only %}
+
+            {% include "includes/detail_field.html" with label="Gender" value=student.gender.name only %}
+
+            {% include "includes/detail_field.html" with label="Date of birth" value=student.user.date_of_birth|date:"j F Y" only %}
+
+            {% include "includes/detail_field.html" with label="Nationality" value=student.nationality.name only %}
+
+        </dl>
+
+
+        <hr class="my-4">
+
+
+        <div>
+
+            <h3 class="fs-6 fw-semibold mb-2">
+                About the student
+            </h3>
+
+            {% if student.bio %}
+
+                <p class="text-break mb-0">
+                    {{ student.bio|linebreaksbr }}
+                </p>
+
+            {% else %}
+
+                <p class="small text-muted mb-0">
+                    No biography provided.
+                </p>
+
+            {% endif %}
+
+        </div>
+
+    </div>
+
+</section>

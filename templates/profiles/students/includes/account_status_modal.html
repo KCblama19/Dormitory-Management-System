@@ -1,0 +1,108 @@
+
+<div
+    class="modal fade"
+    id="{{ action.modal_id }}"
+    tabindex="-1"
+    aria-labelledby="{{ action.modal_id }}Title"
+    aria-describedby="{{ action.modal_id }}Description"
+    aria-hidden="true"
+>
+
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+
+        <form
+            method="post"
+            action="{% url action.url_name student.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
+            class="modal-content"
+        >
+
+            {% csrf_token %}
+
+            <!-- The service compares this value against the locked account. -->
+            <input
+                type="hidden"
+                name="expected_account_status"
+                value="{{ student.user.accountStatus }}"
+            >
+
+            <div class="modal-header">
+
+                <h2
+                    class="modal-title fs-5"
+                    id="{{ action.modal_id }}Title"
+                >
+                    {{ action.label }}?
+                </h2>
+
+                <button
+                    type="button"
+                    class="btn-close"
+                    data-bs-dismiss="modal"
+                    aria-label="Close"
+                ></button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <dl class="row g-3 mb-4">
+
+                    {% include "includes/detail_field.html" with label="Student" value=student.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Student ID" value=student.student_id only %}
+
+                    {% include "includes/detail_field.html" with label="Current account status" value=student.user.get_accountStatus_display only %}
+
+                    {% include "includes/detail_field.html" with label="Requested account status" value=action.target_status only %}
+
+                </dl>
+
+                <p
+                    id="{{ action.modal_id }}Description"
+                    class="mb-3"
+                >
+                    {{ action.description }}
+                </p>
+
+                {% if action.key == "deactivate-account" or action.key == "suspend-account" %}
+
+                    <div class="alert alert-warning mb-0">
+
+                        <i
+                            class="bi bi-exclamation-triangle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        The student will be unable to sign in
+                        while this restriction remains in effect.
+
+                    </div>
+
+                {% endif %}
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary"
+                    data-bs-dismiss="modal"
+                >
+                    Cancel
+                </button>
+
+                <button
+                    type="submit"
+                    class="btn {{ action.button_class }}"
+                >
+                    {{ action.label }}
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>

@@ -1,0 +1,317 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Degrees{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with current_label="Degrees" only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:degree-create" as create_url %}
+    {% url "profiles:degree-list" as list_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+            <h1 class="dms-page-title">Degrees</h1>
+
+            <p class="dms-page-description">
+                Manage institutional qualifications and academic levels.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add degree
+            </a>
+
+        </div>
+
+    </header>
+
+
+    <section class="dms-panel" aria-labelledby="degree-heading">
+
+        <div class="dms-panel-header">
+
+            <div>
+
+                <h2 class="dms-panel-title" id="degree-heading">
+                    Academic qualifications
+                </h2>
+
+                <p class="dms-panel-description">
+                    Qualifications available for academic programs.
+                </p>
+
+            </div>
+
+        </div>
+
+
+        {% comment %}
+            Search is handled on the server so filtering remains
+            consistent with pagination and database records.
+        {% endcomment %}
+
+        <div class="dms-table-toolbar">
+
+            <form
+                method="get"
+                action="{{ list_url }}"
+                class="dms-table-filters"
+                role="search"
+            >
+
+                <label for="degree-search" class="visually-hidden">
+                    Search degrees
+                </label>
+
+                <input
+                    type="search"
+                    name="q"
+                    id="degree-search"
+                    class="form-control dms-table-search"
+                    value="{{ search_term }}"
+                    placeholder="Search by name or code"
+                >
+
+                <button type="submit" class="btn btn-outline-secondary">
+                    Search
+                </button>
+
+                {% if search_term %}
+
+                    <a href="{{ list_url }}" class="btn btn-link">
+                        Clear
+                    </a>
+
+                {% endif %}
+
+            </form>
+
+            <span class="small text-muted">
+                {{ paginator.count }}
+                degree{{ paginator.count|pluralize }}
+            </span>
+
+        </div>
+
+
+        {% if degrees %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="degree-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Degree</th>
+                            <th scope="col">Academic level</th>
+                            <th scope="col">Duration</th>
+                            <th scope="col">Programs</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for degree in degrees %}
+
+                            <tr>
+
+                                <th scope="row">
+
+                                    <span class="dms-table-primary">
+                                        {{ degree.name }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ degree.code }}
+                                    </span>
+
+                                </th>
+
+                                <td>
+                                    {{ degree.get_academic_level_display }}
+                                </td>
+
+                                <td class="text-nowrap">
+
+                                    {% if degree.duration_years != None %}
+
+                                        {{ degree.duration_years }}
+                                        year{{ degree.duration_years|pluralize }}
+
+                                    {% else %}
+
+                                        <span class="text-muted">
+                                            Not specified
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+                                    {{ degree.program_count }}
+                                </td>
+
+                                <td>
+
+                                    {% if degree.is_active %}
+
+                                        {% include "includes/status.html" with label="Active" tone="success" only %}
+
+                                    {% else %}
+
+                                        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                                        <a
+                                            href="{% url 'profiles:degree-update' degree.pk %}"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            aria-label="Edit {{ degree.name }}"
+                                        >
+                                            Edit
+                                        </a>
+
+
+                                        {% comment %}
+                                            Display only applicable lifecycle actions.
+                                            The service independently validates every
+                                            submitted operation.
+                                        {% endcomment %}
+
+                                        {% if degree.is_active %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:degree-deactivate' degree.pk %}"
+                                                class="m-0"
+                                            >
+
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Deactivate {{ degree.name }}"
+                                                >
+                                                    Deactivate
+                                                </button>
+
+                                            </form>
+
+                                        {% else %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:degree-activate' degree.pk %}"
+                                                class="m-0"
+                                            >
+
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-success"
+                                                    aria-label="Activate {{ degree.name }}"
+                                                >
+                                                    Activate
+                                                </button>
+
+                                            </form>
+
+
+                                            {% comment %}
+                                                Inactive degrees can only be deleted
+                                                when no academic program references them.
+                                            {% endcomment %}
+
+                                            {% if not degree.program_count %}
+
+                                                <a
+                                                    href="{% url 'profiles:degree-delete' degree.pk %}"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Delete {{ degree.name }}"
+                                                >
+                                                    Delete
+                                                </a>
+
+                                            {% endif %}
+
+                                        {% endif %}
+
+                                    </div>
+
+                                    {% if not degree.is_active and degree.program_count %}
+
+                                        <span class="dms-table-secondary">
+                                            Referenced by academic programs
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% include "includes/pagination.html" %}
+
+
+        {% elif search_term %}
+
+            {% include "includes/empty_state.html" with title="No matching degrees" description="Try searching with a different degree name or code." icon="bi-search" action_url=list_url action_label="Clear search" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No degrees yet" description="Create a qualification before configuring degree-bearing academic programs." icon="bi-mortarboard" action_url=create_url action_label="Add degree" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <p class="mb-0">
+            Deactivating a degree prevents its associated programs
+            from being selected for new enrollments.
+            Existing academic records are preserved.
+            Only inactive degrees without associated programs
+            can be permanently deleted.
+        </p>
+
+    </div>
+
+{% endblock %}

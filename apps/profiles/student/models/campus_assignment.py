@@ -18,7 +18,7 @@ class StudentAssignCampus(TimeStampModel):
 
     student = models.ForeignKey(
         "profiles.Student",
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="campus_assignments",
     )
     campus = models.ForeignKey(

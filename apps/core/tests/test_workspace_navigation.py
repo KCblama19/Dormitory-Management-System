@@ -173,3 +173,161 @@ class WorkspaceNavigationTests(SimpleTestCase):
         self.assertTrue(navigation["academic_years_active"])
         self.assertTrue(navigation["academic_years_current"])
         self.assertFalse(navigation["is_overview"])
+        
+    def test_catalog_navigation_requires_global_admin(self):
+
+        for role in ("ADMIN", "STAFF", "STUDENT"):
+
+            navigation = self.get_navigation(
+                self.make_actor(role),
+            )
+
+            for resource in (
+                "degrees",
+                "departments",
+                "majors",
+                "programs",
+            ):
+                with self.subTest(
+                    role=role,
+                    resource=resource,
+                ):
+                    self.assertEqual(
+                        navigation[f"show_{resource}"],
+                        role == "ADMIN",
+                    )
+
+    def test_catalog_navigation_identifies_current_resource(self):
+
+        actor = self.make_actor("ADMIN")
+
+        resources = (
+            ("degrees", "profiles:degree-list"),
+            ("departments", "profiles:department-list"),
+            ("majors", "profiles:major-list"),
+            ("programs", "profiles:program-list"),
+        )
+
+        for resource, view_name in resources:
+
+            with self.subTest(resource=resource):
+
+                navigation = self.get_navigation(
+                    actor,
+                    view_name,
+                )
+
+                self.assertTrue(
+                    navigation[f"{resource}_active"]
+                )
+
+                self.assertTrue(
+                    navigation[f"{resource}_current"]
+                )
+
+                for other_resource, _ in resources:
+                    if other_resource != resource:
+                        self.assertFalse(
+                            navigation[
+                                f"{other_resource}_active"
+                            ]
+                        )
+                        
+    def test_student_directory_navigation_requires_admin(self):
+
+        for role in ("ADMIN", "STAFF", "STUDENT"):
+
+            with self.subTest(role=role):
+
+                navigation = self.get_navigation(
+                    self.make_actor(role),
+                )
+
+                self.assertEqual(
+                    navigation["show_students"],
+                    role == "ADMIN",
+                )
+
+    def test_student_directory_navigation_is_current(self):
+
+        navigation = self.get_navigation(
+            self.make_actor("ADMIN"),
+            "profiles:student-list",
+        )
+
+        self.assertTrue(navigation["students_active"])
+        self.assertTrue(navigation["students_current"])
+        self.assertFalse(navigation["is_overview"])
+        
+    def test_my_profile_requires_linked_student_identity(self):
+
+        actor = self.make_actor("STUDENT")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertFalse(
+            navigation["show_my_profile"]
+        )
+
+        actor.student = SimpleNamespace(pk=1)
+
+        navigation = self.get_navigation(actor)
+
+        self.assertTrue(
+            navigation["show_my_profile"]
+        )
+
+    def test_my_profile_navigation_is_unavailable_to_admin_and_staff(self):
+
+        for role in ("ADMIN", "STAFF"):
+
+            with self.subTest(role=role):
+
+                navigation = self.get_navigation(
+                    self.make_actor(role),
+                )
+
+                self.assertFalse(
+                    navigation["show_my_profile"]
+                ) 
+
+    def test_staff_navigation_respects_management_authority(self):
+        building = SimpleNamespace(pk=1)
+
+        cases = (
+            (self.make_actor("ADMIN"), True),
+            (
+                self.make_actor(
+                    "STAFF",
+                    staff_profile=SimpleNamespace(
+                        role="BUILDING_MANAGER",
+                        status="ACTIVE",
+                        building=building,
+                    ),
+                ),
+                True,
+            ),
+            (
+                self.make_actor(
+                    "STAFF",
+                    staff_profile=SimpleNamespace(
+                        role="BUILDING_STAFF",
+                        status="ACTIVE",
+                        building=building,
+                    ),
+                ),
+                False,
+            ),
+            (self.make_actor("STUDENT"), False),
+        )
+
+        for actor, expected in cases:
+            with self.subTest(account_type=actor.account_type):
+                navigation = self.get_navigation(
+                    actor,
+                    "profiles:staff-list",
+                )
+
+                self.assertEqual(navigation["show_staff"], expected)
+                self.assertTrue(navigation["staff_current"])
+                self.assertTrue(navigation["staff_active"])     

@@ -11,6 +11,10 @@ from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.academic_catalog.program_service import ProgramService
+from apps.profiles.student.services.academic_year_service import (
+    AcademicYearService,
+)
 
 
 class EnrollmentService:
@@ -36,7 +40,13 @@ class EnrollmentService:
             raise PermissionDenied("You do not have permission to create enrollments.")
 
         EnrollmentService._lock_student(student.pk)
-        EnrollmentService._check_program_available(program)
+
+        academic_year = AcademicYearService.lock_for_reference(
+            academic_year,
+        )
+
+        program = EnrollmentService._check_program_available(program)
+
         if (
             is_primary
             and enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE
@@ -77,7 +87,7 @@ class EnrollmentService:
 
         enrollment = EnrollmentService._lock_enrollment(enrollment)
         if enrollment.program_id != program.pk:
-            EnrollmentService._check_program_available(program)
+            program = EnrollmentService._check_program_available(program)
         enrollment.program = program
         enrollment.start_date = start_date
         enrollment.expected_graduation_date = expected_graduation_date
@@ -170,10 +180,19 @@ class EnrollmentService:
         return EnrollmentService._save(enrollment, ("is_primary",))
 
     @staticmethod
-    def _check_program_available(program: Program) -> None:
-        if not Program.objects.available_for_enrollment().filter(pk=program.pk).exists():
-            raise ValidationError({"program": ["Select an active program with active catalog records."]})
+    def _check_program_available(program: Program) -> Program:
+        """Lock the academic catalog until enrollment is persisted."""
 
+        try:
+            return ProgramService.lock_for_enrollment(program)
+
+        except NotFoundError as exc:
+            raise ValidationError({
+                "program": [
+                    "The selected program is no longer available.",
+                ],
+            }) from exc
+            
     @staticmethod
     def _lock_student(student_id: int) -> None:
         """Serialize enrollment writes for one student's records."""

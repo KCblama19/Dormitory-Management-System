@@ -1,0 +1,196 @@
+
+<section
+    class="dms-panel"
+    id="enrollment-history"
+    aria-labelledby="enrollment-history-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+
+            <h2
+                class="dms-panel-title"
+                id="enrollment-history-heading"
+            >
+                <i class="bi bi-journal-text me-2" aria-hidden="true"></i>
+                Enrollment records
+            </h2>
+
+            <p class="dms-panel-description">
+                Current and previous academic enrollments across
+                all academic years.
+            </p>
+
+        </div>
+
+        <span class="small text-muted">
+
+            {{ enrollment_page.paginator.count }}
+            record{{ enrollment_page.paginator.count|pluralize }}
+
+        </span>
+
+    </div>
+
+
+    {% if enrollment_page.object_list %}
+
+        <div class="table-responsive">
+
+            <table
+                class="table table-hover dms-table"
+                aria-labelledby="enrollment-history-heading"
+            >
+
+                <thead>
+                    <tr>
+                        <th scope="col">Academic year</th>
+                        <th scope="col">Program</th>
+                        <th scope="col">Year of study</th>
+                        <th scope="col">Enrollment period</th>
+                        <th scope="col">Status</th>
+                    </tr>
+                </thead>
+
+
+                <tbody>
+
+                    {% for enrollment in enrollment_page %}
+
+                        <tr>
+
+                            <th scope="row">
+
+                                <span class="dms-table-primary">
+                                    {{ enrollment.academic_year.name }}
+                                </span>
+
+                                {% if enrollment.academic_year.is_current %}
+
+                                    <span class="dms-table-secondary">
+                                        Current academic year
+                                    </span>
+
+                                {% endif %}
+
+                            </th>
+
+
+                            <td>
+
+                                <span class="dms-table-primary">
+                                    {{ enrollment.program.name }}
+                                </span>
+
+                                <span class="dms-table-secondary">
+                                    {{ enrollment.program.code }}
+                                </span>
+
+                                <span class="dms-table-secondary">
+                                    {{ enrollment.program.get_instruction_language_display }}
+                                </span>
+
+                            </td>
+
+
+                            <td>
+
+                                {% if enrollment.year_of_study %}
+
+                                    Year {{ enrollment.year_of_study }}
+
+                                {% elif enrollment.program.program_type == "LANGUAGE" %}
+
+                                    <span class="small text-muted">
+                                        Not applicable
+                                    </span>
+
+                                {% else %}
+
+                                    <span class="small text-muted">
+                                        Not specified
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+
+                            <td>
+
+                                <span class="dms-table-primary">
+                                    {{ enrollment.start_date|date:"j M Y" }}
+                                </span>
+
+                                {% if enrollment.end_date %}
+
+                                    <span class="dms-table-secondary">
+                                        Ended {{ enrollment.end_date|date:"j M Y" }}
+                                    </span>
+
+                                {% else %}
+
+                                    <span class="dms-table-secondary">
+                                        No end date recorded
+                                    </span>
+
+                                {% endif %}
+
+
+                                {% if enrollment.expected_graduation_date %}
+
+                                    <span class="dms-table-secondary">
+                                        Expected graduation:
+                                        {{ enrollment.expected_graduation_date|date:"j M Y" }}
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+
+                            <td>
+
+                                {% include "profiles/students/includes/enrollment_status.html" with enrollment=enrollment only %}
+
+                                {% if enrollment.is_primary %}
+
+                                    <span class="dms-table-secondary">
+                                        Primary enrollment
+                                    </span>
+
+                                {% endif %}
+
+
+                                {% if enrollment.pk == current_enrollment.pk %}
+
+                                    <span class="dms-table-secondary fw-medium text-success">
+                                        Current primary enrollment
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+
+        {% include "includes/history_pagination.html" with page_obj=enrollment_page page_parameter="enrollment_page" section_id="enrollment-history" pagination_label="Enrollment records pagination" request=request only %}
+
+
+    {% else %}
+
+        {% include "includes/empty_state.html" with title="No enrollment records" description="No academic enrollment records have been registered for this student." icon="bi-journal-text" only %}
+
+    {% endif %}
+
+</section>

@@ -8,6 +8,7 @@ from django.urls import include, path, resolve, reverse
 from apps.accounts.models import User
 from apps.core.policies import StudentPolicy
 from apps.profiles.student.forms.student_profile_forms import (
+    AdminEditStudentProfileForm,
     CreateStudentProfileForm,
     EditStudentProfileForm,
 )
@@ -96,15 +97,21 @@ class StudentProfileViewTests(SimpleTestCase):
 
         self.assertIn("gender", fields)
 
-    def test_profile_edit_exposes_only_editable_personal_fields(self) -> None:
-        """
-        Verify that ordinary profile editing cannot modify
-        institutional identity or administrative status.
-        """
-        # I restrict editing to personal information so that
-        # students cannot change protected institutional fields.
+    def test_profile_edit_exposes_only_editable_personal_fields(self):
+        """Students cannot edit protected institutional information."""
+
         self.assertEqual(
             set(EditStudentProfileForm.base_fields),
+            {
+                "bio",
+            },
+        )
+
+    def test_admin_profile_edit_adds_nationality_only(self):
+        """Administrator editing must not expose lifecycle fields."""
+
+        self.assertEqual(
+            set(AdminEditStudentProfileForm.base_fields),
             {
                 "first_name",
                 "middle_name",
@@ -113,3 +120,5 @@ class StudentProfileViewTests(SimpleTestCase):
                 "bio",
             },
         )
+        
+        

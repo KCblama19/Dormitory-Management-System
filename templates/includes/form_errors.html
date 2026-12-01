@@ -1,25 +1,21 @@
 {% comment %}
-    Display validation errors that cannot be associated with
-    an ordinary visible field.
+    Display non-field and hidden-field validation errors directly.
 
-    Visible field errors are rendered by form_field.html.
+    Visible field errors are handled by form_field.html.
+    Avoid redundant headings and unnecessary bullet points.
 {% endcomment %}
 
 {% if form.non_field_errors %}
 
     <div class="alert alert-danger" role="alert">
 
-        <p class="fw-semibold mb-2">
-            Please review the following:
-        </p>
+        {% for error in form.non_field_errors %}
 
-        <ul class="mb-0">
+            <p class="{% if forloop.last %}mb-0{% else %}mb-2{% endif %}">
+                {{ error }}
+            </p>
 
-            {% for error in form.non_field_errors %}
-                <li>{{ error }}</li>
-            {% endfor %}
-
-        </ul>
+        {% endfor %}
 
     </div>
 
@@ -34,8 +30,8 @@
 
             {% for error in hidden.errors %}
 
-                <p class="mb-1">
-                    {{ hidden.label }}: {{ error }}
+                <p class="{% if forloop.last %}mb-0{% else %}mb-2{% endif %}">
+                    {{ error }}
                 </p>
 
             {% endfor %}

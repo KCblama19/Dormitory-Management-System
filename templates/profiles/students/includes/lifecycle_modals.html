@@ -1,0 +1,36 @@
+{% comment %}
+    Keep confirmation dialogs outside the management grid.
+
+    Each dialog is rendered only when its corresponding
+    operation is available to the current actor.
+{% endcomment %}
+
+{% if can_manage_student %}
+
+    {% for action in admission_actions %}
+
+        {% include "profiles/students/includes/admission_modal.html" with student=student action=action csrf_token=csrf_token only %}
+
+    {% endfor %}
+
+    {% for action in account_actions %}
+
+        {% include "profiles/students/includes/account_status_modal.html" with student=student action=action request=request csrf_token=csrf_token only %}
+
+    {% endfor %}
+
+{% endif %}
+
+
+{% if can_set_eligibility %}
+
+    {% include "profiles/students/includes/eligibility_modal.html" with student=student form=eligibility_form request=request csrf_token=csrf_token only %}
+
+{% endif %}
+
+
+{% if can_delete_student %}
+
+    {% include "profiles/students/includes/delete_modal.html" with student=student deletion_blockers=deletion_blockers form=deletion_form csrf_token=csrf_token only %}
+
+{% endif %}

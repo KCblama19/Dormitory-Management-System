@@ -1,0 +1,59 @@
+{% comment %}
+    Group related administrative operations without combining
+    their separate domain states or authorization requirements.
+{% endcomment %}
+
+<section
+    class="mb-4"
+    id="lifecycle-management"
+    aria-labelledby="lifecycle-management-heading"
+>
+
+    <div class="mb-3">
+
+        <h2 class="h5 mb-1" id="lifecycle-management-heading">
+            Student management
+        </h2>
+
+        <p class="small text-muted mb-0">
+            Manage admission, accommodation eligibility
+            and authentication restrictions independently.
+        </p>
+
+    </div>
+
+    <div class="row g-3">
+
+        {% if can_manage_student %}
+
+            <div class="col-12 col-xl-6 col-xxl-4">
+
+                {% include "profiles/students/includes/admission_management.html" with student=student admission_actions=admission_actions only %}
+
+            </div>
+
+        {% endif %}
+
+        {% if can_set_eligibility %}
+
+            <div class="col-12 col-xl-6 col-xxl-4">
+
+                {% include "profiles/students/includes/eligibility_management.html" with student=student only %}
+
+            </div>
+
+        {% endif %}
+
+        {% if can_manage_student %}
+
+            <div class="col-12 col-xxl-4">
+
+                {% include "profiles/students/includes/account_management.html" with student=student account_actions=account_actions only %}
+
+            </div>
+
+        {% endif %}
+
+    </div>
+
+</section>

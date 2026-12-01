@@ -38,11 +38,20 @@ class User(AbstractUser):
     REQUIRED_FIELDS = ["email", "date_of_birth"]
     objects = UserManager()
 
-    def clean(self):
+    def clean(self) -> None:
+        """Normalize optional email addresses and validate account identity."""
         super().clean()
-        # Global admins have no Student/Staff profile, so email is their identity.
+
+        # Django's email normalization converts missing emails to empty
+        # strings. I restore None so multiple institutional accounts
+        # can exist without violating the unique email constraint.
+        self.email = self.email or None
+
+        # Administrators authenticate using an email-based identity.
         if self.account_type == self.AccountType.ADMIN and not self.email:
-            raise ValidationError({"email": _("An administrator must have an email address.")})
+            raise ValidationError({
+                "email": _("An administrator must have an email address.")
+            })
 
     def __str__(self):
         return f"{self.get_account_type_display()}: {self.primary_identifier}"

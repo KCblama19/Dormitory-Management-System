@@ -52,8 +52,8 @@ class Student(TimeStampModel):
     # Model Fields
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="student"
+        on_delete=models.PROTECT,
+        related_name="student",
     )
 
     student_id = models.CharField(
@@ -177,6 +177,7 @@ class Student(TimeStampModel):
                 "program",
                 "program__degree",
                 "program__major",
+                "program__major__department",
                 "academic_year"
             )
             .first()

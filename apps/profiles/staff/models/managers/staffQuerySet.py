@@ -46,17 +46,33 @@ class StaffQuerySet(models.QuerySet):
     def with_user_and_building(self):
         return self.with_user().with_building()
 
-    def search(self, term: str):
-        """Search by staff identity, account, or building."""
-        return self.filter(
-            models.Q(staff_id__icontains=term)
-            | models.Q(first_name__icontains=term)
-            | models.Q(middle_name__icontains=term)
-            | models.Q(last_name__icontains=term)
-            | models.Q(user__username__icontains=term)
-            | models.Q(user__first_name__icontains=term)
-            | models.Q(user__last_name__icontains=term)
-            | models.Q(user__email__icontains=term)
-            | models.Q(building__name__icontains=term)
-            | models.Q(building__building_number__icontains=term)
-        ).distinct()
+    def search(self, term: str, *, include_username: bool = True):
+        """
+        Match every search word against institutional staff information.
+
+        Words may match different fields, allowing full-name searches
+        and combinations such as a staff name and building code.
+        """
+
+        queryset = self
+
+        for word in term.split():
+            condition = (
+                models.Q(staff_id__icontains=word)
+                | models.Q(first_name__icontains=word)
+                | models.Q(middle_name__icontains=word)
+                | models.Q(last_name__icontains=word)
+                | models.Q(user__email__icontains=word)
+                | models.Q(building__name__icontains=word)
+                | models.Q(building__code__icontains=word)
+                | models.Q(building__building_number__icontains=word)
+                | models.Q(building__campus__name__icontains=word)
+            )
+
+            if include_username:
+                condition |= models.Q(user__username__icontains=word)
+
+            queryset = queryset.filter(condition)
+
+        return queryset.distinct()
+    

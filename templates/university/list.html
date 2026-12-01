@@ -1,0 +1,306 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Universities{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with current_label="Universities" only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "university:university-create" as create_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+            <h1 class="dms-page-title">Universities</h1>
+
+            <p class="dms-page-description">
+                Manage institutional information and operational status.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add university
+            </a>
+
+        </div>
+
+    </header>
+
+
+    <section
+        class="dms-panel"
+        aria-labelledby="university-directory-heading"
+    >
+
+        <div class="dms-panel-header">
+
+            <div>
+
+                <h2
+                    class="dms-panel-title"
+                    id="university-directory-heading"
+                >
+                    Institutional directory
+                </h2>
+
+                <p class="dms-panel-description">
+                    Universities and their associated campuses.
+                </p>
+
+            </div>
+
+        </div>
+
+
+        {% if universities %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="university-directory-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">University</th>
+                            <th scope="col">Website</th>
+                            <th scope="col">Campuses</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for university in universities %}
+
+                            <tr>
+
+                                <!-- Institutional identity -->
+
+                                <th scope="row">
+
+                                    <span class="dms-table-primary">
+                                        {{ university.name }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ university.code }}
+                                    </span>
+
+                                </th>
+
+
+                                <!-- University website -->
+
+                                <td>
+
+                                    {% if university.website %}
+
+                                        <a
+                                            href="{{ university.website }}"
+                                            class="text-break"
+                                            rel="noopener noreferrer"
+                                        >
+                                            {{ university.website }}
+                                        </a>
+
+                                    {% else %}
+
+                                        <span class="text-muted">
+                                            Not provided
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+
+                                <!-- Campus statistics -->
+
+                                <td>
+
+                                    <span class="fw-medium">
+                                        {{ university.campus_count }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ university.active_campus_count }} active
+                                    </span>
+
+                                </td>
+
+
+                                <!-- Operational status -->
+
+                                <td>
+
+                                    {% if university.is_active %}
+
+                                        {% include "includes/status.html" with label="Active" tone="success" only %}
+
+                                    {% else %}
+
+                                        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+
+                                    {% endif %}
+
+                                </td>
+
+
+                                <!-- University management actions -->
+
+                                <td>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                                        <a
+                                            href="{% url 'university:university-update' university.pk %}"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            aria-label="Edit {{ university.name }}"
+                                        >
+                                            Edit
+                                        </a>
+
+
+                                        {% comment %}
+                                            Inactive universities can be reactivated.
+
+                                            Active universities can only be
+                                            deactivated when they have no
+                                            active campuses.
+                                        {% endcomment %}
+
+                                        {% if not university.is_active %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'university:university-activate' university.pk %}"
+                                                class="m-0"
+                                            >
+
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-success"
+                                                    aria-label="Activate {{ university.name }}"
+                                                >
+                                                    Activate
+                                                </button>
+
+                                            </form>
+
+                                        {% elif not university.active_campus_count %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'university:university-deactivate' university.pk %}"
+                                                class="m-0"
+                                            >
+
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Deactivate {{ university.name }}"
+                                                >
+                                                    Deactivate
+                                                </button>
+
+                                            </form>
+
+                                        {% endif %}
+
+
+                                        {% comment %}
+                                            Permanent deletion is available only
+                                            for inactive universities without
+                                            any associated campuses.
+
+                                            The existing campus_count annotation
+                                            avoids additional database queries.
+
+                                            The deletion view and service must
+                                            independently enforce these rules.
+                                        {% endcomment %}
+
+                                        {% if not university.is_active and not university.campus_count %}
+
+                                            <a
+                                                href="{% url 'university:university-delete' university.pk %}"
+                                                class="btn btn-sm btn-outline-danger"
+                                                aria-label="Delete {{ university.name }}"
+                                            >
+                                                Delete
+                                            </a>
+
+                                        {% endif %}
+
+                                    </div>
+
+
+                                    {% if university.is_active and university.active_campus_count %}
+
+                                        <span class="dms-table-secondary">
+                                            Active campuses exist
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No universities yet" description="Add a university before configuring its campuses and accommodation facilities." icon="bi-buildings" action_url=create_url action_label="Add university" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <!-- Explain institutional lifecycle restrictions. -->
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <div>
+
+            <p class="mb-1">
+                A university must have no active campuses before
+                it can be deactivated.
+            </p>
+
+            <p class="mb-0">
+                Only inactive universities without associated
+                campuses can be permanently deleted.
+            </p>
+
+        </div>
+
+    </div>
+
+{% endblock %}

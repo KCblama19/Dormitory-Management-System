@@ -1,0 +1,173 @@
+
+<section
+    class="dms-panel h-100"
+    id="academic-information"
+    aria-labelledby="academic-information-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h2
+                class="dms-panel-title"
+                id="academic-information-heading"
+            >
+                <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>
+                Current enrollment
+            </h2>
+
+            <p class="dms-panel-description">
+                Primary active enrollment for the current academic year.
+            </p>
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% if current_enrollment %}
+
+            {% with program=current_enrollment.program %}
+
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+
+                    <div>
+
+                        <p class="small text-muted mb-1">
+                            Primary academic program
+                        </p>
+
+                        <h3 class="fs-5 fw-semibold text-break mb-1">
+                            {{ program.name }}
+                        </h3>
+
+                        <p class="small text-muted mb-0">
+                            {{ program.code }}
+                        </p>
+
+                    </div>
+
+                    <div>
+
+                        {% include "profiles/students/includes/enrollment_status.html" with enrollment=current_enrollment only %}
+
+                        <span class="dms-table-secondary mt-1">
+                            Primary enrollment
+                        </span>
+
+                    </div>
+
+                </div>
+
+
+                <!-- Academic catalog relationships -->
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Program type" value=program.get_program_type_display only %}
+
+                    {% include "includes/detail_field.html" with label="Instruction language" value=program.get_instruction_language_display only %}
+
+
+                    {% if program.degree_id %}
+
+                        {% include "includes/detail_field.html" with label="Degree" value=program.degree.name only %}
+
+                        {% include "includes/detail_field.html" with label="Academic level" value=program.degree.get_academic_level_display only %}
+
+                    {% elif program.program_type == "LANGUAGE" %}
+
+                        {% include "includes/detail_field.html" with label="Degree" value="Not applicable" only %}
+
+                        {% include "includes/detail_field.html" with label="Academic level" value="Not applicable" only %}
+
+                    {% else %}
+
+                        {% include "includes/detail_field.html" with label="Degree" value="Not assigned" only %}
+
+                        {% include "includes/detail_field.html" with label="Academic level" value="Not specified" only %}
+
+                    {% endif %}
+
+
+                    {% if program.major_id %}
+
+                        {% include "includes/detail_field.html" with label="Major" value=program.major.name only %}
+
+                        {% include "includes/detail_field.html" with label="Department" value=program.major.department.name only %}
+
+                    {% elif program.program_type == "LANGUAGE" %}
+
+                        {% include "includes/detail_field.html" with label="Major" value="Not applicable" only %}
+
+                        {% include "includes/detail_field.html" with label="Department" value="Not applicable" only %}
+
+                    {% else %}
+
+                        {% include "includes/detail_field.html" with label="Major" value="Not assigned" only %}
+
+                        {% include "includes/detail_field.html" with label="Department" value="Not assigned" only %}
+
+                    {% endif %}
+
+                </dl>
+
+
+                <hr class="my-4">
+
+
+                <!-- Enrollment timeline -->
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Academic year" value=current_enrollment.academic_year.name only %}
+
+
+                    {% if current_enrollment.year_of_study %}
+
+                        {% include "includes/detail_field.html" with label="Year of study" value=current_enrollment.year_of_study only %}
+
+                    {% elif program.program_type == "LANGUAGE" %}
+
+                        {% include "includes/detail_field.html" with label="Year of study" value="Not applicable" only %}
+
+                    {% else %}
+
+                        {% include "includes/detail_field.html" with label="Year of study" value="Not specified" only %}
+
+                    {% endif %}
+
+
+                    {% include "includes/detail_field.html" with label="Enrollment start date" value=current_enrollment.start_date|date:"j F Y" only %}
+
+                    {% include "includes/detail_field.html" with label="Expected graduation date" value=current_enrollment.expected_graduation_date|date:"j F Y"|default:"Not specified" only %}
+
+                </dl>
+
+
+                {% if not program.is_active %}
+
+                    <div class="alert alert-warning mt-4 mb-0">
+
+                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+
+                        This program has been deactivated for new
+                        enrollments. The existing enrollment remains
+                        part of the student's academic record.
+
+                    </div>
+
+                {% endif %}
+
+            {% endwith %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No current primary enrollment" description="The student does not have a primary active enrollment for the current academic year. Other academic records may still exist below." icon="bi-mortarboard" only %}
+
+        {% endif %}
+
+    </div>
+
+</section>

@@ -1,62 +1,271 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Academic years</title>
-</head>
-<body>
-<main>
-  <h1>Academic years</h1>
-  {% if messages %}
-    <ul aria-label="Updates">
-      {% for message in messages %}<li>{{ message }}</li>{% endfor %}
-    </ul>
-  {% endif %}
-  <p><a href="{% url 'profiles:academic-year-create' %}">Add academic year</a></p>
-  {% if academic_years %}
-    <table aria-label="Academic years">
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Start date</th>
-          <th scope="col">End date</th>
-          <th scope="col">Status</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for year in academic_years %}
-          <tr>
-            <th scope="row">{{ year.name }}</th>
-            <td>{{ year.start_date|date:"Y-m-d" }}</td>
-            <td>{{ year.end_date|date:"Y-m-d" }}</td>
-            <td>{% if year.is_current %}Current{% elif year.is_active %}Active{% else %}Inactive{% endif %}</td>
-            <td>
-              <a href="{% url 'profiles:academic-year-update' year.pk %}">Edit</a>
-              {% if not year.is_active %}
-                <form method="post" action="{% url 'profiles:academic-year-activate' year.pk %}">
-                  {% csrf_token %}
-                  <button type="submit">Activate</button>
-                </form>
-              {% elif not year.is_current %}
-                <form method="post" action="{% url 'profiles:academic-year-set-current' year.pk %}">
-                  {% csrf_token %}
-                  <button type="submit">Set current</button>
-                </form>
-                <form method="post" action="{% url 'profiles:academic-year-deactivate' year.pk %}">
-                  {% csrf_token %}
-                  <button type="submit">Deactivate</button>
-                </form>
-              {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p>No academic years have been created.</p>
-  {% endif %}
-</main>
-</body>
-</html>
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Academic years{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with current_label="Academic years" only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:academic-year-create" as create_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+            <h1 class="dms-page-title">
+                Academic years
+            </h1>
+
+            <p class="dms-page-description">
+                Manage institutional academic calendar periods.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add academic year
+            </a>
+
+        </div>
+
+    </header>
+
+
+    <section
+        class="dms-panel"
+        aria-labelledby="academic-calendar-heading"
+    >
+
+        <div class="dms-panel-header">
+
+            <div>
+
+                <h2
+                    class="dms-panel-title"
+                    id="academic-calendar-heading"
+                >
+                    Academic calendar
+                </h2>
+
+                <p class="dms-panel-description">
+                    Configure academic periods and select the current year.
+                </p>
+
+            </div>
+
+        </div>
+
+
+        {% if academic_years %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="academic-calendar-heading"
+                >
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Academic year</th>
+                            <th scope="col">Start date</th>
+                            <th scope="col">End date</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for year in academic_years %}
+
+                            <tr>
+
+                                <th scope="row">
+
+                                    <span class="dms-table-primary">
+                                        {{ year.name }}
+                                    </span>
+
+                                </th>
+
+                                <td class="text-nowrap">
+                                    {{ year.start_date|date:"M j, Y" }}
+                                </td>
+
+                                <td class="text-nowrap">
+                                    {{ year.end_date|date:"M j, Y" }}
+                                </td>
+
+                                <td>
+
+                                    {% if year.is_current %}
+
+                                        {% include "includes/status.html" with label="Current" tone="info" only %}
+
+                                    {% elif year.is_active %}
+
+                                        {% include "includes/status.html" with label="Active" tone="success" only %}
+
+                                    {% else %}
+
+                                        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                                        <a
+                                            href="{% url 'profiles:academic-year-update' year.pk %}"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            aria-label="Edit academic year {{ year.name }}"
+                                        >
+                                            Edit
+                                        </a>
+
+
+                                        {% comment %}
+                                            These conditions control which actions
+                                            are useful to display. The service
+                                            still validates every submitted operation.
+                                        {% endcomment %}
+
+                                        {% if not year.is_active %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:academic-year-activate' year.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-success"
+                                                    aria-label="Activate academic year {{ year.name }}"
+                                                >
+                                                    Activate
+                                                </button>
+
+                                            </form>
+
+                                        {% elif not year.is_current %}
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:academic-year-set-current' year.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    aria-label="Set {{ year.name }} as the current academic year"
+                                                >
+                                                    Set current
+                                                </button>
+
+                                            </form>
+
+                                            <form
+                                                method="post"
+                                                action="{% url 'profiles:academic-year-deactivate' year.pk %}"
+                                                class="m-0"
+                                            >
+                                                {% csrf_token %}
+
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    aria-label="Deactivate academic year {{ year.name }}"
+                                                >
+                                                    Deactivate
+                                                </button>
+
+                                            </form>
+
+                                        {% endif %}
+
+
+                                        {% comment %}
+                                            Permanent deletion is restricted to
+                                            inactive, non-current academic years
+                                            without enrollment or campus assignment
+                                            records.
+
+                                            The deletion service independently
+                                            enforces these restrictions.
+                                        {% endcomment %}
+
+                                        {% if not year.is_active and not year.is_current and not year.has_enrollments and not year.has_campus_assignments %}
+
+                                            <a
+                                                href="{% url 'profiles:academic-year-delete' year.pk %}"
+                                                class="btn btn-sm btn-outline-danger"
+                                                aria-label="Delete academic year {{ year.name }}"
+                                            >
+                                                Delete
+                                            </a>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No academic years yet" description="Create an academic year to begin configuring the institutional academic calendar." icon="bi-calendar-range" action_url=create_url action_label="Add academic year" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <!-- Explain academic year lifecycle restrictions. -->
+
+    <div class="d-flex align-items-start gap-2 mt-3 text-muted small">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <div>
+
+            <p class="mb-1">
+                Only one academic year can be current at a time.
+                The current year cannot be deactivated.
+            </p>
+
+            <p class="mb-0">
+                Only inactive, non-current academic years without
+                enrollment or campus assignment records can be
+                permanently deleted.
+            </p>
+
+        </div>
+
+    </div>
+
+{% endblock %}

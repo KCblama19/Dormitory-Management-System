@@ -1,6 +1,9 @@
 from typing import Any
 from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.admin.models import LogEntry
+from django.db.models import Q
+from django.db.models.deletion import ProtectedError, RestrictedError
 
 # MODELS
 from apps.accounts.models import User
@@ -27,6 +30,92 @@ class StudentService:
     Service layer to handle business logic and mutations
     for user with Student profile.
     """
+    
+    ADMISSION_ALLOWED_SOURCES = {
+        "accept": frozenset({
+            Student.AdmissionStatus.PENDING,
+        }),
+        "reject": frozenset({
+            Student.AdmissionStatus.PENDING,
+        }),
+        "withdraw": frozenset({
+            Student.AdmissionStatus.PENDING,
+            Student.AdmissionStatus.ACCEPTED,
+        }),
+    }
+
+    ACCOUNT_TRANSITIONS = {
+        "activate-account": (
+            frozenset({User.AccountStatus.LOCKED}),
+            User.AccountStatus.ACTIVE,
+        ),
+        "deactivate-account": (
+            frozenset({User.AccountStatus.ACTIVE}),
+            User.AccountStatus.LOCKED,
+        ),
+        "suspend-account": (
+            frozenset({
+                User.AccountStatus.ACTIVE,
+                User.AccountStatus.LOCKED,
+            }),
+            User.AccountStatus.SUSPENDED,
+        ),
+        "restore-account": (
+            frozenset({User.AccountStatus.SUSPENDED}),
+            User.AccountStatus.ACTIVE,
+        ),
+    }
+
+    @classmethod
+    def can_transition_account(
+        cls,
+        *,
+        account: User,
+        action: str,
+    ) -> bool:
+        """Check whether the recorded account state permits an action."""
+
+        if account.account_type != User.AccountType.STUDENT:
+            return False
+
+        transition = cls.ACCOUNT_TRANSITIONS.get(action)
+
+        if transition is None:
+            return False
+
+        # Permit administrators to repair legacy accounts whose
+        # administrative status and authentication flag disagree.
+        if (
+            action == "activate-account"
+            and account.accountStatus == User.AccountStatus.ACTIVE
+            and not account.is_active
+        ):
+            return True
+
+        allowed_sources, _ = transition
+
+        return account.accountStatus in allowed_sources
+    
+    @classmethod
+    def can_transition_admission(
+        cls,
+        *,
+        student: Student,
+        action: str,
+    ) -> bool:
+        """
+        Determine whether the recorded admission state allows an action.
+
+        This checks lifecycle state only. Actor authorization is
+        enforced separately by StudentPolicy.
+        """
+
+        allowed_sources = cls.ADMISSION_ALLOWED_SOURCES.get(
+            action,
+            frozenset(),
+        )
+
+        return student.admission_status in allowed_sources
 
     @staticmethod
     def _get_locked_student(student: Student) -> Student:
@@ -155,82 +244,162 @@ class StudentService:
 
         return student
 
+
     @staticmethod
     @transaction.atomic
     def update_profile(
         *,
         actor: User,
         student: Student,
-        first_name: str,
-        middle_name: str,
-        last_name: str,
-        nationality: str,
+        first_name: str | None = None,
+        middle_name: str | None = None,
+        last_name: str | None = None,
         bio: str,
+        nationality: str | None = None,
     ) -> Student:
-        """Update editable personal details without changing housing eligibility."""
-        student = StudentService._get_locked_student(student)
+        """
+        Update personal information within the actor's permissions.
+
+        Students may edit ordinary personal details on their own
+        profiles. Nationality corrections require a global administrator
+        because nationality influences accommodation population rules.
+
+        Omitting nationality preserves the existing database value.
+        """
+
+        # Reject unauthorized actors before acquiring a database lock.
         if not (
             StudentPolicy.can_update_own_profile(actor, student)
             or StudentPolicy.can_manage_student(actor, student)
         ):
-            raise PermissionDenied("You do not have permission to edit this profile.")
+            raise PermissionDenied(
+                "You do not have permission to edit this profile."
+            )
 
-        student.first_name = first_name.strip()
-        student.middle_name = middle_name.strip()
-        student.last_name = last_name.strip()
-        student.nationality = nationality
+        student = StudentService._get_locked_student(student)
+
+        # Recheck ownership against the freshly loaded record.
+        if not (
+            StudentPolicy.can_update_own_profile(actor, student)
+            or StudentPolicy.can_manage_student(actor, student)
+        ):
+            raise PermissionDenied(
+                "You do not have permission to edit this profile."
+            )
+
+        previous_nationality = student.nationality.code
+        population_changed = False
+
+        update_fields = [
+            "bio",
+            "updated_at",
+        ]
+
+        # Omitted name fields preserve the institutional identity.
+        # Explicit name changes require administrative permission.
+        requested_names = {
+            "first_name": first_name,
+            "middle_name": middle_name,
+            "last_name": last_name,
+        }
+
+        for field_name, value in requested_names.items():
+
+            if value is None:
+                continue
+
+            normalized_value = value.strip()
+
+            if normalized_value == getattr(student, field_name):
+                continue
+
+            if not StudentPolicy.can_change_student_name(actor, student):
+                raise PermissionDenied(
+                    "Only a global administrator can change "
+                    "institutional student names."
+                )
+
+            setattr(student, field_name, normalized_value)
+            update_fields.append(field_name)
+
+        if nationality is not None:
+
+            requested_nationality = (
+                str(nationality).strip().upper()
+            )
+
+            if requested_nationality != previous_nationality:
+
+                if not StudentPolicy.can_change_nationality(
+                    actor,
+                    student,
+                ):
+                    raise PermissionDenied(
+                        "Only a global administrator can change "
+                        "student nationality."
+                    )
+
+                student.nationality = requested_nationality
+                update_fields.append("nationality")
+
+                # The accommodation service distinguishes Chinese
+                # students from international students using "CN".
+                population_changed = (
+                    (previous_nationality == "CN")
+                    != (requested_nationality == "CN")
+                )
+
         student.bio = bio.strip()
 
         try:
-            student.save(
-                update_fields=[
-                    "first_name",
-                    "middle_name",
-                    "last_name",
-                    "nationality",
-                    "bio",
-                    "updated_at",
-                ]
-            )
+            student.save(update_fields=update_fields)
+
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict) from exc
 
+        if population_changed:
+            from apps.assignments.services.assignment_service import (
+                AssignmentService,
+            )
+
+            # A population change may invalidate compatibility with
+            # the student's current building. Preserve accommodation
+            # records and let authorized staff review the assignment.
+            AssignmentService.flag_eligibility_review(
+                student=student,
+            )
+
         return student
+
 
     @staticmethod
     @transaction.atomic
     def accept_student(
         *,
         actor: User,
-        student: Student
+        student: Student,
     ) -> Student:
-        """
-        Approves/accepts a pending student application
-        """
+        """Accept a student whose admission decision is pending."""
 
         if not StudentPolicy.can_accept_student(actor, student):
             raise PermissionDenied(
-                "You do not have permission to accept "
-                "this student."
+                "You do not have permission to accept this student."
             )
 
         student = StudentService._get_locked_student(student)
 
-        if student.admission_status == Student.AdmissionStatus.ACCEPTED:
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="accept",
+        ):
             raise ConflictError(
-                "Student has already been accepted."
-            )
-
-        if student.admission_status in {
-            Student.AdmissionStatus.REJECTED,
-            Student.AdmissionStatus.WITHDRAWN,
-        }:
-            raise ConflictError(
-                "A rejected or withdrawn student cannot be directly accepted."
+                "Only a pending student can be accepted."
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.ACCEPTED,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.ACCEPTED,
         )
 
     @staticmethod
@@ -238,29 +407,29 @@ class StudentService:
     def reject_student(
         *,
         actor: User,
-        student: Student
-        ) -> Student:
-        """
-        Rejects a student application.
-        """
+        student: Student,
+    ) -> Student:
+        """Reject a student whose admission decision is pending."""
+
+        if not StudentPolicy.can_reject_student(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to reject this student."
+            )
 
         student = StudentService._get_locked_student(student)
 
-        if not StudentPolicy.can_reject_student(
-            actor, student,
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="reject",
         ):
-            raise PermissionDenied(
-                "You do not have the permission to "
-                "reject this student."
-            )
-
-        if student.admission_status == Student.AdmissionStatus.ACCEPTED:
             raise ConflictError(
-                "An accepted student cannot be rejected directly."
+                "Only a pending student can be rejected."
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.REJECTED,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.REJECTED,
         )
 
     @staticmethod
@@ -268,138 +437,508 @@ class StudentService:
     def withdraw_student(
         *,
         actor: User,
-        student: Student
+        student: Student,
     ) -> Student:
         """
-        Marks a student application as withdrawn
+        Withdraw a pending or accepted student's admission.
+
+        Preserve all institutional and accommodation records.
+        Existing active assignments are flagged for review when
+        the withdrawal removes the student's housing eligibility.
         """
-        if not StudentPolicy.can_withdraw_student(
-            actor,
-        ):
+
+        if not StudentPolicy.can_withdraw_student(actor, student):
             raise PermissionDenied(
-                "You do not have the permission to "
-                "withdraw this student"
+                "You do not have permission to withdraw this student."
             )
 
         student = StudentService._get_locked_student(student)
 
-        if student.admission_status == Student.AdmissionStatus.REJECTED:
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="withdraw",
+        ):
             raise ConflictError(
-                "A rejected student cannot be withdrawn."
+                "Only pending or accepted students can be withdrawn."
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.WITHDRAWN,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.WITHDRAWN,
         )
-
+      
     @staticmethod
     @transaction.atomic
     def set_eligibility(
         *,
         actor: User,
         student: Student,
-        eligibility_status: str
+        eligibility_status: str,
+        expected_eligibility_status: str | None = None,
     ) -> Student:
-        """Update the student's accommodation eligibility status."""
-        student = StudentService._get_locked_student(student)
+        """
+        Change a student's administrative housing eligibility.
 
-        if not StudentPolicy.can_set_eligibility(
-            actor,
-            student,
-        ):
+        When supplied, expected_eligibility_status represents the
+        status observed by the administrator before submission.
+        Comparing it against the locked record prevents stale
+        decisions from overwriting a more recent status change.
+
+        Losing accommodation eligibility may initiate an assignment
+        review, but does not automatically terminate accommodation.
+        """
+
+        if not StudentPolicy.can_set_eligibility(actor, student):
             raise PermissionDenied(
                 "You do not have permission to change this "
                 "student's eligibility."
             )
 
-        valid_statuses = {
-            value
-            for value, _ in Student.EligibilityStatus.choices
-        }
-
-        if eligibility_status not in valid_statuses:
+        if eligibility_status not in Student.EligibilityStatus.values:
             raise ValidationError(
                 f"Invalid eligibility status: {eligibility_status}"
             )
 
+        student = StudentService._get_locked_student(student)
+
+        if (
+            expected_eligibility_status is not None
+            and student.eligibility_status != expected_eligibility_status
+        ):
+            raise ConflictError(
+                "Housing eligibility has changed since you opened "
+                "the form. Review the current status and try again."
+            )
+
+        if student.eligibility_status == eligibility_status:
+            return student
+
         return StudentService._save_housing_status(
-            student, field="eligibility_status", value=eligibility_status,
+            student,
+            field="eligibility_status",
+            value=eligibility_status,
+        )
+              
+
+    @staticmethod
+    @transaction.atomic
+    def activate_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Unlock a student account without bypassing suspension."""
+
+        if not StudentPolicy.can_activate_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to activate this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="activate-account",
+            expected_account_status=expected_account_status,
         )
 
     @staticmethod
     @transaction.atomic
-    def activate_account(*, actor: User, student: Student) -> Student:
-        """Activate the account linked to the student's profile."""
-        if not StudentPolicy.can_activate_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to activate this account.")
+    def deactivate_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Lock an active student account and restrict authentication."""
 
-        return StudentService._set_account_status(student, User.AccountStatus.ACTIVE)
-
-    @staticmethod
-    @transaction.atomic
-    def deactivate_account(*, actor: User, student: Student) -> Student:
-        """Lock the account and disable authentication."""
         if not StudentPolicy.can_deactivate_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to deactivate this account.")
-
-        return StudentService._set_account_status(student, User.AccountStatus.LOCKED)
-
-    @staticmethod
-    @transaction.atomic
-    def suspend_account(*, actor: User, student: Student) -> Student:
-        """Suspend the account and disable authentication."""
-        if not StudentPolicy.can_suspend_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to suspend this account.")
-
-        return StudentService._set_account_status(student, User.AccountStatus.SUSPENDED)
-
-    @staticmethod
-    @transaction.atomic
-    def restore_account(*, actor: User, student: Student) -> Student:
-        """Restore a suspended account to active status."""
-        if not StudentPolicy.can_restore_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to restore this account.")
+            raise PermissionDenied(
+                "You do not have permission to lock this account."
+            )
 
         return StudentService._set_account_status(
             student,
-            User.AccountStatus.ACTIVE,
-            expected_status=User.AccountStatus.SUSPENDED,
+            action="deactivate-account",
+            expected_account_status=expected_account_status,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def suspend_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Suspend an active or locked student account."""
+
+        if not StudentPolicy.can_suspend_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to suspend this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="suspend-account",
+            expected_account_status=expected_account_status,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def restore_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Restore a suspended student account to active status."""
+
+        if not StudentPolicy.can_restore_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to restore this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="restore-account",
+            expected_account_status=expected_account_status,
         )
 
     @staticmethod
     def _set_account_status(
         student: Student,
-        status: User.AccountStatus,
         *,
-        expected_status: User.AccountStatus | None = None,
+        action: str,
+        expected_account_status: str | None = None,
     ) -> Student:
-        """Update both account status fields inside the caller's transaction."""
+        """
+        Apply an authorized account transition under database locks.
+
+        The caller supplies the transaction and checks actor permission.
+        Lock Student before User, then validate the fresh account state.
+
+        Account transitions do not change claim status, credentials,
+        academic records, or administrative housing eligibility.
+        """
+
         student = StudentService._get_locked_student(student)
-        user = User.objects.select_for_update().get(pk=student.user_id)
-
-        if expected_status is not None and user.accountStatus != expected_status:
-            raise ConflictError("Only suspended student accounts can be restored.")
-
-        user.accountStatus = status
-        user.is_active = status == User.AccountStatus.ACTIVE
 
         try:
-            user.save(update_fields=["is_active", "accountStatus"])
+            user = User.objects.select_for_update().get(
+                pk=student.user_id,
+            )
+        except User.DoesNotExist as exc:
+            raise NotFoundError(
+                "The associated student account no longer exists."
+            ) from exc
+
+        if user.account_type != User.AccountType.STUDENT:
+            raise ConflictError(
+                "The linked account is not a student account."
+            )
+
+        # Protect against decisions made from an outdated profile.
+        if (
+            expected_account_status is not None
+            and user.accountStatus != expected_account_status
+        ):
+            raise ConflictError(
+                "The account status has changed since you opened "
+                "the confirmation. Review the current status."
+            )
+
+        if not StudentService.can_transition_account(
+            account=user,
+            action=action,
+        ):
+            raise ConflictError(
+                "This account operation is not available "
+                "for the current account status."
+            )
+
+        _, target_status = StudentService.ACCOUNT_TRANSITIONS[action]
+
+        user.accountStatus = target_status
+        user.is_active = target_status == User.AccountStatus.ACTIVE
+
+        try:
+            user.save(
+                update_fields=[
+                    "accountStatus",
+                    "is_active",
+                ],
+            )
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict) from exc
 
         student.user = user
+
         return student
 
+
     @staticmethod
-    def get_ready_for_accommodation(*, student_id: str) -> Student | None:
-        """"
-        Retrieves a student record if they are fully cleared
-        and ready for room assignment.
+    def get_ready_for_accommodation(
+        *,
+        student_id: str,
+    ) -> Student | None:
         """
+        Retrieve an accommodation-ready student by institutional ID.
+
+        The institutional student ID is distinct from the internal
+        Student primary key and the associated User account UUID.
+
+        Returns None when no student matches the identifier or the
+        matching student does not satisfy the basic accommodation
+        readiness requirements.
+
+        This lookup does not replace final booking or allocation
+        authorization, which must be enforced by the respective
+        domain services.
+        """
+
         return (
             Student.objects
             .ready_for_accommodation()
-            .filter(pk=student_id)
+            .filter(student_id=student_id.strip())
             .first()
         )
+        
+    @staticmethod
+    def _get_identity_references(
+        instance,
+        *,
+        exclude_fields=(),
+    ) -> list[str]:
+        """
+        Find records referencing an identity through foreign keys.
+
+        Inspect reverse foreign keys and one-to-one relationships,
+        including hidden relationships such as many-to-many through
+        tables.
+
+        A reference is relevant regardless of whether Django would
+        protect, cascade, or clear it during deletion.
+        """
+
+        references = []
+
+        for relation in instance._meta.get_fields(include_hidden=True):
+
+            if not (
+                relation.auto_created
+                and not relation.concrete
+                and (
+                    relation.one_to_many
+                    or relation.one_to_one
+                )
+            ):
+                continue
+
+            field = relation.field
+
+            if field in exclude_fields:
+                continue
+
+            related_model = relation.related_model
+
+            # Use the base manager so filtered default managers
+            # cannot hide historical or inactive records.
+            target_value = field.target_field.value_from_object(
+                instance,
+            )
+
+            exists = related_model._base_manager.filter(
+                **{field.attname: target_value},
+            ).exists()
+
+            if exists:
+                references.append(
+                    f"{related_model._meta.verbose_name_plural.capitalize()}"
+                    f" ({field.verbose_name})"
+                )
+
+        return sorted(set(references))
+    
+
+    @staticmethod
+    def get_deletion_blockers(
+        *,
+        student: Student,
+        account: User,
+    ) -> list[str]:
+        """
+        Explain why a provisioned student identity cannot be removed.
+
+        The result is advisory when used for presentation. The deletion
+        operation repeats these checks under database locks.
+        """
+
+        blockers = []
+
+        if account.pk != student.user_id:
+            return [
+                "The supplied account does not belong to this student."
+            ]
+
+        if account.account_type != User.AccountType.STUDENT:
+            blockers.append(
+                "The linked account is not a student account."
+            )
+
+        if account.is_staff or account.is_superuser:
+            blockers.append(
+                "The linked account has administrative privileges."
+            )
+
+        if (
+            account.accountStatus != User.AccountStatus.LOCKED
+            or account.is_active
+        ):
+            blockers.append(
+                "Lock the student account before deleting the identity."
+            )
+
+        if account.is_claimed:
+            blockers.append(
+                "An account that has been claimed cannot be deleted."
+            )
+
+        if account.last_login is not None:
+            blockers.append(
+                "An account with previous sign-in activity "
+                "cannot be deleted."
+            )
+
+        if student.admission_status != Student.AdmissionStatus.PENDING:
+            blockers.append(
+                "The student has an existing admission decision."
+            )
+
+        if student.eligibility_status != Student.EligibilityStatus.PENDING:
+            blockers.append(
+                "The student has an existing housing eligibility decision."
+            )
+
+        # Avoid scanning every dependency table when the basic
+        # identity requirements already prohibit permanent deletion.
+        if blockers:
+            return blockers
+
+        student_references = StudentService._get_identity_references(
+            student,
+        )
+
+        account_references = StudentService._get_identity_references(
+            account,
+            exclude_fields=(
+                Student._meta.get_field("user"),
+            ),
+        )
+
+        if student_references:
+            blockers.append(
+                "The student has related records: "
+                + ", ".join(student_references)
+                + "."
+            )
+
+        if account_references:
+            blockers.append(
+                "The authentication account has related records: "
+                + ", ".join(account_references)
+                + "."
+            )
+
+        # Django admin's audit log identifies its target through
+        # a content type and object ID, not a direct foreign key.
+        # Reverse relationship inspection cannot discover this link.
+        has_audit_history = LogEntry.objects.filter(
+            Q(
+                content_type__app_label=Student._meta.app_label,
+                content_type__model=Student._meta.model_name,
+                object_id=str(student.pk),
+            )
+            | Q(
+                content_type__app_label=User._meta.app_label,
+                content_type__model=User._meta.model_name,
+                object_id=str(account.pk),
+            )
+        ).exists()
+
+        if has_audit_history:
+            blockers.append(
+                "The student identity has administrative audit history."
+            )
+
+        return blockers
+
+    @staticmethod
+    def delete_student(
+        *,
+        actor: User,
+        student: Student,
+        confirmation_student_id: str,
+    ) -> None:
+        """
+        Permanently remove an unused student and its linked account.
+
+        Never remove academic, accommodation, or audit history as
+        a side effect of identity deletion.
+        """
+
+        if not StudentPolicy.can_delete_student(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to delete this student."
+            )
+
+        try:
+            with transaction.atomic():
+
+                # Preserve the existing Student -> User lock order
+                # used by student account lifecycle operations.
+                student = StudentService._get_locked_student(student)
+
+                try:
+                    account = User.objects.select_for_update().get(
+                        pk=student.user_id,
+                    )
+                except User.DoesNotExist as exc:
+                    raise NotFoundError(
+                        "The associated student account no longer exists."
+                    ) from exc
+
+                if not StudentPolicy.can_delete_student(actor, student):
+                    raise PermissionDenied(
+                        "You do not have permission to delete this student."
+                    )
+
+                if confirmation_student_id.strip() != student.student_id:
+                    raise ValidationError(
+                        "Enter the correct student ID to confirm deletion."
+                    )
+
+                blockers = StudentService.get_deletion_blockers(
+                    student=student,
+                    account=account,
+                )
+
+                if blockers:
+                    raise ConflictError(" ".join(blockers))
+
+                # The User relationship is protected. Delete the
+                # unused Student profile before deleting its account.
+                student.delete()
+                account.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This student identity is referenced by other records "
+                "and cannot be deleted."
+            ) from exc
+
+        except IntegrityError as exc:
+            raise ConflictError(
+                "The student identity could not be deleted because "
+                "its database relationships have changed."
+            ) from exc

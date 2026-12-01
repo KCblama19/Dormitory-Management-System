@@ -20,6 +20,9 @@ from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
 from apps.profiles.views.student.campus_assignment_views import CampusAssignmentListView
+from apps.profiles.student.services.academic_year_service import (
+    AcademicYearService,
+)
 
 urlpatterns = [path("profiles/", include("apps.profiles.urls"))]
 
@@ -155,12 +158,12 @@ class CampusAssignmentServiceTests(TestCase):
     def test_assign_passes_empty_arrival_to_save_if_timestamp_is_unknown(self) -> None:
         with (
             patch.object(CampusAssignmentService, "_lock_student"),
-            patch.object(AcademicYear.objects, "active") as active_years,
+            patch.object(AcademicYearService, "lock_for_reference", return_value=self.year) as lock_year,
             patch.object(Campus.objects, "active") as active_campuses,
             patch.object(StudentAssignCampus.objects, "for_student") as assignments,
             patch.object(CampusAssignmentService, "_save", side_effect=lambda item: item) as save,
         ):
-            active_years.return_value.filter.return_value.exists.return_value = True
+
             active_campuses.return_value.filter.return_value.exists.return_value = True
             rows = assignments.return_value.for_academic_year.return_value
             rows.active.return_value.exists.return_value = False
@@ -176,6 +179,11 @@ class CampusAssignmentServiceTests(TestCase):
         self.assertIsNone(result.campus_arrival_date)
         self.assertEqual(result.status, StudentAssignCampus.AssignmentStatus.ACTIVE)
         save.assert_called_once_with(result)
+        
+        lock_year.assert_called_once_with(
+            self.year,
+            require_active=True,
+        )
 
     def test_transfer_preserves_the_source_timestamp(self) -> None:
         status = StudentAssignCampus.AssignmentStatus

@@ -1,0 +1,36 @@
+{% comment %}
+    Staff profile status and authentication status describe
+    different aspects of the same institutional identity.
+{% endcomment %}
+
+{% if kind == "profile" %}
+    {% if staff_member.status == "ACTIVE" %}
+        {% include "includes/status.html" with label=staff_member.get_status_display tone="success" only %}
+    {% elif staff_member.status == "SUSPENDED" %}
+        {% include "includes/status.html" with label=staff_member.get_status_display tone="danger" only %}
+    {% else %}
+        {% include "includes/status.html" with label=staff_member.get_status_display tone="neutral" only %}
+    {% endif %}
+
+{% elif kind == "account" %}
+    {% with account=staff_member.user %}
+        {% if account.accountStatus == "ACTIVE" and account.is_active %}
+            {% include "includes/status.html" with label=account.get_accountStatus_display tone="success" only %}
+        {% elif account.accountStatus == "ACTIVE" %}
+            {% include "includes/status.html" with label=account.get_accountStatus_display tone="warning" only %}
+            <span class="dms-table-secondary text-warning-emphasis">
+                Authentication disabled
+            </span>
+        {% else %}
+            {% include "includes/status.html" with label=account.get_accountStatus_display tone="danger" only %}
+        {% endif %}
+
+        <span class="dms-table-secondary">
+            {% if account.is_claimed %}
+                Claimed
+            {% else %}
+                Unclaimed
+            {% endif %}
+        </span>
+    {% endwith %}
+{% endif %}

@@ -20,6 +20,9 @@ urlpatterns = [
 
     # Student, staff, and academic administration
     path("profiles/", include("apps.profiles.urls")),
+    
+    # Institutional configuration
+    path("university/", include("apps.university.urls")),
 
     # Physical accommodation inventory
     path("accommodation/", include("apps.accommodations.urls")),
