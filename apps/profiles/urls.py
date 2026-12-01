@@ -35,6 +35,7 @@ from apps.profiles.views.student.student_views import (
 
 # Staff views
 from apps.profiles.views.staff.staff_views import (
+    StaffSelfView,
     StaffCreateView,
     StaffDetailView,
     StaffListView,
@@ -383,6 +384,11 @@ urlpatterns = [
         "staff/",
         StaffListView.as_view(),
         name="staff-list",
+    ),
+    path(
+        "staff/me/",
+        StaffSelfView.as_view(),
+        name="staff-self",
     ),
     path(
         "staff/new/",

@@ -108,3 +108,19 @@ class StaffPolicy(BasePolicy):
             and new_building.pk
             == cls.managed_building(actor).pk
         )
+    
+    @classmethod
+    def can_view_own_staff_profile(cls, actor, staff) -> bool:
+        """
+        Allow staff members to inspect their own institutional profile.
+
+        Self-profile access does not grant staff management authority
+        or permission to inspect another staff member's records.
+        """
+
+        return (
+            cls.is_staff_account(actor)
+            and staff is not None
+            and staff.user_id == actor.pk
+        )
+        

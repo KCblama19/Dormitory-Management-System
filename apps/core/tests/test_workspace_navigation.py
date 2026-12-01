@@ -330,4 +330,38 @@ class WorkspaceNavigationTests(SimpleTestCase):
 
                 self.assertEqual(navigation["show_staff"], expected)
                 self.assertTrue(navigation["staff_current"])
-                self.assertTrue(navigation["staff_active"])     
+                self.assertTrue(navigation["staff_active"]) 
+
+    def test_staff_self_profile_navigation_is_independent_of_directory(self):
+        building = SimpleNamespace(pk=1)
+
+        for role in ("BUILDING_MANAGER", "BUILDING_STAFF"):
+            with self.subTest(role=role):
+                actor = self.make_actor(
+                    "STAFF",
+                    staff_profile=SimpleNamespace(
+                        pk=1,
+                        role=role,
+                        status="ACTIVE",
+                        building=building,
+                    ),
+                )
+
+                navigation = self.get_navigation(
+                    actor,
+                    "profiles:staff-self",
+                )
+
+                self.assertTrue(
+                    navigation["show_my_staff_profile"],
+                )
+                self.assertTrue(
+                    navigation["my_staff_profile_active"],
+                )
+                self.assertFalse(navigation["staff_active"])
+
+                self.assertEqual(
+                    navigation["show_staff"],
+                    role == "BUILDING_MANAGER",
+                )  
+                 

@@ -11,7 +11,10 @@ from apps.accounts.models import User
 from apps.accommodations.models import BedConfiguration, Building, Campus
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
-from apps.profiles.views.staff.staff_views import StaffListView
+from apps.profiles.views.staff.staff_views import (
+    StaffDetailView,
+    StaffListView,
+)
 from apps.university.models import University
 
 
@@ -396,3 +399,234 @@ class StaffDirectoryTests(TestCase):
             response.context["staff_member"],
             self.staff_member,
         )
+
+    # ---------------------------------------------------------
+    # STAFF PROFILE WORKSPACE AND SELF-SERVICE
+    # ---------------------------------------------------------
+
+    def staff_detail_url(self, staff_member):
+        """Resolve the detail route for a staff profile."""
+
+        return reverse(
+            "profiles:staff-detail",
+            args=[staff_member.pk],
+        )
+
+    def test_admin_receives_complete_staff_profile_workspace(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(response.context["can_browse_staff"])
+        self.assertFalse(response.context["is_own_staff_profile"])
+
+        components = (
+            "profile_header",
+            "personal_information",
+            "contact_information",
+            "building_responsibility",
+            "account_information",
+        )
+
+        for component in components:
+            with self.subTest(component=component):
+                self.assertTemplateUsed(
+                    response,
+                    f"profiles/staff/includes/{component}.html",
+                )
+
+        self.assertContains(response, self.staff_member.full_name)
+        self.assertContains(response, self.staff_member.staff_id)
+        self.assertContains(response, self.staff_member.user.email)
+        self.assertContains(response, self.building.name)
+        self.assertContains(response, self.building.campus.name)
+        self.assertContains(
+            response,
+            self.building.campus.university.name,
+        )
+
+    def test_staff_self_profile_redirect(self):
+        """Managers and ordinary staff can discover their own profiles."""
+
+        for staff_member in (self.manager, self.staff_member):
+            with self.subTest(role=staff_member.role):
+                self.client.force_login(staff_member.user)
+
+                response = self.client.get(
+                    reverse("profiles:staff-self"),
+                )
+
+                self.assertRedirects(
+                    response,
+                    self.staff_detail_url(staff_member),
+                )
+
+    def test_ordinary_staff_can_view_own_profile_without_directory_access(self):
+        self.client.force_login(self.staff_member.user)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_own_staff_profile"])
+        self.assertFalse(response.context["can_browse_staff"])
+
+        self.assertNotContains(response, "All staff")
+        self.assertContains(response, "My profile")
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_ordinary_staff_cannot_view_another_staff_profile(self):
+        """Even staff assigned to the same building remain inaccessible."""
+
+        self.client.force_login(self.staff_member.user)
+
+        for target in (self.manager, self.other_manager):
+            with self.subTest(target=target.staff_id):
+                response = self.client.get(
+                    self.staff_detail_url(target),
+                )
+
+                self.assertEqual(response.status_code, 404)
+
+    def test_staff_self_profile_does_not_grant_mutation_access(self):
+        self.client.force_login(self.staff_member.user)
+
+        update_url = reverse(
+            "profiles:staff-update",
+            args=[self.staff_member.pk],
+        )
+
+        response = self.client.get(update_url)
+
+        self.assertEqual(response.status_code, 403)
+
+        response = self.client.post(
+            update_url,
+            {"first_name": "Unauthorized"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(self.staff_member.first_name, "Grace")
+
+    def test_staff_profile_routes_reject_non_staff_self_access(self):
+        student_account = User.objects.create_student(
+            date_of_birth=date(2003, 4, 8),
+        )
+
+        student_account.is_claimed = True
+        student_account.save(update_fields=["is_claimed"])
+
+        self.client.force_login(student_account)
+
+        response = self.client.get(
+            reverse("profiles:staff-self"),
+        )
+        self.assertEqual(response.status_code, 403)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+        self.assertEqual(response.status_code, 403)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse("profiles:staff-self"),
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_staff_account_without_profile_receives_404(self):
+        account = User.objects.create_staff(
+            date_of_birth=date(1990, 1, 1),
+        )
+
+        account.is_claimed = True
+        account.save(update_fields=["is_claimed"])
+
+        self.client.force_login(account)
+
+        response = self.client.get(
+            reverse("profiles:staff-self"),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_staff_profile_navigation_targets_exist(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        sections = (
+            "personal-information",
+            "contact-information",
+            "building-responsibility",
+            "account-information",
+        )
+
+        for section in sections:
+            with self.subTest(section=section):
+                self.assertContains(
+                    response,
+                    f'id="{section}"',
+                    count=1,
+                )
+                self.assertContains(
+                    response,
+                    f'href="#{section}"',
+                )
+
+        self.assertContains(response, "dms-profile-layout")
+        self.assertContains(response, "dms-profile-navigation")
+
+    def test_staff_profile_does_not_expose_credentials(self):
+        account = self.staff_member.user
+        password = "StaffProfileTestPassword123!"
+
+        account.set_password(password)
+        account.save(update_fields=["password"])
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertContains(
+            response,
+            "Account sign-in prerequisites are satisfied.",
+        )
+        self.assertNotContains(response, password)
+        self.assertNotContains(response, account.password)
+
+    def test_staff_detail_loads_relationships_in_one_query(self):
+        request = RequestFactory().get(
+            self.staff_detail_url(self.staff_member),
+        )
+        request.user = self.admin
+
+        view = StaffDetailView()
+        view.setup(request, pk=self.staff_member.pk)
+
+        with self.assertNumQueries(1):
+            staff_member = view.get_object()
+
+            _ = staff_member.user.email
+            _ = staff_member.gender.name
+            _ = staff_member.building.name
+            _ = staff_member.building.campus.name
+            _ = staff_member.building.campus.university.name
+
+        self.assertEqual(staff_member.pk, self.staff_member.pk)

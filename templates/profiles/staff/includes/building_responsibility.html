@@ -1,0 +1,76 @@
+<section
+    class="dms-panel h-100"
+    id="building-responsibility"
+    aria-labelledby="building-responsibility-heading"
+>
+    <div class="dms-panel-header">
+        <div>
+            <h2 class="dms-panel-title" id="building-responsibility-heading">
+                <i class="bi bi-buildings me-2" aria-hidden="true"></i>
+                Building responsibility
+            </h2>
+            <p class="dms-panel-description">
+                Current operational role and assigned accommodation building.
+            </p>
+        </div>
+    </div>
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% with building=staff_member.building %}
+
+            <dl class="row g-4 mb-0">
+
+                {% include "includes/detail_field.html" with label="Operational role" value=staff_member.get_role_display only %}
+
+                {% include "includes/detail_field.html" with label="Building" value=building.name only %}
+
+                {% include "includes/detail_field.html" with label="Building code" value=building.code only %}
+
+                {% include "includes/detail_field.html" with label="Building number" value=building.building_number only %}
+
+                {% include "includes/detail_field.html" with label="Campus" value=building.campus.name only %}
+
+                {% include "includes/detail_field.html" with label="University" value=building.campus.university.name only %}
+
+                {% include "includes/detail_field.html" with label="Student population" value=building.get_student_population_display only %}
+
+                {% include "includes/detail_field.html" with label="Gender policy" value=building.get_gender_policy_display only %}
+
+                {% include "includes/detail_field.html" with label="Allocation strategy" value=building.get_allocation_strategy_display only %}
+
+                {% include "includes/detail_field.html" with label="Campus timezone" value=building.campus.timezone only %}
+
+            </dl>
+
+            {% if not building.is_active %}
+
+                <div class="alert alert-warning mt-4 mb-0" role="alert">
+                    This building is inactive. The staff member's recorded
+                    building placement has been retained.
+                </div>
+
+            {% endif %}
+
+        {% endwith %}
+
+        <hr class="my-4">
+
+        <div class="d-flex align-items-start gap-2 small text-muted">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+            <p class="mb-0">
+                {% if staff_member.role == "BUILDING_MANAGER" %}
+                    This profile has the building manager role.
+                {% else %}
+                    This profile has the building staff role.
+                {% endif %}
+
+                Operational permissions are evaluated separately
+                using the staff profile, account status and
+                applicable authorization policies.
+            </p>
+        </div>
+
+    </div>
+</section>

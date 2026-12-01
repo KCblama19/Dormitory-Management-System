@@ -1,0 +1,107 @@
+<section
+    class="dms-panel h-100"
+    id="account-information"
+    aria-labelledby="account-information-heading"
+>
+    <div class="dms-panel-header">
+        <div>
+            <h2 class="dms-panel-title" id="account-information-heading">
+                <i class="bi bi-shield-lock me-2" aria-hidden="true"></i>
+                Account information
+            </h2>
+            <p class="dms-panel-description">
+                Authentication identity and account activation state.
+            </p>
+        </div>
+    </div>
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% with account=staff_member.user %}
+
+            <dl class="row g-3 mb-0">
+
+                {% include "includes/detail_field.html" with label="Account type" value=account.get_account_type_display only %}
+
+                {% include "includes/detail_field.html" with label="Account status" value=account.get_accountStatus_display only %}
+
+                {% include "includes/detail_field.html" with label="Authentication flag" value=account.is_active|yesno:"Enabled,Disabled" only %}
+
+                {% include "includes/detail_field.html" with label="Account claimed" value=account.is_claimed|yesno:"Yes,No" only %}
+
+                {% include "includes/detail_field.html" with label="Usable password configured" value=account.has_usable_password|yesno:"Yes,No" only %}
+
+                {% include "includes/detail_field.html" with label="Account provisioned" value=account.date_joined|date:"j F Y" only %}
+
+                {% include "includes/detail_field.html" with label="Last recorded sign-in" value=account.last_login|date:"j M Y, H:i" column_class="col-12" only %}
+
+            </dl>
+
+            <hr class="my-4">
+
+            {% if account.account_type != "STAFF" %}
+
+                <div class="alert alert-warning mb-0" role="alert">
+                    The linked account is not a staff account.
+                    Administrative review is required.
+                </div>
+
+            {% elif account.accountStatus == "LOCKED" %}
+
+                <div class="alert alert-warning mb-0" role="alert">
+                    This account is locked. Authentication is restricted
+                    until the account is unlocked.
+                </div>
+
+            {% elif account.accountStatus == "SUSPENDED" %}
+
+                <div class="alert alert-warning mb-0" role="alert">
+                    This account is suspended.
+                    Administrative restoration is required.
+                </div>
+
+            {% elif account.accountStatus != "ACTIVE" or not account.is_active %}
+
+                <div class="alert alert-warning mb-0" role="alert">
+                    Authentication is disabled for this account.
+                </div>
+
+            {% elif not account.is_claimed %}
+
+                <div class="alert alert-info mb-0" role="alert">
+                    The account has been provisioned but has not
+                    yet been claimed by the staff member.
+                </div>
+
+            {% elif not account.has_usable_password %}
+
+                <div class="alert alert-warning mb-0" role="alert">
+                    The account does not have a usable password configured.
+                </div>
+
+            {% else %}
+
+                <div class="d-flex align-items-start gap-2 small">
+                    <i class="bi bi-check-circle text-success" aria-hidden="true"></i>
+
+                    <p class="mb-0">
+                        Account sign-in prerequisites are satisfied.
+                        Valid credentials are still required.
+                    </p>
+                </div>
+
+            {% endif %}
+
+        {% endwith %}
+
+        {% if staff_member.status != "ACTIVE" %}
+
+            <div class="alert alert-warning mt-3 mb-0" role="alert">
+                The staff profile is not active. Operational staff
+                permissions are restricted independently of authentication.
+            </div>
+
+        {% endif %}
+
+    </div>
+</section>

@@ -1,0 +1,81 @@
+{% comment %}
+    Staff identity and administrative status summary.
+    Management actions will be integrated in subsequent milestones.
+{% endcomment %}
+
+<section class="dms-panel mb-3" aria-labelledby="staff-profile-heading">
+    <div class="p-3 p-lg-4">
+        <div class="d-flex flex-wrap align-items-center gap-3">
+
+            <div
+                class="dms-account-avatar rounded-circle p-4 fs-3 flex-shrink-0"
+                aria-hidden="true"
+            >
+                {{ staff_member.first_name|first|upper }}{{ staff_member.last_name|first|upper }}
+            </div>
+
+            <div class="flex-grow-1">
+                <h1
+                    class="dms-page-title text-break mb-2"
+                    id="staff-profile-heading"
+                >
+                    {{ staff_member.full_name }}
+                </h1>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
+                    <span>
+                        <i class="bi bi-person-vcard me-1" aria-hidden="true"></i>
+                        {{ staff_member.staff_id }}
+                    </span>
+
+                    <span aria-hidden="true">&middot;</span>
+
+                    <span>{{ staff_member.get_role_display }}</span>
+                </div>
+            </div>
+
+            {% if can_browse_staff %}
+                <a
+                    href="{% url 'profiles:staff-list' %}"
+                    class="btn btn-outline-secondary"
+                >
+                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                    All staff
+                </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="border-top px-3 px-lg-4 py-3">
+        <dl class="row g-3 mb-0">
+
+            <div class="col-12 col-sm-4">
+                <dt class="small text-muted fw-normal mb-2">
+                    Profile status
+                </dt>
+                <dd class="mb-0">
+                    {% include "profiles/staff/includes/status_fields.html" with staff_member=staff_member kind="profile" only %}
+                </dd>
+            </div>
+
+            <div class="col-12 col-sm-4">
+                <dt class="small text-muted fw-normal mb-2">
+                    Authentication account
+                </dt>
+                <dd class="mb-0">
+                    {% include "profiles/staff/includes/status_fields.html" with staff_member=staff_member kind="account" only %}
+                </dd>
+            </div>
+
+            <div class="col-12 col-sm-4">
+                <dt class="small text-muted fw-normal mb-2">
+                    Assigned building
+                </dt>
+                <dd class="fw-medium text-break mb-0">
+                    {{ staff_member.building.name }}
+                </dd>
+            </div>
+
+        </dl>
+    </div>
+</section>

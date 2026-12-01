@@ -163,17 +163,54 @@ class StaffListView(StaffAccessMixin, ListView):
         return context
     
 class StaffDetailView(StaffAccessMixin, DetailView):
-    """Read a staff profile within the actor's building scope."""
+    """Display an authorized staff profile, including self-service access."""
 
     template_name = "profiles/staff/detail.html"
     context_object_name = "staff_member"
 
+    def test_func(self) -> bool:
+        return (
+            StaffPolicy.can_view_staff(self.request.user)
+            or StaffPolicy.is_staff_account(self.request.user)
+        )
+
+    def get_queryset(self) -> QuerySet[Staff]:
+        actor = self.request.user
+
+        # Administrators and managers retain their existing directory scope.
+        if StaffPolicy.can_view_staff(actor):
+            return super().get_queryset()
+
+        # Ordinary staff can retrieve only their own profile.
+        return (
+            Staff.objects.with_user_and_building()
+            .select_related("gender")
+            .filter(user_id=actor.pk)
+        )
+
     def get_object(self, queryset=None) -> Staff:
         staff = super().get_object(queryset)
-        if not StaffPolicy.can_view_staff(self.request.user, staff):
+        actor = self.request.user
+
+        if not (
+            StaffPolicy.can_view_staff(actor, staff)
+            or StaffPolicy.can_view_own_staff_profile(actor, staff)
+        ):
             raise HttpPermissionDenied
+
         return staff
 
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        actor = self.request.user
+
+        context["can_browse_staff"] = StaffPolicy.can_view_staff(actor)
+
+        context["is_own_staff_profile"] = (
+            StaffPolicy.can_view_own_staff_profile(actor, self.object)
+        )
+
+        return context
 
 class StaffFormView(StaffAccessMixin, FormView):
     """Validate a form and delegate the staff write to its service operation."""
@@ -201,6 +238,21 @@ class StaffFormView(StaffAccessMixin, FormView):
         """Perform the concrete view's service operation."""
         raise NotImplementedError
 
+class StaffSelfView(LoginRequiredMixin, View):
+    """Redirect a staff member to their own institutional profile."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        if not StaffPolicy.is_staff_account(request.user):
+            raise HttpPermissionDenied
+
+        staff = get_object_or_404(
+            Staff.objects.only("pk"),
+            user_id=request.user.pk,
+        )
+
+        return redirect("profiles:staff-detail", pk=staff.pk)
 
 class StaffCreateView(StaffFormView):
     """Create a profile for a provisioned staff account."""
