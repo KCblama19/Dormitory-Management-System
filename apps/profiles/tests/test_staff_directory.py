@@ -6,6 +6,9 @@ from unittest.mock import patch
 
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
+from django.test import Client, RequestFactory, TestCase
+from apps.core.exceptions import PermissionDenied
+
 
 from apps.accounts.models import User
 from apps.accommodations.models import BedConfiguration, Building, Campus
@@ -17,6 +20,7 @@ from apps.profiles.views.staff.staff_views import (
 )
 from apps.university.models import University
 
+from apps.profiles.staff.services.staff_service import StaffService
 
 class StaffDirectoryTests(TestCase):
     """Verify scoped discovery, filtering, metrics and profile access."""
@@ -630,3 +634,317 @@ class StaffDirectoryTests(TestCase):
             _ = staff_member.building.campus.university.name
 
         self.assertEqual(staff_member.pk, self.staff_member.pk)
+
+    # ---------------------------------------------------------
+    # STAFF PROFILE EDITING
+    # ---------------------------------------------------------
+
+    def staff_update_url(self, staff_member):
+        return reverse(
+            "profiles:staff-update",
+            args=[staff_member.pk],
+        )
+
+    def staff_update_data(self, **overrides):
+        """Return valid institutional identity correction data."""
+
+        return {
+            "first_name": "Grace",
+            "middle_name": "",
+            "last_name": "Mensah",
+            "gender": self.gender.pk,
+            **overrides,
+        }
+
+    def test_admin_receives_staff_identity_correction_form(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_update_url(self.staff_member),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "profiles/staff/edit.html")
+
+        self.assertEqual(
+            set(response.context["form"].fields),
+            {"first_name", "middle_name", "last_name", "gender"},
+        )
+
+    def test_admin_can_correct_staff_identity(self):
+        self.client.force_login(self.admin)
+
+        female_gender, _ = Gender.objects.get_or_create(
+            code="F",
+            defaults={"name": "Female"},
+        )
+
+        response = self.client.post(
+            self.staff_update_url(self.staff_member),
+            self.staff_update_data(
+                first_name="  Amelia  ",
+                middle_name="Grace",
+                last_name="Johnson",
+                gender=female_gender.pk,
+            ),
+            follow=True,
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.full_name,
+            "Amelia Grace Johnson",
+        )
+        self.assertEqual(self.staff_member.gender_id, female_gender.pk)
+
+        self.assertContains(
+            response,
+            "Staff profile updated successfully.",
+        )
+
+    def test_forged_protected_fields_are_not_persisted(self):
+        """Extra POST fields must not modify operational authority."""
+
+        original_user_id = self.staff_member.user_id
+        original_staff_id = self.staff_member.staff_id
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.staff_update_url(self.staff_member),
+            self.staff_update_data(
+                first_name="Corrected",
+                staff_id="FORGED001",
+                user=str(self.other_manager.user_id),
+                building=self.other_building.pk,
+                role=Staff.Role.BUILDING_MANAGER,
+                status=Staff.Status.SUSPENDED,
+                accountStatus=User.AccountStatus.LOCKED,
+                email="forged@example.com",
+            ),
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.staff_member.refresh_from_db()
+        self.staff_member.user.refresh_from_db()
+
+        self.assertEqual(self.staff_member.first_name, "Corrected")
+        self.assertEqual(self.staff_member.user_id, original_user_id)
+        self.assertEqual(self.staff_member.staff_id, original_staff_id)
+
+        self.assertEqual(
+            self.staff_member.building_id,
+            self.building.pk,
+        )
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+        self.assertEqual(
+            self.staff_member.status,
+            Staff.Status.ACTIVE,
+        )
+        self.assertEqual(
+            self.staff_member.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.staff_member.user.email,
+            "grace@example.com",
+        )
+        
+    def test_manager_can_correct_ordinary_staff_in_own_building(self):
+        self.client.force_login(self.manager.user)
+
+        response = self.client.post(
+            self.staff_update_url(self.staff_member),
+            self.staff_update_data(first_name="Corrected"),
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.staff_member.refresh_from_db()
+        self.assertEqual(self.staff_member.first_name, "Corrected")
+
+    def test_manager_cannot_correct_manager_identities(self):
+        """Manager identities require global administrator authority."""
+
+        former_manager = self.create_staff(
+            staff_id="STF0005",
+            first_name="Former",
+            last_name="Manager",
+            building=self.building,
+            role=Staff.Role.BUILDING_MANAGER,
+            status=Staff.Status.INACTIVE,
+            account_status=User.AccountStatus.LOCKED,
+        )
+
+        self.client.force_login(self.manager.user)
+
+        for target in (self.manager, former_manager):
+            with self.subTest(target=target.staff_id):
+                update_url = self.staff_update_url(target)
+
+                response = self.client.get(update_url)
+                self.assertEqual(response.status_code, 403)
+
+                response = self.client.post(
+                    update_url,
+                    self.staff_update_data(first_name="Unauthorized"),
+                )
+                self.assertEqual(response.status_code, 403)
+
+                # Direct service calls must enforce the same restriction.
+                with patch.object(
+                    StaffService,
+                    "_lock_staff",
+                ) as lock:
+                    with self.assertRaises(PermissionDenied):
+                        StaffService.update_staff(
+                            actor=self.manager.user,
+                            staff=target,
+                            first_name="Unauthorized",
+                            middle_name="",
+                            last_name="Manager",
+                            gender=self.gender,
+                        )
+
+                    lock.assert_not_called()
+
+    def test_manager_cannot_correct_staff_from_another_building(self):
+        self.client.force_login(self.manager.user)
+
+        update_url = self.staff_update_url(self.inactive_staff)
+
+        response = self.client.get(update_url)
+        self.assertEqual(response.status_code, 404)
+
+        response = self.client.post(
+            update_url,
+            self.staff_update_data(first_name="Unauthorized"),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.inactive_staff.refresh_from_db()
+        self.assertEqual(self.inactive_staff.first_name, "Peter")
+
+    def test_staff_update_rechecks_target_building_after_locking(self):
+        """
+        A stale profile must not preserve access after a transfer.
+
+        The service receives an earlier instance representing staff
+        assigned to the manager's building, while the database
+        contains a different building assignment.
+        """
+
+        stale_staff = self.staff_member
+
+        Staff.objects.filter(pk=stale_staff.pk).update(
+            building_id=self.other_building.pk,
+        )
+
+        with self.assertRaises(PermissionDenied):
+            StaffService.update_staff(
+                actor=self.manager.user,
+                staff=stale_staff,
+                first_name="Unauthorized",
+                middle_name="",
+                last_name="Mensah",
+                gender=self.gender,
+            )
+
+        stale_staff.refresh_from_db()
+
+        self.assertEqual(stale_staff.first_name, "Grace")
+        self.assertEqual(
+            stale_staff.building_id,
+            self.other_building.pk,
+        )
+
+    def test_invalid_staff_update_preserves_existing_identity(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.staff_update_url(self.staff_member),
+            self.staff_update_data(
+                first_name="",
+                last_name="X" * 51,
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        form = response.context["form"]
+
+        self.assertIn("first_name", form.errors)
+        self.assertIn("last_name", form.errors)
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(self.staff_member.first_name, "Grace")
+        self.assertEqual(self.staff_member.last_name, "Mensah")
+
+    def test_staff_update_requires_csrf_token(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        update_url = self.staff_update_url(self.staff_member)
+
+        response = client.post(
+            update_url,
+            self.staff_update_data(first_name="Unauthorized"),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.staff_member.refresh_from_db()
+        self.assertEqual(self.staff_member.first_name, "Grace")
+
+    def test_staff_edit_icons_respect_identity_correction_policy(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.list_url)
+
+        for target in (self.manager, self.staff_member):
+            self.assertContains(
+                response,
+                f'aria-label="Edit profile for {target.full_name}"',
+            )
+
+        self.client.force_login(self.manager.user)
+
+        response = self.client.get(self.list_url)
+
+        self.assertContains(
+            response,
+            f'aria-label="Edit profile for {self.staff_member.full_name}"',
+        )
+
+        self.assertNotContains(
+            response,
+            f'aria-label="Edit profile for {self.manager.full_name}"',
+        )
+
+        response = self.client.get(
+            self.staff_detail_url(self.manager),
+        )
+
+        self.assertFalse(response.context["can_edit_staff"])
+        self.assertNotContains(
+            response,
+            'aria-label="Edit staff profile"',
+        )

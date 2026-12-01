@@ -34,14 +34,32 @@
                 </div>
             </div>
 
-            {% if can_browse_staff %}
-                <a
-                    href="{% url 'profiles:staff-list' %}"
-                    class="btn btn-outline-secondary"
-                >
-                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
-                    All staff
-                </a>
+            {% if can_browse_staff or can_edit_staff %}
+
+                <div class="d-flex align-items-center flex-wrap gap-2">
+
+                    {% if can_browse_staff %}
+
+                        <a
+                            href="{% url 'profiles:staff-list' %}"
+                            class="btn btn-outline-secondary"
+                        >
+                            <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                            All staff
+                        </a>
+
+                    {% endif %}
+
+                    {% if can_edit_staff %}
+
+                        {% url "profiles:staff-update" staff_member.pk as edit_url %}
+
+                        {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil-square" label="Edit staff profile" only %}
+
+                    {% endif %}
+
+                </div>
+
             {% endif %}
         </div>
     </div>

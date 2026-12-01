@@ -65,20 +65,46 @@ class StaffService:
         last_name: str,
         gender: Gender,
     ) -> Staff:
-        """Update editable personal fields on a staff profile."""
+        """
+        Correct authorized institutional personal information.
+
+        Identity corrections must not modify building placement,
+        operational roles, authentication accounts, or profile status.
+        """
+
+        # Reject unauthorized callers before acquiring a database lock.
+        if not StaffPolicy.can_correct_staff_identity(actor, staff):
+            raise PermissionDenied(
+                "You do not have permission to correct this staff identity."
+            )
+
         staff = StaffService._lock_staff_for_management(
-    actor=actor,
-    staff=staff,
-)
-        if not StaffPolicy.can_update_staff(actor, staff):
-            raise PermissionDenied("You do not have permission to edit this staff profile.")
+            actor=actor,
+            staff=staff,
+        )
+
+        # Recheck authorization against the freshly locked profile.
+        # The target's role or building may have changed since retrieval.
+        if not StaffPolicy.can_correct_staff_identity(actor, staff):
+            raise PermissionDenied(
+                "You do not have permission to correct this staff identity."
+            )
 
         staff.first_name = first_name.strip()
         staff.middle_name = middle_name.strip()
         staff.last_name = last_name.strip()
         staff.gender = gender
-        return StaffService._save(staff, ("first_name", "middle_name", "last_name", "gender"))
 
+        return StaffService._save(
+            staff,
+            (
+                "first_name",
+                "middle_name",
+                "last_name",
+                "gender",
+            ),
+        )
+        
     @staticmethod
     @transaction.atomic
     def assign_staff_to_building(

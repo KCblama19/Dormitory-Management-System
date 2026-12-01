@@ -123,4 +123,28 @@ class StaffPolicy(BasePolicy):
             and staff is not None
             and staff.user_id == actor.pk
         )
+
+    @classmethod
+    def can_correct_staff_identity(cls, actor, staff) -> bool:
+        """
+        Authorize corrections to institutional staff information.
+
+        Global administrators may correct any staff identity.
+        Building managers may correct ordinary staff identities
+        within their own building, but not their own identity
+        or another manager's identity.
+        """
+
+        if staff is None:
+            return False
+
+        if cls.is_global_admin(actor):
+            return True
+
+        return (
+            cls.is_building_manager(actor)
+            and staff.user_id != actor.pk
+            and staff.role == "BUILDING_STAFF"
+            and cls.manages_building(actor, staff.building)
+        )
         

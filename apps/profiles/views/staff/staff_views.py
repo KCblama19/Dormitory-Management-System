@@ -123,7 +123,7 @@ class StaffListView(StaffAccessMixin, ListView):
                     filters["claim_status"] == "claimed"
                 ),
             )
-
+            
         return staff
 
     def get_context_data(self, **kwargs) -> dict:
@@ -159,6 +159,19 @@ class StaffListView(StaffAccessMixin, ListView):
             if StaffPolicy.is_global_admin(self.request.user)
             else StaffPolicy.managed_building(self.request.user)
         )
+        
+        actor = self.request.user
+
+        # Evaluate editing permissions only for records on the
+        # current page. The directory already loads their buildings.
+        for staff_member in context["staff_members"]:
+            staff_member.can_edit_identity = (
+                StaffPolicy.can_correct_staff_identity(
+                    actor,
+                    staff_member,
+                )
+            )
+        
 
         return context
     
@@ -208,6 +221,13 @@ class StaffDetailView(StaffAccessMixin, DetailView):
 
         context["is_own_staff_profile"] = (
             StaffPolicy.can_view_own_staff_profile(actor, self.object)
+        )
+        
+        context["can_edit_staff"] = (
+            StaffPolicy.can_correct_staff_identity(
+                actor,
+                self.object,
+            )
         )
 
         return context
@@ -283,14 +303,19 @@ class StaffTargetFormView(StaffFormView):
 
 
 class StaffUpdateView(StaffTargetFormView):
-    """Update the personal information on a staff profile."""
+    """Correct institutional staff information within the actor's authority."""
 
+    template_name = "profiles/staff/edit.html"
     form_class = StaffDetailsForm
     extra_context = {"title": "Edit staff profile"}
 
     def test_func(self) -> bool:
-        return super().test_func() and StaffPolicy.can_update_staff(
-            self.request.user, self.staff_member
+        return (
+            super().test_func()
+            and StaffPolicy.can_correct_staff_identity(
+                self.request.user,
+                self.staff_member,
+            )
         )
 
     def get_form_kwargs(self) -> dict:
@@ -299,10 +324,20 @@ class StaffUpdateView(StaffTargetFormView):
         return kwargs
 
     def save_staff(self, form: BaseForm) -> Staff:
-        return StaffService.update_staff(
-            actor=self.request.user, staff=self.staff_member, **form.cleaned_data
+        """Persist validated corrections through the domain service."""
+
+        staff = StaffService.update_staff(
+            actor=self.request.user,
+            staff=self.staff_member,
+            **form.cleaned_data,
         )
 
+        messages.success(
+            self.request,
+            "Staff profile updated successfully.",
+        )
+
+        return staff
 
 class StaffRoleView(StaffTargetFormView):
     """Set the operational role of a scoped profile."""
