@@ -10,8 +10,9 @@ from apps.accounts.models import User
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 
-# Database locking
+# Database & locking
 from apps.core.db.locking import get_locked_instance
+from apps.core.db.identity_references import get_identity_references
 
 # POLICIES
 from apps.core.policies import StudentPolicy
@@ -66,6 +67,11 @@ class StudentService:
         ),
     }
 
+
+    _get_identity_references = staticmethod(
+        get_identity_references,
+    )
+    
     @classmethod
     def can_transition_account(
         cls,
@@ -703,63 +709,6 @@ class StudentService:
             .filter(student_id=student_id.strip())
             .first()
         )
-        
-    @staticmethod
-    def _get_identity_references(
-        instance,
-        *,
-        exclude_fields=(),
-    ) -> list[str]:
-        """
-        Find records referencing an identity through foreign keys.
-
-        Inspect reverse foreign keys and one-to-one relationships,
-        including hidden relationships such as many-to-many through
-        tables.
-
-        A reference is relevant regardless of whether Django would
-        protect, cascade, or clear it during deletion.
-        """
-
-        references = []
-
-        for relation in instance._meta.get_fields(include_hidden=True):
-
-            if not (
-                relation.auto_created
-                and not relation.concrete
-                and (
-                    relation.one_to_many
-                    or relation.one_to_one
-                )
-            ):
-                continue
-
-            field = relation.field
-
-            if field in exclude_fields:
-                continue
-
-            related_model = relation.related_model
-
-            # Use the base manager so filtered default managers
-            # cannot hide historical or inactive records.
-            target_value = field.target_field.value_from_object(
-                instance,
-            )
-
-            exists = related_model._base_manager.filter(
-                **{field.attname: target_value},
-            ).exists()
-
-            if exists:
-                references.append(
-                    f"{related_model._meta.verbose_name_plural.capitalize()}"
-                    f" ({field.verbose_name})"
-                )
-
-        return sorted(set(references))
-    
 
     @staticmethod
     def get_deletion_blockers(

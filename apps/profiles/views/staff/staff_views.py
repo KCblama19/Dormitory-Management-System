@@ -22,6 +22,7 @@ from apps.profiles.staff.forms.staff_forms import (
     ConfirmedStaffRoleForm,
     ConfirmedStaffTransferForm,
     StaffLifecycleConfirmationForm,
+    DeleteStaffIdentityForm,
 )
 from apps.profiles.staff.models.staff_models import Staff
 
@@ -383,6 +384,24 @@ class StaffDetailView(StaffAccessMixin, DetailView):
                     ),
                 })
 
+        context["can_delete_staff"] = (
+            StaffPolicy.can_delete_staff(
+                actor,
+                self.object,
+            )
+        )
+
+        if context["can_delete_staff"]:
+
+            context["deletion_blockers"] = (
+                StaffService.get_deletion_blockers(
+                    staff=self.object,
+                    account=self.object.user,
+                )
+            )
+
+            context["deletion_form"] = DeleteStaffIdentityForm()
+            
         return context
 
 class StaffFormView(StaffAccessMixin, FormView):
@@ -687,4 +706,73 @@ class StaffStatusView(StaffAccessMixin, View):
             "profiles:staff-detail",
             pk=staff.pk,
         )
-        
+
+class StaffDeleteView(StaffAccessMixin, View):
+    """Process protected staff identity deletion."""
+
+    http_method_names = ["post", "options"]
+
+    def test_func(self) -> bool:
+        return StaffPolicy.is_global_admin(self.request.user)
+
+    def post(
+        self,
+        request: HttpRequest,
+        pk: int,
+    ) -> HttpResponse:
+
+        staff = get_object_or_404(
+            self.get_queryset(),
+            pk=pk,
+        )
+
+        if not StaffPolicy.can_delete_staff(
+            request.user,
+            staff,
+        ):
+            raise HttpPermissionDenied
+
+        profile_url = reverse(
+            "profiles:staff-detail",
+            kwargs={"pk": staff.pk},
+        )
+
+        failure_url = f"{profile_url}#identity-removal"
+
+        form = DeleteStaffIdentityForm(request.POST)
+
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+
+            return redirect(failure_url)
+
+        # Preserve display values before the deletion operation.
+        staff_name = staff.full_name
+        staff_id = staff.staff_id
+
+        try:
+            StaffService.delete_staff(
+                actor=request.user,
+                staff=staff,
+                **form.cleaned_data,
+            )
+
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+
+        except (ConflictError, ValidationError) as exc:
+            messages.error(request, str(exc.message))
+            return redirect(failure_url)
+
+        messages.success(
+            request,
+            f"Staff identity {staff_name} ({staff_id}) deleted.",
+        )
+
+        return redirect("profiles:staff-list")
+    

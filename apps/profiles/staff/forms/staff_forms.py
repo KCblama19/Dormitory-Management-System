@@ -224,4 +224,23 @@ class StaffLifecycleConfirmationForm(
         widget=forms.HiddenInput,
     )
     
+class DeleteStaffIdentityForm(OperationForm):
+    """Require explicit confirmation of the institutional staff ID."""
+
+    confirmation_staff_id = forms.CharField(
+        label="Confirm staff ID",
+        max_length=10,
+        strip=True,
+        help_text=(
+            "Enter the staff ID exactly as displayed "
+            "to confirm permanent deletion."
+        ),
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Enter staff ID",
+                "spellcheck": "false",
+            },
+        ),
+    )  
     

@@ -212,3 +212,17 @@ class StaffPolicy(BasePolicy):
 
         return role == "BUILDING_STAFF" 
 
+    @classmethod
+    def can_delete_staff(cls, actor, staff) -> bool:
+        """
+        Reserve permanent staff identity removal for global admins.
+
+        Lifecycle status and dependency validation belong to the
+        deletion service rather than the authorization policy.
+        """
+
+        return (
+            staff is not None
+            and cls.is_global_admin(actor)
+            and staff.user_id != actor.pk
+        )

@@ -43,6 +43,7 @@ from apps.profiles.views.staff.staff_views import (
     StaffRoleView,
     StaffStatusView,
     StaffUpdateView,
+    StaffDeleteView,
 )
 
 # Enrollment views
@@ -449,6 +450,11 @@ urlpatterns = [
         "staff/<int:pk>/restore/",
         StaffStatusView.as_view(action="restore"),
         name="staff-restore",
+    ),
+    path(
+        "staff/<int:pk>/delete/",
+        StaffDeleteView.as_view(),
+        name="staff-delete",
     ),
 
     # =========================================================

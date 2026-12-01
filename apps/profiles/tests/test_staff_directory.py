@@ -1,4 +1,3 @@
-
 """Integration and query-performance tests for the staff directory."""
 
 from datetime import date
@@ -6,20 +5,34 @@ from unittest.mock import patch
 from dataclasses import asdict
 
 from django.contrib.auth import SESSION_KEY
+from django.contrib.admin.models import ADDITION, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
+from django.utils import timezone
 
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.test import Client, RequestFactory, TestCase
-from apps.core.exceptions import PermissionDenied, ConflictError
+from apps.core.exceptions import (
+    PermissionDenied, 
+    ConflictError,
+    ValidationError,
+)
 
 from apps.accounts.backends.profile_identifier_backend import (
     ProfileIdentifierBackend,
 )
 from apps.accounts.models import User
-from apps.accommodations.models import BedConfiguration, Building, Campus
+from apps.accommodations.models import (
+    BedConfiguration, 
+    Building, 
+    Campus
+)
+from apps.assignments.models.allocation_request import AllocationRequest
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
+
 from apps.profiles.views.staff.staff_views import (
     StaffDetailView,
     StaffListView,
@@ -1974,3 +1987,441 @@ class StaffDirectoryTests(TestCase):
             account_status=User.AccountStatus.LOCKED,
             is_active=False,
         )
+
+    # ---------------------------------------------------------
+    # PROTECTED STAFF IDENTITY DELETION
+    # ---------------------------------------------------------
+
+    def staff_delete_url(self, staff):
+        return reverse(
+            "profiles:staff-delete",
+            args=[staff.pk],
+        )
+
+    def delete_unused_staff(self, **overrides):
+        """Remove the unused inactive fixture through the domain service."""
+
+        staff = self.inactive_staff
+
+        StaffService.delete_staff(
+            actor=self.admin,
+            staff=staff,
+            confirmation_staff_id=overrides.get(
+                "confirmation_staff_id",
+                staff.staff_id,
+            ),
+        )
+
+    def assert_staff_identity_exists(self, staff):
+        """Verify that neither part of the identity was removed."""
+
+        self.assertTrue(
+            Staff.objects.filter(pk=staff.pk).exists()
+        )
+
+        self.assertTrue(
+            User.objects.filter(pk=staff.user_id).exists()
+        )
+        
+    def test_unused_staff_identity_can_be_deleted(self):
+
+        staff_pk = self.inactive_staff.pk
+        user_pk = self.inactive_staff.user_id
+
+        self.delete_unused_staff()
+
+        self.assertFalse(
+            Staff.objects.filter(pk=staff_pk).exists()
+        )
+
+        self.assertFalse(
+            User.objects.filter(pk=user_pk).exists()
+        )
+
+        self.assertTrue(
+            User.objects.filter(pk=self.admin.pk).exists()
+        )
+
+        self.assertTrue(
+            Building.objects.filter(
+                pk=self.other_building.pk,
+            ).exists()
+        )
+
+    def test_staff_deletion_rolls_back_if_account_deletion_fails(self):
+
+        staff = self.inactive_staff
+
+        with patch.object(
+            User,
+            "delete",
+            side_effect=IntegrityError(
+                "Simulated account deletion failure"
+            ),
+        ):
+            with self.assertRaises(ConflictError):
+                self.delete_unused_staff()
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_direct_account_deletion_is_protected_by_staff_profile(self):
+
+        staff = self.inactive_staff
+
+        with self.assertRaises(ProtectedError):
+            staff.user.delete()
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_active_or_suspended_staff_cannot_be_deleted(self):
+
+        staff = self.inactive_staff
+
+        states = (
+            (
+                Staff.Status.ACTIVE,
+                User.AccountStatus.ACTIVE,
+                True,
+            ),
+            (
+                Staff.Status.SUSPENDED,
+                User.AccountStatus.SUSPENDED,
+                False,
+            ),
+        )
+
+        for profile_status, account_status, is_active in states:
+
+            with self.subTest(profile_status=profile_status):
+
+                Staff.objects.filter(pk=staff.pk).update(
+                    status=profile_status,
+                )
+
+                User.objects.filter(pk=staff.user_id).update(
+                    accountStatus=account_status,
+                    is_active=is_active,
+                )
+
+                with self.assertRaises(ConflictError):
+                    self.delete_unused_staff()
+
+                self.assert_staff_identity_exists(staff)
+
+    def test_claimed_staff_account_cannot_be_deleted(self):
+
+        staff = self.inactive_staff
+
+        User.objects.filter(pk=staff.user_id).update(
+            is_claimed=True,
+        )
+
+        with self.assertRaises(ConflictError):
+            self.delete_unused_staff()
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_staff_with_sign_in_history_cannot_be_deleted(self):
+
+        staff = self.inactive_staff
+
+        User.objects.filter(pk=staff.user_id).update(
+            last_login=timezone.now(),
+        )
+
+        with self.assertRaises(ConflictError):
+            self.delete_unused_staff()
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_staff_account_with_admin_privileges_cannot_be_deleted(self):
+
+        staff = self.inactive_staff
+
+        User.objects.filter(pk=staff.user_id).update(
+            is_staff=True,
+        )
+
+        with self.assertRaises(ConflictError):
+            self.delete_unused_staff()
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_incorrect_staff_id_prevents_deletion(self):
+
+        with self.assertRaises(ValidationError):
+            self.delete_unused_staff(
+                confirmation_staff_id="WRONG-ID",
+            )
+
+        self.assert_staff_identity_exists(
+            self.inactive_staff,
+        )    
+        
+    def create_staff_allocation_reference(self, staff):
+        """Create a persisted allocation referencing the staff account."""
+
+        return AllocationRequest.objects.create(
+            request_type=AllocationRequest.RequestType.INDIVIDUAL,
+            source=AllocationRequest.Source.ADMINISTRATIVE,
+            allocation_strategy=(
+                AllocationRequest.AllocationStrategy.AUTOMATIC
+            ),
+            status=AllocationRequest.Status.PENDING,
+            building=staff.building,
+            requested_by=staff.user,
+        )
+
+    def test_allocation_history_prevents_staff_deletion(self):
+
+        staff = self.inactive_staff
+
+        allocation = self.create_staff_allocation_reference(
+            staff,
+        )
+
+        with self.assertRaises(ConflictError) as error:
+            self.delete_unused_staff()
+
+        self.assertIn(
+            "related records",
+            str(error.exception),
+        )
+
+        allocation.refresh_from_db()
+
+        # The historical actor attribution must remain intact.
+        self.assertEqual(
+            allocation.requested_by_id,
+            staff.user_id,
+        )
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_administrative_audit_history_prevents_staff_deletion(self):
+
+        staff = self.inactive_staff
+
+        for target in (staff, staff.user):
+
+            with self.subTest(model=target._meta.model_name):
+
+                entry = LogEntry.objects.create(
+                    user=self.admin,
+                    content_type=ContentType.objects.get_for_model(
+                        target,
+                    ),
+                    object_id=str(target.pk),
+                    object_repr=str(target),
+                    action_flag=ADDITION,
+                )
+
+                with self.assertRaises(ConflictError):
+                    self.delete_unused_staff()
+
+                self.assert_staff_identity_exists(staff)
+
+                self.assertTrue(
+                    LogEntry.objects.filter(pk=entry.pk).exists()
+                )
+
+                # Isolate the next target-history check.
+                entry.delete()
+                
+    def test_only_global_administrators_can_delete_staff(self):
+
+        staff = self.inactive_staff
+
+        for actor in (
+            self.other_manager.user,
+            self.staff_member.user,
+        ):
+            with self.subTest(actor=actor.pk):
+
+                with self.assertRaises(PermissionDenied):
+                    StaffService.delete_staff(
+                        actor=actor,
+                        staff=staff,
+                        confirmation_staff_id=staff.staff_id,
+                    )
+
+                self.client.force_login(actor)
+
+                response = self.client.post(
+                    self.staff_delete_url(staff),
+                    {
+                        "confirmation_staff_id": staff.staff_id,
+                    },
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_unused_staff_profile_displays_deletion_confirmation(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.inactive_staff),
+        )
+
+        self.assertTrue(response.context["can_delete_staff"])
+
+        self.assertEqual(
+            response.context["deletion_blockers"],
+            [],
+        )
+
+        self.assertContains(
+            response,
+            'id="staffDeleteModal"',
+            count=1,
+        )
+
+        self.assertContains(
+            response,
+            'data-bs-target="#staffDeleteModal"',
+        )
+
+        self.assertContains(
+            response,
+            'name="confirmation_staff_id"',
+        )
+
+    def test_protected_staff_profile_displays_only_restrictions(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertTrue(response.context["can_delete_staff"])
+
+        self.assertTrue(response.context["deletion_blockers"])
+
+        self.assertContains(response, "Protected identity")
+
+        self.assertNotContains(
+            response,
+            'name="confirmation_staff_id"',
+        )
+
+    def test_manager_does_not_receive_staff_deletion_controls(self):
+
+        self.client.force_login(self.other_manager.user)
+
+        response = self.client.get(
+            self.staff_detail_url(self.inactive_staff),
+        )
+
+        self.assertFalse(response.context["can_delete_staff"])
+
+        self.assertNotContains(
+            response,
+            'id="identity-removal"',
+        )
+
+        self.assertNotContains(
+            response,
+            'id="staffDeleteModal"',
+        )  
+        
+    def test_stale_deletion_confirmation_rechecks_dependencies(self):
+
+        staff = self.inactive_staff
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(staff),
+        )
+
+        self.assertEqual(
+            response.context["deletion_blockers"],
+            [],
+        )
+
+        # A dependency appears after the confirmation was rendered.
+        allocation = self.create_staff_allocation_reference(staff)
+
+        response = self.client.post(
+            self.staff_delete_url(staff),
+            {"confirmation_staff_id": staff.staff_id},
+            follow=True,
+        )
+
+        self.assertContains(response, "related records")
+
+        allocation.refresh_from_db()
+
+        self.assertEqual(
+            allocation.requested_by_id,
+            staff.user_id,
+        )
+
+        self.assert_staff_identity_exists(staff)
+
+    def test_staff_deletion_requires_post_csrf_and_confirmation(self):
+
+        staff = self.inactive_staff
+
+        staff_pk = staff.pk
+        user_pk = staff.user_id
+
+        client = Client(enforce_csrf_checks=True)
+
+        client.force_login(self.admin)
+
+        url = self.staff_delete_url(staff)
+
+        response = client.get(url)
+
+        self.assertEqual(response.status_code, 405)
+
+        response = client.post(
+            url,
+            {"confirmation_staff_id": staff.staff_id},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get(
+            self.staff_detail_url(staff),
+        )
+
+        csrf_token = str(response.context["csrf_token"])
+
+        # An empty confirmation must not delete either record.
+        response = client.post(
+            url,
+            {"csrfmiddlewaretoken": csrf_token},
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assert_staff_identity_exists(staff)
+
+        # A valid confirmation can complete the protected deletion.
+        response = client.post(
+            url,
+            {
+                "csrfmiddlewaretoken": csrf_token,
+                "confirmation_staff_id": staff.staff_id,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.list_url,
+        )
+
+        self.assertFalse(
+            Staff.objects.filter(pk=staff_pk).exists()
+        )
+
+        self.assertFalse(
+            User.objects.filter(pk=user_pk).exists()
+        ) 
+                     

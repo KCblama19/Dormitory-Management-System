@@ -1,0 +1,114 @@
+
+<div
+    class="modal fade"
+    id="staffDeleteModal"
+    tabindex="-1"
+    aria-labelledby="staffDeleteModalTitle"
+    aria-describedby="staffDeleteModalDescription"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+
+        <form
+            method="post"
+            action="{% url 'profiles:staff-delete' staff_member.pk %}"
+            class="modal-content"
+        >
+            {% csrf_token %}
+
+            <div class="modal-header">
+
+                <h2
+                    class="modal-title fs-5"
+                    id="staffDeleteModalTitle"
+                >
+                    Delete staff identity?
+                </h2>
+
+                <button
+                    type="button"
+                    class="btn-close"
+                    data-bs-dismiss="modal"
+                    aria-label="Close"
+                ></button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <dl class="row g-3 mb-4">
+
+                    {% include "includes/detail_field.html" with label="Staff member" value=staff_member.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Staff ID" value=staff_member.staff_id only %}
+
+                    {% include "includes/detail_field.html" with label="Operational role" value=staff_member.get_role_display only %}
+
+                    {% include "includes/detail_field.html" with label="Assigned building" value=staff_member.building.name only %}
+
+                </dl>
+
+                {% if deletion_blockers %}
+
+                    <div
+                        class="alert alert-warning mb-0"
+                        id="staffDeleteModalDescription"
+                    >
+                        {% for blocker in deletion_blockers %}
+
+                            <p class="{% if forloop.last %}mb-0{% else %}mb-2{% endif %}">
+                                {{ blocker }}
+                            </p>
+
+                        {% endfor %}
+                    </div>
+
+                {% else %}
+
+                    <div
+                        class="alert alert-danger"
+                        id="staffDeleteModalDescription"
+                    >
+                        The staff profile and its linked
+                        authentication account will be permanently
+                        removed. This operation cannot be undone.
+                    </div>
+
+                    {% include "includes/form_field.html" with field=form.confirmation_staff_id full_width=True only %}
+
+                {% endif %}
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary"
+                    data-bs-dismiss="modal"
+                >
+                    {% if deletion_blockers %}
+                        Close
+                    {% else %}
+                        Cancel
+                    {% endif %}
+                </button>
+
+                {% if not deletion_blockers %}
+
+                    <button
+                        type="submit"
+                        class="btn btn-danger"
+                    >
+                        <i class="bi bi-trash3 me-1" aria-hidden="true"></i>
+                        Delete staff
+                    </button>
+
+                {% endif %}
+
+            </div>
+
+        </form>
+
+    </div>
+</div>

@@ -86,6 +86,16 @@
 
             </div>
 
+            {% if can_delete_staff %}
+
+                <div class="mt-4">
+
+                    {% include "profiles/staff/includes/identity_removal.html" with staff_member=staff_member deletion_blockers=deletion_blockers only %}
+
+                </div>
+
+            {% endif %}
+
         </div>
     </div>
 
@@ -100,5 +110,11 @@
         {% endfor %}
 
     {% endif %}
-    
+
+    {% if can_delete_staff %}
+
+        {% include "profiles/staff/includes/delete_modal.html" with staff_member=staff_member deletion_blockers=deletion_blockers form=deletion_form csrf_token=csrf_token only %}
+
+    {% endif %}
+
 {% endblock %}

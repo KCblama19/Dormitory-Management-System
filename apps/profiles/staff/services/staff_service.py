@@ -1,5 +1,10 @@
 from uuid import UUID
 from dataclasses import dataclass
+from django.contrib.admin.models import LogEntry
+from django.db.models import Q
+from django.db.models.deletion import ProtectedError, RestrictedError
+
+from apps.core.db.identity_references import get_identity_references
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -723,5 +728,192 @@ class StaffService:
             profile_status=target_status,
             account_status=account_status,
         )
+
+
+    @staticmethod
+    def get_deletion_blockers(
+        *,
+        staff: Staff,
+        account: User,
+    ) -> list[str]:
+        """
+        Explain why a staff identity cannot be permanently removed.
+
+        The detail page uses these results for presentation. The
+        deletion service repeats the checks under database locks.
+        """
+
+        if account.pk != staff.user_id:
+            return [
+                "The supplied account does not belong "
+                "to this staff profile."
+            ]
+
+        blockers = []
+
+        if account.account_type != User.AccountType.STAFF:
+            blockers.append(
+                "The linked account is not a staff account."
+            )
+
+        if account.is_superuser or account.is_staff:
+            blockers.append(
+                "The linked account has administrative privileges."
+            )
+
+        if staff.status == Staff.Status.SUSPENDED:
+            blockers.append(
+                "A suspended staff identity cannot be deleted."
+            )
+
+        elif staff.status != Staff.Status.INACTIVE:
+            blockers.append(
+                "Deactivate the staff profile before "
+                "deleting the identity."
+            )
+
+        if (
+            account.accountStatus != User.AccountStatus.LOCKED
+            or account.is_active
+        ):
+            blockers.append(
+                "The authentication account must be locked "
+                "and disabled before deletion."
+            )
+
+        if account.is_claimed:
+            blockers.append(
+                "An account that has been claimed cannot be deleted."
+            )
+
+        if account.last_login is not None:
+            blockers.append(
+                "An account with previous sign-in activity "
+                "cannot be deleted."
+            )
+
+        # Most established identities fail these inexpensive checks.
+        # Avoid scanning every dependency table unnecessarily.
+        if blockers:
+            return blockers
+
+        staff_references = get_identity_references(staff)
+
+        account_references = get_identity_references(
+            account,
+            exclude_fields=(
+                Staff._meta.get_field("user"),
+            ),
+        )
+
+        if staff_references:
+            blockers.append(
+                "The staff profile has related records: "
+                + ", ".join(staff_references)
+                + "."
+            )
+
+        if account_references:
+            blockers.append(
+                "The authentication account has related records: "
+                + ", ".join(account_references)
+                + "."
+            )
+
+        # Django admin identifies audit targets through content type
+        # and object ID rather than a direct target foreign key.
+        has_audit_history = LogEntry.objects.filter(
+            Q(
+                content_type__app_label=Staff._meta.app_label,
+                content_type__model=Staff._meta.model_name,
+                object_id=str(staff.pk),
+            )
+            | Q(
+                content_type__app_label=User._meta.app_label,
+                content_type__model=User._meta.model_name,
+                object_id=str(account.pk),
+            )
+        ).exists()
+
+        if has_audit_history:
+            blockers.append(
+                "The staff identity has administrative audit history."
+            )
+
+        return blockers
+
+
+    @staticmethod
+    def delete_staff(
+        *,
+        actor: User,
+        staff: Staff,
+        confirmation_staff_id: str,
+    ) -> None:
+        """
+        Permanently remove an unused staff profile and linked account.
+
+        Never erase institutional or accommodation history as a
+        side effect of deleting a provisioned identity.
+        """
+
+        if not StaffPolicy.can_delete_staff(actor, staff):
+            raise PermissionDenied(
+                "You do not have permission to delete staff identities."
+            )
+
+        try:
+            with transaction.atomic():
+
+                # Use the same Staff -> User lock order as the
+                # coordinated staff lifecycle operations.
+                staff = StaffService._lock_staff(staff)
+
+                try:
+                    account = User.objects.select_for_update().get(
+                        pk=staff.user_id,
+                    )
+
+                except User.DoesNotExist as exc:
+                    raise NotFoundError(
+                        "The associated staff account no longer exists."
+                    ) from exc
+
+                if not StaffPolicy.can_delete_staff(actor, staff):
+                    raise PermissionDenied(
+                        "You do not have permission "
+                        "to delete this staff identity."
+                    )
+
+                if confirmation_staff_id.strip() != staff.staff_id:
+                    raise ValidationError(
+                        "Enter the correct staff ID "
+                        "to confirm deletion."
+                    )
+
+                blockers = StaffService.get_deletion_blockers(
+                    staff=staff,
+                    account=account,
+                )
+
+                if blockers:
+                    raise ConflictError(" ".join(blockers))
+
+                # Staff.user uses PROTECT. Remove the unused profile
+                # first, then its now-unreferenced authentication account.
+                staff.delete()
+                account.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This staff identity is referenced by other "
+                "records and cannot be deleted."
+            ) from exc
+
+        except IntegrityError as exc:
+            raise ConflictError(
+                "The staff identity could not be deleted because "
+                "its database relationships have changed."
+            ) from exc
 
 
