@@ -440,6 +440,16 @@ urlpatterns = [
         StaffStatusView.as_view(action="deactivate"),
         name="staff-deactivate",
     ),
+        path(
+        "staff/<int:pk>/suspend/",
+        StaffStatusView.as_view(action="suspend"),
+        name="staff-suspend",
+    ),
+    path(
+        "staff/<int:pk>/restore/",
+        StaffStatusView.as_view(action="restore"),
+        name="staff-restore",
+    ),
 
     # =========================================================
     # ENROLLMENT MANAGEMENT

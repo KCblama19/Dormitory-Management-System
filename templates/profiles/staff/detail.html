@@ -81,7 +81,7 @@
                 </div>
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/staff/includes/account_information.html" with staff_member=staff_member only %}
+                    {% include "profiles/staff/includes/account_information.html" with staff_member=staff_member can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions only %}
                 </div>
 
             </div>
@@ -91,4 +91,14 @@
 
     {% include "profiles/staff/includes/responsibility_modals.html" %}
 
+    {% if can_manage_staff_status %}
+
+        {% for action in staff_status_actions %}
+
+            {% include "profiles/staff/includes/status_modal.html" with staff_member=staff_member action=action csrf_token=csrf_token only %}
+
+        {% endfor %}
+
+    {% endif %}
+    
 {% endblock %}

@@ -103,5 +103,7 @@
 
         {% endif %}
 
+        {% include "profiles/staff/includes/status_management.html" with can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions only %}
+
     </div>
 </section>

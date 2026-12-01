@@ -1,4 +1,5 @@
 from uuid import UUID
+from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -12,9 +13,71 @@ from apps.core.policies import StaffPolicy
 from apps.profiles.staff.models.staff_models import Staff
 
 
+
+@dataclass(frozen=True)
+class StaffStatusSnapshot:
+    """Record the state shown to an actor before a lifecycle decision."""
+
+    expected_profile_status: str
+    expected_account_status: str
+    expected_is_active: bool
+    expected_role: str
+    expected_building_id: int
+
+    @classmethod
+    def from_staff(
+        cls,
+        staff: Staff,
+        account: User,
+    ) -> "StaffStatusSnapshot":
+        return cls(
+            expected_profile_status=staff.status,
+            expected_account_status=account.accountStatus,
+            expected_is_active=account.is_active,
+            expected_role=staff.role,
+            expected_building_id=staff.building_id,
+        )
+        
 class StaffService:
     """Create staff profiles and manage their responsibilities and account access."""
+    
+    ACCOUNT_STATE_BY_PROFILE = {
+        Staff.Status.ACTIVE: (
+            User.AccountStatus.ACTIVE,
+            True,
+        ),
+        Staff.Status.INACTIVE: (
+            User.AccountStatus.LOCKED,
+            False,
+        ),
+        Staff.Status.SUSPENDED: (
+            User.AccountStatus.SUSPENDED,
+            False,
+        ),
+    }
 
+    STATUS_TRANSITIONS = {
+        "activate": (
+            frozenset({Staff.Status.INACTIVE}),
+            Staff.Status.ACTIVE,
+        ),
+        "deactivate": (
+            frozenset({Staff.Status.ACTIVE}),
+            Staff.Status.INACTIVE,
+        ),
+        "suspend": (
+            frozenset({
+                Staff.Status.ACTIVE,
+                Staff.Status.INACTIVE,
+            }),
+            Staff.Status.SUSPENDED,
+        ),
+        "restore": (
+            frozenset({Staff.Status.SUSPENDED}),
+            Staff.Status.ACTIVE,
+        ),
+    }
+    
     @staticmethod
     @transaction.atomic
     def create_staff(
@@ -248,39 +311,61 @@ class StaffService:
         return StaffService._save(staff, ("role",))
     
     @staticmethod
-    @transaction.atomic
-    def activate_staff(*, actor: User, staff: Staff) -> Staff:
-        """Set the profile and the linked account to active."""
-        staff = StaffService._lock_staff_for_management(
-    actor=actor,
-    staff=staff,
-)
-        if not StaffPolicy.can_activate_staff(actor, staff):
-            raise PermissionDenied("You do not have permission to activate this staff profile.")
-
-        return StaffService._set_status(
-            staff,
-            profile_status=Staff.Status.ACTIVE,
-            account_status=User.AccountStatus.ACTIVE,
+    def activate_staff(
+        *,
+        actor: User,
+        staff: Staff,
+        expected_state: StaffStatusSnapshot | None = None,
+    ) -> Staff:
+        return StaffService._transition_status(
+            actor=actor,
+            staff=staff,
+            action="activate",
+            expected_state=expected_state,
         )
 
     @staticmethod
-    @transaction.atomic
-    def deactivate_staff(*, actor: User, staff: Staff) -> Staff:
-        """Set the profile to inactive and lock the linked account."""
-        staff = StaffService._lock_staff_for_management(
-    actor=actor,
-    staff=staff,
-)
-        if not StaffPolicy.can_deactivate_staff(actor, staff):
-            raise PermissionDenied("You do not have permission to deactivate this staff profile.")
-
-        return StaffService._set_status(
-            staff,
-            profile_status=Staff.Status.INACTIVE,
-            account_status=User.AccountStatus.LOCKED,
+    def deactivate_staff(
+        *,
+        actor: User,
+        staff: Staff,
+        expected_state: StaffStatusSnapshot | None = None,
+    ) -> Staff:
+        return StaffService._transition_status(
+            actor=actor,
+            staff=staff,
+            action="deactivate",
+            expected_state=expected_state,
         )
 
+    @staticmethod
+    def suspend_staff(
+        *,
+        actor: User,
+        staff: Staff,
+        expected_state: StaffStatusSnapshot | None = None,
+    ) -> Staff:
+        return StaffService._transition_status(
+            actor=actor,
+            staff=staff,
+            action="suspend",
+            expected_state=expected_state,
+        )
+
+    @staticmethod
+    def restore_staff(
+        *,
+        actor: User,
+        staff: Staff,
+        expected_state: StaffStatusSnapshot | None = None,
+    ) -> Staff:
+        return StaffService._transition_status(
+            actor=actor,
+            staff=staff,
+            action="restore",
+            expected_state=expected_state,
+        )
+        
     @staticmethod
     def _lock_staff(staff: Staff) -> Staff:
         """Reload the profile before checking policies or applying a change."""
@@ -374,25 +459,42 @@ class StaffService:
     def _set_status(
         staff: Staff,
         *,
+        user: User,
         profile_status: Staff.Status,
         account_status: User.AccountStatus,
     ) -> Staff:
-        """Save profile and account states in the caller's transaction."""
-        user = StaffService._lock_staff_account(staff.user_id)
+        """
+        Persist both lifecycle states inside the caller's transaction.
+
+        The staff profile and linked account must already be locked
+        and validated by the transition service.
+        """
+
         staff.status = profile_status
-        StaffService._save(staff, ("status",))
+
+        StaffService._save(
+            staff,
+            ("status",),
+        )
 
         user.accountStatus = account_status
-        user.is_active = account_status == User.AccountStatus.ACTIVE
+        user.is_active = (
+            account_status == User.AccountStatus.ACTIVE
+        )
 
         try:
-            user.save(update_fields=("accountStatus", "is_active"))
+            user.save(
+                update_fields=("accountStatus", "is_active"),
+            )
+
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict) from exc
 
+        # Keep the returned profile's related account synchronized.
         staff.user = user
-        return staff
 
+        return staff
+    
     @staticmethod
     def _save(staff: Staff, fields: tuple[str, ...] = ()) -> Staff:
         """Validate a profile and convert a manager-slot race into a conflict."""
@@ -479,3 +581,147 @@ class StaffService:
                 "The assigned building has changed since you opened "
                 "the confirmation. Review the current responsibility."
             )
+            
+    @classmethod
+    def status_is_consistent(
+        cls,
+        staff: Staff,
+        account: User,
+    ) -> bool:
+        """Verify that the profile and account form a valid lifecycle state."""
+
+        if (
+            account.pk != staff.user_id
+            or account.account_type != User.AccountType.STAFF
+            or account.is_superuser
+            or account.is_staff
+        ):
+            return False
+
+        expected = cls.ACCOUNT_STATE_BY_PROFILE.get(staff.status)
+
+        return expected == (
+            account.accountStatus,
+            account.is_active,
+        )
+
+    @classmethod
+    def can_transition_status(
+        cls,
+        *,
+        staff: Staff,
+        account: User,
+        action: str,
+    ) -> bool:
+        """
+        Determine whether an operation is valid for the current state.
+
+        This checks state compatibility, not actor authorization.
+        """
+
+        transition = cls.STATUS_TRANSITIONS.get(action)
+
+        if transition is None:
+            return False
+
+        if not cls.status_is_consistent(staff, account):
+            return False
+
+        allowed_sources, _ = transition
+
+        return staff.status in allowed_sources
+
+
+    @classmethod
+    @transaction.atomic
+    def _transition_status(
+        cls,
+        *,
+        actor: User,
+        staff: Staff,
+        action: str,
+        expected_state: StaffStatusSnapshot | None = None,
+    ) -> Staff:
+        """
+        Coordinate staff profile and account lifecycle transitions.
+
+        Reload both records under locks before validating the requested
+        operation. A failed transition must leave both records unchanged.
+        """
+
+        transition = cls.STATUS_TRANSITIONS.get(action)
+
+        if transition is None:
+            raise ValidationError("Unknown staff lifecycle operation.")
+
+        # Reject actors without management authority, then reload
+        # the staff profile before applying target-specific policies.
+        staff = cls._lock_staff_for_management(
+            actor=actor,
+            staff=staff,
+        )
+
+        policies = {
+            "activate": StaffPolicy.can_activate_staff,
+            "deactivate": StaffPolicy.can_deactivate_staff,
+            "suspend": StaffPolicy.can_suspend_staff,
+            "restore": StaffPolicy.can_restore_staff,
+        }
+
+        if not policies[action](actor, staff):
+            raise PermissionDenied(
+                "You do not have permission to perform "
+                "this staff lifecycle operation."
+            )
+
+        account = cls._lock_staff_account(staff.user_id)
+
+        if expected_state is not None:
+            current_state = StaffStatusSnapshot.from_staff(
+                staff,
+                account,
+            )
+
+            if current_state != expected_state:
+                raise ConflictError(
+                    "The staff member's status or responsibility "
+                    "has changed since you opened the confirmation. "
+                    "Review the current profile."
+                )
+
+        if not cls.status_is_consistent(staff, account):
+            raise ConflictError(
+                "The staff profile and authentication account "
+                "have inconsistent lifecycle states. "
+                "Administrative review is required."
+            )
+
+        if not cls.can_transition_status(
+            staff=staff,
+            account=account,
+            action=action,
+        ):
+            raise ConflictError(
+                "This operation is not available for "
+                "the current staff status."
+            )
+
+        _, target_status = transition
+
+        # An inactive building must not regain operational staff
+        # authority through activation or restoration.
+        if target_status == Staff.Status.ACTIVE:
+            cls._get_active_building(staff.building)
+
+        account_status, _ = cls.ACCOUNT_STATE_BY_PROFILE[
+            target_status
+        ]
+
+        return cls._set_status(
+            staff,
+            user=account,
+            profile_status=target_status,
+            account_status=account_status,
+        )
+
+

@@ -200,4 +200,28 @@ class ConfirmedStaffTransferForm(StaffResponsibilityConfirmationForm):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings
         
-        
+class StaffLifecycleConfirmationForm(
+    StaffResponsibilityConfirmationForm
+):
+    """Validate the complete staff state displayed before confirmation."""
+
+    expected_profile_status = forms.ChoiceField(
+        choices=Staff.Status.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_account_status = forms.ChoiceField(
+        choices=User.AccountStatus.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_is_active = forms.TypedChoiceField(
+        choices=[
+            ("1", "Enabled"),
+            ("0", "Disabled"),
+        ],
+        coerce=lambda value: value == "1",
+        widget=forms.HiddenInput,
+    )
+    
+    

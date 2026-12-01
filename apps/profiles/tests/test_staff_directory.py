@@ -3,13 +3,19 @@
 
 from datetime import date
 from unittest.mock import patch
+from dataclasses import asdict
+
+from django.contrib.auth import SESSION_KEY
+from django.db import IntegrityError
 
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.test import Client, RequestFactory, TestCase
 from apps.core.exceptions import PermissionDenied, ConflictError
 
-
+from apps.accounts.backends.profile_identifier_backend import (
+    ProfileIdentifierBackend,
+)
 from apps.accounts.models import User
 from apps.accommodations.models import BedConfiguration, Building, Campus
 from apps.core.models.gender_model import Gender
@@ -20,7 +26,10 @@ from apps.profiles.views.staff.staff_views import (
 )
 from apps.university.models import University
 
-from apps.profiles.staff.services.staff_service import StaffService
+from apps.profiles.staff.services.staff_service import (
+    StaffService,
+    StaffStatusSnapshot,
+)
 
 class StaffDirectoryTests(TestCase):
     """Verify scoped discovery, filtering, metrics and profile access."""
@@ -1354,4 +1363,614 @@ class StaffDirectoryTests(TestCase):
             self.building.pk,
         )   
         
+    # ---------------------------------------------------------
+    # COORDINATED STAFF LIFECYCLE
+    # ---------------------------------------------------------
+
+    def staff_status_url(self, staff_member, action):
+        return reverse(
+            f"profiles:staff-{action}",
+            args=[staff_member.pk],
+        )
+
+    def staff_status_data(self, staff_member):
+        """Build the confirmation state from a persisted staff identity."""
+
+        staff_member.refresh_from_db()
+
+        snapshot = StaffStatusSnapshot.from_staff(
+            staff_member,
+            staff_member.user,
+        )
+
+        data = asdict(snapshot)
+
+        data["expected_is_active"] = (
+            "1" if snapshot.expected_is_active else "0"
+        )
+
+        return data
+
+    def assert_staff_state(
+        self,
+        staff_member,
+        *,
+        profile_status,
+        account_status,
+        is_active,
+    ):
+        """Verify both records rather than only the returned instance."""
+
+        staff_member.refresh_from_db()
+        staff_member.user.refresh_from_db()
+
+        self.assertEqual(staff_member.status, profile_status)
+
+        self.assertEqual(
+            staff_member.user.accountStatus,
+            account_status,
+        )
+
+        self.assertEqual(
+            staff_member.user.is_active,
+            is_active,
+        )
         
+
+    def test_staff_lifecycle_transition_matrix(self):
+        """Exercise all twelve state and operation combinations."""
+
+        states = {
+            Staff.Status.ACTIVE: (
+                User.AccountStatus.ACTIVE,
+                True,
+            ),
+            Staff.Status.INACTIVE: (
+                User.AccountStatus.LOCKED,
+                False,
+            ),
+            Staff.Status.SUSPENDED: (
+                User.AccountStatus.SUSPENDED,
+                False,
+            ),
+        }
+
+        operations = {
+            "activate": StaffService.activate_staff,
+            "deactivate": StaffService.deactivate_staff,
+            "suspend": StaffService.suspend_staff,
+            "restore": StaffService.restore_staff,
+        }
+
+        allowed = {
+            (Staff.Status.ACTIVE, "deactivate"): Staff.Status.INACTIVE,
+            (Staff.Status.ACTIVE, "suspend"): Staff.Status.SUSPENDED,
+            (Staff.Status.INACTIVE, "activate"): Staff.Status.ACTIVE,
+            (Staff.Status.INACTIVE, "suspend"): Staff.Status.SUSPENDED,
+            (Staff.Status.SUSPENDED, "restore"): Staff.Status.ACTIVE,
+        }
+
+        staff = self.staff_member
+
+        for source, (account_status, is_active) in states.items():
+
+            for action, operation in operations.items():
+
+                with self.subTest(source=source, action=action):
+
+                    # Establish an independent starting state
+                    # for every transition being tested.
+                    Staff.objects.filter(pk=staff.pk).update(
+                        status=source,
+                    )
+
+                    User.objects.filter(pk=staff.user_id).update(
+                        accountStatus=account_status,
+                        is_active=is_active,
+                    )
+
+                    staff.refresh_from_db()
+
+                    target = allowed.get((source, action))
+
+                    if target is None:
+
+                        with self.assertRaises(ConflictError):
+                            operation(
+                                actor=self.admin,
+                                staff=staff,
+                            )
+
+                        target = source
+
+                    else:
+                        operation(
+                            actor=self.admin,
+                            staff=staff,
+                        )
+
+                    target_account, target_active = states[target]
+
+                    self.assert_staff_state(
+                        staff,
+                        profile_status=target,
+                        account_status=target_account,
+                        is_active=target_active,
+                    )
+
+    def test_inconsistent_staff_states_cannot_bypass_suspension(self):
+
+        User.objects.filter(
+            pk=self.staff_member.user_id,
+        ).update(
+            accountStatus=User.AccountStatus.SUSPENDED,
+            is_active=False,
+        )
+
+        for operation in (
+            StaffService.activate_staff,
+            StaffService.deactivate_staff,
+            StaffService.suspend_staff,
+            StaffService.restore_staff,
+        ):
+            with self.subTest(operation=operation.__name__):
+
+                with self.assertRaises(ConflictError):
+                    operation(
+                        actor=self.admin,
+                        staff=self.staff_member,
+                    )
+
+        self.assert_staff_state(
+            self.staff_member,
+            profile_status=Staff.Status.ACTIVE,
+            account_status=User.AccountStatus.SUSPENDED,
+            is_active=False,
+        )
+
+    def test_lifecycle_preserves_credentials_and_identity(self):
+
+        staff = self.staff_member
+        account = staff.user
+
+        account.set_password("StaffLifecyclePassword123!")
+        account.save(update_fields=["password"])
+
+        original = (
+            staff.staff_id,
+            staff.user_id,
+            staff.building_id,
+            staff.role,
+            account.password,
+            account.is_claimed,
+        )
+
+        for operation in (
+            StaffService.deactivate_staff,
+            StaffService.activate_staff,
+            StaffService.suspend_staff,
+            StaffService.restore_staff,
+        ):
+            operation(actor=self.admin, staff=staff)
+
+        staff.refresh_from_db()
+        account.refresh_from_db()
+
+        self.assertEqual(
+            (
+                staff.staff_id,
+                staff.user_id,
+                staff.building_id,
+                staff.role,
+                account.password,
+                account.is_claimed,
+            ),
+            original,
+        )
+
+
+    def test_manager_can_manage_ordinary_staff_lifecycle(self):
+
+        self.client.force_login(self.manager.user)
+
+        staff = self.staff_member
+
+        operations = (
+            ("deactivate", Staff.Status.INACTIVE),
+            ("activate", Staff.Status.ACTIVE),
+            ("suspend", Staff.Status.SUSPENDED),
+            ("restore", Staff.Status.ACTIVE),
+        )
+
+        for action, expected_status in operations:
+
+            with self.subTest(action=action):
+
+                response = self.client.post(
+                    self.staff_status_url(staff, action),
+                    self.staff_status_data(staff),
+                )
+
+                self.assertRedirects(
+                    response,
+                    self.staff_detail_url(staff),
+                )
+
+                staff.refresh_from_db()
+
+                self.assertEqual(
+                    staff.status,
+                    expected_status,
+                )
+
+    def test_manager_cannot_change_manager_lifecycle(self):
+
+        self.client.force_login(self.manager.user)
+
+        for action in (
+            "activate",
+            "deactivate",
+            "suspend",
+            "restore",
+        ):
+            with self.subTest(action=action):
+
+                response = self.client.post(
+                    self.staff_status_url(self.manager, action),
+                    self.staff_status_data(self.manager),
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        self.assert_staff_state(
+            self.manager,
+            profile_status=Staff.Status.ACTIVE,
+            account_status=User.AccountStatus.ACTIVE,
+            is_active=True,
+        )
+
+    def test_manager_cannot_change_staff_in_another_building(self):
+
+        self.client.force_login(self.manager.user)
+
+        response = self.client.post(
+            self.staff_status_url(self.other_manager, "suspend"),
+            self.staff_status_data(self.other_manager),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        with self.assertRaises(PermissionDenied):
+            StaffService.suspend_staff(
+                actor=self.manager.user,
+                staff=self.other_manager,
+            )
+
+    def test_restoration_cannot_create_second_active_manager(self):
+
+        StaffService.suspend_staff(
+            actor=self.admin,
+            staff=self.manager,
+        )
+
+        StaffService.change_role(
+            actor=self.admin,
+            staff=self.staff_member,
+            role=Staff.Role.BUILDING_MANAGER,
+        )
+
+        with self.assertRaises(ConflictError):
+            StaffService.restore_staff(
+                actor=self.admin,
+                staff=self.manager,
+            )
+
+        self.assert_staff_state(
+            self.manager,
+            profile_status=Staff.Status.SUSPENDED,
+            account_status=User.AccountStatus.SUSPENDED,
+            is_active=False,
+        )
+
+    def test_inactive_building_prevents_staff_activation(self):
+
+        StaffService.deactivate_staff(
+            actor=self.admin,
+            staff=self.staff_member,
+        )
+
+        Building.objects.filter(
+            pk=self.building.pk,
+        ).update(is_active=False)
+
+        with self.assertRaises(ConflictError):
+            StaffService.activate_staff(
+                actor=self.admin,
+                staff=self.staff_member,
+            )
+
+        self.assert_staff_state(
+            self.staff_member,
+            profile_status=Staff.Status.INACTIVE,
+            account_status=User.AccountStatus.LOCKED,
+            is_active=False,
+        )
+
+    def test_stale_staff_confirmation_cannot_remove_suspension(self):
+
+        self.client.force_login(self.admin)
+
+        staff = self.staff_member
+
+        StaffService.deactivate_staff(
+            actor=self.admin,
+            staff=staff,
+        )
+
+        confirmation = self.staff_status_data(staff)
+
+        StaffService.suspend_staff(
+            actor=self.admin,
+            staff=staff,
+        )
+
+        response = self.client.post(
+            self.staff_status_url(staff, "activate"),
+            confirmation,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "has changed since you opened the confirmation",
+        )
+
+        self.assert_staff_state(
+            staff,
+            profile_status=Staff.Status.SUSPENDED,
+            account_status=User.AccountStatus.SUSPENDED,
+            is_active=False,
+        )
+
+    def test_staff_lifecycle_rolls_back_if_account_write_fails(self):
+
+        with patch.object(
+            User,
+            "save",
+            side_effect=IntegrityError("Simulated account write failure"),
+        ):
+            with self.assertRaises(IntegrityError):
+                StaffService.deactivate_staff(
+                    actor=self.admin,
+                    staff=self.staff_member,
+                )
+
+        self.assert_staff_state(
+            self.staff_member,
+            profile_status=Staff.Status.ACTIVE,
+            account_status=User.AccountStatus.ACTIVE,
+            is_active=True,
+        )
+        
+    def test_staff_lifecycle_controls_real_authentication(self):
+
+        staff = self.staff_member
+        account = staff.user
+        password = "StaffLifecyclePassword123!"
+
+        account.set_password(password)
+        account.is_claimed = True
+
+        account.save(
+            update_fields=["password", "is_claimed"],
+        )
+
+        backend = ProfileIdentifierBackend()
+
+        login_url = reverse("accounts:login")
+
+        credentials = {
+            "identifier": staff.staff_id,
+            "password": password,
+        }
+
+        self.assertIsNotNone(
+            backend.authenticate(
+                None,
+                username=staff.staff_id,
+                password=password,
+            )
+        )
+
+        restrictions = (
+            (
+                StaffService.deactivate_staff,
+                StaffService.activate_staff,
+                "Your account is locked.",
+            ),
+            (
+                StaffService.suspend_staff,
+                StaffService.restore_staff,
+                "Your account is suspended.",
+            ),
+        )
+
+        for restrict, recover, expected_message in restrictions:
+
+            with self.subTest(operation=restrict.__name__):
+
+                restrict(
+                    actor=self.admin,
+                    staff=staff,
+                )
+
+                self.assertIsNone(
+                    backend.get_user(staff.user_id)
+                )
+
+                response = self.client.post(
+                    login_url,
+                    credentials,
+                )
+
+                self.assertContains(
+                    response,
+                    expected_message,
+                )
+
+                self.assertNotIn(
+                    SESSION_KEY,
+                    self.client.session,
+                )
+
+                recover(
+                    actor=self.admin,
+                    staff=staff,
+                )
+
+                response = self.client.post(
+                    login_url,
+                    credentials,
+                )
+
+                self.assertRedirects(
+                    response,
+                    reverse("accounts:dashboard"),
+                    fetch_redirect_response=False,
+                )
+
+                self.assertEqual(
+                    self.client.session[SESSION_KEY],
+                    str(staff.user_id),
+                )
+
+                self.client.post(
+                    reverse("accounts:logout"),
+                )
+
+    def test_staff_status_modals_match_current_lifecycle_state(self):
+
+        self.client.force_login(self.admin)
+
+        staff = self.staff_member
+
+        cases = (
+            (None, {"deactivate", "suspend"}),
+            (
+                StaffService.deactivate_staff,
+                {"activate", "suspend"},
+            ),
+            (
+                StaffService.suspend_staff,
+                {"restore"},
+            ),
+        )
+
+        for operation, expected_actions in cases:
+
+            if operation is not None:
+                operation(actor=self.admin, staff=staff)
+
+            response = self.client.get(
+                self.staff_detail_url(staff),
+            )
+
+            actions = response.context["staff_status_actions"]
+
+            self.assertEqual(
+                {action["key"] for action in actions},
+                expected_actions,
+            )
+
+            for action in actions:
+
+                modal_id = action["modal_id"]
+
+                self.assertContains(
+                    response,
+                    f'id="{modal_id}"',
+                    count=1,
+                )
+
+                self.assertContains(
+                    response,
+                    f'data-bs-target="#{modal_id}"',
+                )
+
+    def test_ordinary_staff_cannot_access_lifecycle_controls(self):
+
+        self.client.force_login(self.staff_member.user)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertFalse(
+            response.context["can_manage_staff_status"],
+        )
+
+        self.assertNotContains(
+            response,
+            'id="staff-status-management"',
+        )
+
+        response = self.client.post(
+            self.staff_status_url(self.staff_member, "deactivate"),
+            self.staff_status_data(self.staff_member),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_staff_lifecycle_requires_post_csrf_and_confirmation(self):
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        staff = self.staff_member
+
+        url = self.staff_status_url(staff, "deactivate")
+        data = self.staff_status_data(staff)
+
+        response = client.get(url)
+        self.assertEqual(response.status_code, 405)
+
+        response = client.post(url, data)
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get(
+            self.staff_detail_url(staff),
+        )
+
+        csrf_token = str(response.context["csrf_token"])
+
+        # A CSRF token alone is insufficient. The lifecycle
+        # confirmation snapshot must also be supplied.
+        response = client.post(
+            url,
+            {"csrfmiddlewaretoken": csrf_token},
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assert_staff_state(
+            staff,
+            profile_status=Staff.Status.ACTIVE,
+            account_status=User.AccountStatus.ACTIVE,
+            is_active=True,
+        )
+
+        data["csrfmiddlewaretoken"] = csrf_token
+
+        response = client.post(url, data)
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(staff),
+        )
+
+        self.assert_staff_state(
+            staff,
+            profile_status=Staff.Status.INACTIVE,
+            account_status=User.AccountStatus.LOCKED,
+            is_active=False,
+        )

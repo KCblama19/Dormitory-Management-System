@@ -77,13 +77,43 @@ class StaffPolicy(BasePolicy):
         return cls.is_building_manager(actor)
 
     @classmethod
-    def can_activate_staff(cls, actor, staff):
-        return cls.can_update_staff(actor, staff)
+    def can_manage_staff_status(cls, actor, staff) -> bool:
+        """
+        Authorize administrative changes to staff access.
+
+        Managers may manage ordinary staff in their own building.
+        Only global administrators may restrict or restore a manager.
+        """
+
+        if staff is None:
+            return False
+
+        if cls.is_global_admin(actor):
+            return True
+
+        return (
+            cls.is_building_manager(actor)
+            and staff.user_id != actor.pk
+            and staff.role == "BUILDING_STAFF"
+            and cls.manages_building(actor, staff.building)
+        )
 
     @classmethod
-    def can_deactivate_staff(cls, actor, staff):
-        return cls.can_update_staff(actor, staff)
+    def can_activate_staff(cls, actor, staff) -> bool:
+        return cls.can_manage_staff_status(actor, staff)
 
+    @classmethod
+    def can_deactivate_staff(cls, actor, staff) -> bool:
+        return cls.can_manage_staff_status(actor, staff)
+
+    @classmethod
+    def can_suspend_staff(cls, actor, staff) -> bool:
+        return cls.can_manage_staff_status(actor, staff)
+
+    @classmethod
+    def can_restore_staff(cls, actor, staff) -> bool:
+        return cls.can_manage_staff_status(actor, staff)
+    
     @classmethod
     def can_transfer_staff(cls, actor, staff, new_building):
         """

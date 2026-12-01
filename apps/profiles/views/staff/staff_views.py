@@ -9,6 +9,7 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView
 from django.urls import reverse
+from dataclasses import asdict
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
@@ -20,9 +21,14 @@ from apps.profiles.staff.forms.staff_forms import (
     StaffDirectoryFilterForm,
     ConfirmedStaffRoleForm,
     ConfirmedStaffTransferForm,
+    StaffLifecycleConfirmationForm,
 )
 from apps.profiles.staff.models.staff_models import Staff
-from apps.profiles.staff.services.staff_service import StaffService
+
+from apps.profiles.staff.services.staff_service import (
+    StaffService,
+    StaffStatusSnapshot,
+)
 
 
 def staff_transfer_destinations(staff: Staff) -> QuerySet[Building]:
@@ -34,6 +40,54 @@ def staff_transfer_destinations(staff: Staff) -> QuerySet[Building]:
         .exclude(pk=staff.building_id)
         .order_by("campus__name", "name", "pk")
     )
+
+STAFF_STATUS_ACTIONS = {
+    "activate": {
+        "label": "Activate staff",
+        "icon": "bi-unlock",
+        "modal_id": "staffActivateModal",
+        "button_class": "btn-primary",
+        "trigger_class": "btn-outline-primary",
+        "description": (
+            "Activate the staff profile and unlock its "
+            "authentication account."
+        ),
+    },
+    "deactivate": {
+        "label": "Deactivate staff",
+        "icon": "bi-lock",
+        "modal_id": "staffDeactivateModal",
+        "button_class": "btn-danger",
+        "trigger_class": "btn-outline-secondary",
+        "description": (
+            "Deactivate operational staff access and lock "
+            "the linked authentication account."
+        ),
+    },
+    "suspend": {
+        "label": "Suspend staff",
+        "icon": "bi-slash-circle",
+        "modal_id": "staffSuspendModal",
+        "button_class": "btn-danger",
+        "trigger_class": "btn-outline-danger",
+        "description": (
+            "Suspend operational and authentication access. "
+            "The suspension must be resolved through restoration, "
+            "not ordinary activation."
+        ),
+    },
+    "restore": {
+        "label": "Restore staff",
+        "icon": "bi-arrow-counterclockwise",
+        "modal_id": "staffRestoreModal",
+        "button_class": "btn-primary",
+        "trigger_class": "btn-outline-primary",
+        "description": (
+            "Remove the suspension and restore the staff profile "
+            "and linked authentication account to active status."
+        ),
+    },
+}
 
 class StaffAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Apply the StaffPolicy directory scope before loading profiles or forms."""
@@ -266,6 +320,68 @@ class StaffDetailView(StaffAccessMixin, DetailView):
                 initial=expected_state,
                 auto_id="id_staff_transfer_%s",
             )
+            
+        account = staff.user
+
+        context["can_manage_staff_status"] = (
+            StaffPolicy.can_manage_staff_status(actor, staff)
+        )
+
+        context["staff_status_consistent"] = (
+            StaffService.status_is_consistent(staff, account)
+        )
+
+        context["staff_status_actions"] = []
+
+        if context["can_manage_staff_status"]:
+
+            snapshot = StaffStatusSnapshot.from_staff(
+                staff,
+                account,
+            )
+
+            initial = asdict(snapshot)
+
+            initial["expected_is_active"] = (
+                "1" if account.is_active else "0"
+            )
+
+            for key, configuration in STAFF_STATUS_ACTIONS.items():
+
+                if not StaffService.can_transition_status(
+                    staff=staff,
+                    account=account,
+                    action=key,
+                ):
+                    continue
+
+                _, target_profile_status = (
+                    StaffService.STATUS_TRANSITIONS[key]
+                )
+
+                target_account_status, _ = (
+                    StaffService.ACCOUNT_STATE_BY_PROFILE[
+                        target_profile_status
+                    ]
+                )
+
+                context["staff_status_actions"].append({
+                    **configuration,
+                    "key": key,
+                    "url_name": f"profiles:staff-{key}",
+                    "target_profile_status": (
+                        Staff.Status(target_profile_status).label
+                    ),
+                    "target_account_status": (
+                        User.AccountStatus(
+                            target_account_status
+                        ).label
+                    ),
+                    "form": StaffLifecycleConfirmationForm(
+                        initial=initial,
+                        auto_id=f"id_staff_{key}_%s",
+                    ),
+                })
 
         return context
 
@@ -487,27 +603,88 @@ class StaffPlacementView(StaffResponsibilityView):
         return staff
 
 class StaffStatusView(StaffAccessMixin, View):
-    """Activate or deactivate a scoped profile and its account."""
+    """Process a confirmed staff lifecycle transition."""
+
+    http_method_names = ["post", "options"]
 
     action: str = ""
+
     operations = {
-        "activate": (StaffService.activate_staff, "Staff profile activated."),
-        "deactivate": (StaffService.deactivate_staff, "Staff profile deactivated."),
+        "activate": (
+            StaffService.activate_staff,
+            "Staff profile activated successfully.",
+        ),
+        "deactivate": (
+            StaffService.deactivate_staff,
+            "Staff profile deactivated successfully.",
+        ),
+        "suspend": (
+            StaffService.suspend_staff,
+            "Staff profile suspended successfully.",
+        ),
+        "restore": (
+            StaffService.restore_staff,
+            "Staff profile restored successfully.",
+        ),
     }
 
-    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
-        staff = get_object_or_404(self.get_queryset(), pk=pk)
+    def post(
+        self,
+        request: HttpRequest,
+        pk: int,
+    ) -> HttpResponse:
+
+        if self.action not in self.operations:
+            raise Http404("Unknown staff lifecycle operation.")
+
+        staff = get_object_or_404(
+            self.get_queryset(),
+            pk=pk,
+        )
+
+        if not StaffPolicy.can_manage_staff_status(
+            request.user,
+            staff,
+        ):
+            raise HttpPermissionDenied
+
+        form = StaffLifecycleConfirmationForm(request.POST)
+
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+
+            return redirect(
+                "profiles:staff-detail",
+                pk=staff.pk,
+            )
+
+        snapshot = StaffStatusSnapshot(**form.cleaned_data)
+
         operation, success_message = self.operations[self.action]
 
         try:
-            operation(actor=request.user, staff=staff)
+            operation(
+                actor=request.user,
+                staff=staff,
+                expected_state=snapshot,
+            )
+
         except PermissionDenied as exc:
             raise HttpPermissionDenied(exc.message) from exc
+
         except NotFoundError as exc:
             raise Http404(exc.message) from exc
+
         except (ConflictError, ValidationError) as exc:
             messages.error(request, str(exc.message))
+
         else:
             messages.success(request, success_message)
 
-        return redirect("profiles:staff-detail", pk=staff.pk)
+        return redirect(
+            "profiles:staff-detail",
+            pk=staff.pk,
+        )
+        

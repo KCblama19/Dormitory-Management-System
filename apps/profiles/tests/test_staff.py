@@ -12,7 +12,12 @@ from apps.core.exceptions import ConflictError, PermissionDenied, ValidationErro
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.forms.staff_forms import CreateStaffForm, StaffDetailsForm
 from apps.profiles.staff.models.staff_models import Staff
-from apps.profiles.staff.services.staff_service import StaffService
+
+from apps.profiles.staff.services.staff_service import (
+    StaffService,
+    StaffStatusSnapshot,
+)
+
 from apps.profiles.views.staff.staff_views import StaffListView, StaffStatusView
 
 urlpatterns = [path("profiles/", include("apps.profiles.urls"))]
@@ -81,25 +86,57 @@ class StaffViewTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 405)
 
-    def test_activation_post_passes_actor_and_target_to_service(self) -> None:
+    def test_activation_post_passes_actor_and_target_to_service(self):
+
         url = reverse("profiles:staff-activate", args=[1])
-        request = self.factory.post(url)
+
+        request = self.factory.post(
+            url,
+            {
+                "expected_profile_status": Staff.Status.INACTIVE,
+                "expected_account_status": User.AccountStatus.LOCKED,
+                "expected_is_active": "0",
+                "expected_role": Staff.Role.BUILDING_STAFF,
+                "expected_building_id": 1,
+            },
+        )
+
         request.user = account(User.AccountType.ADMIN)
         request._messages = CookieStorage(request)
+
         staff = Staff(pk=1)
         activate = Mock(return_value=staff)
 
         with (
-            patch("apps.profiles.views.staff.staff_views.get_object_or_404", return_value=staff),
-            patch.dict(StaffStatusView.operations, {"activate": (activate, "Activated.")}),
+            patch(
+                "apps.profiles.views.staff.staff_views.get_object_or_404",
+                return_value=staff,
+            ),
+            patch.dict(
+                StaffStatusView.operations,
+                {"activate": (activate, "Activated.")},
+            ),
         ):
             response = resolve(url).func(request, pk=1)
 
-        activate.assert_called_once_with(actor=request.user, staff=staff)
-        self.assertRedirects(
-            response, reverse("profiles:staff-detail", args=[1]), fetch_redirect_response=False
+        activate.assert_called_once_with(
+            actor=request.user,
+            staff=staff,
+            expected_state=StaffStatusSnapshot(
+                expected_profile_status=Staff.Status.INACTIVE,
+                expected_account_status=User.AccountStatus.LOCKED,
+                expected_is_active=False,
+                expected_role=Staff.Role.BUILDING_STAFF,
+                expected_building_id=1,
+            ),
         )
 
+        self.assertRedirects(
+            response,
+            reverse("profiles:staff-detail", args=[1]),
+            fetch_redirect_response=False,
+        )
+        
     def test_create_has_profile_fields_and_details_form_has_no_placement_fields(self) -> None:
         fields = {"first_name", "middle_name", "last_name", "gender"}
 
