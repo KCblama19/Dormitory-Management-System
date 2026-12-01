@@ -1,0 +1,92 @@
+
+<section
+    class="dms-panel"
+    id="admission-management"
+    aria-labelledby="admission-management-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h2
+                class="dms-panel-title"
+                id="admission-management-heading"
+            >
+                <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>
+                Admission management
+            </h2>
+
+            <p class="dms-panel-description">
+                Manage the student's university admission decision.
+            </p>
+        </div>
+
+        {% include "profiles/students/includes/status_fields.html" with student=student kind="admission" only %}
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% if admission_actions %}
+
+            {% if student.admission_status == "PENDING" %}
+
+                <p class="text-muted">
+                    The student's admission decision is pending.
+                    Review the institutional records before accepting,
+                    rejecting or withdrawing the application.
+                </p>
+
+            {% elif student.admission_status == "ACCEPTED" %}
+
+                <p class="text-muted">
+                    The student has been accepted. Withdrawal is
+                    available if their admission must be discontinued.
+                </p>
+
+            {% endif %}
+
+            <div class="d-flex flex-wrap gap-2">
+
+                {% for action in admission_actions %}
+
+                    <a
+                        href="{% url 'profiles:student-admission-confirm' student.pk action.key %}"
+                        class="btn {% if action.key == 'accept' %}btn-primary{% else %}btn-outline-danger{% endif %}"
+                    >
+                        {{ action.label }}
+                    </a>
+
+                {% endfor %}
+
+            </div>
+
+        {% else %}
+
+            <p class="fw-medium mb-1">
+                No further admission actions available
+            </p>
+
+            <p class="small text-muted mb-0">
+                Rejected and withdrawn admissions cannot be changed
+                through the ordinary admission workflow.
+            </p>
+
+        {% endif %}
+
+        <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
+
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+            <p class="mb-0">
+                Admission decisions do not automatically change
+                authentication accounts, academic records or
+                housing eligibility statuses.
+            </p>
+
+        </div>
+
+    </div>
+
+</section>

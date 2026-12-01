@@ -25,17 +25,13 @@ class CreateStudentProfileForm(StyledFormMixin, forms.ModelForm):
             account_type=User.AccountType.STUDENT, student__isnull=True,
         )
 
-
-
 class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
     """Allow students to edit ordinary personal profile information."""
 
     class Meta:
         model = Student
 
-        fields = (
-            "bio",
-        )
+        fields = ("bio",)
 
         widgets = {
             "bio": forms.Textarea(
@@ -50,22 +46,50 @@ class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
 
-        # Reject an explicitly submitted nationality field instead
-        # of silently accepting an attempted institutional correction.
+        errors = []
+
+        # Reject manually submitted nationality values when the
+        # current form does not permit nationality corrections.
         if (
             "nationality" not in self.fields
             and self.add_prefix("nationality") in self.data
         ):
-            raise forms.ValidationError(
-                "Nationality can only be changed by a "
-                "university administrator."
+            errors.append(
+                forms.ValidationError(
+                    "Nationality can only be changed by a "
+                    "university administrator.",
+                    code="protected_nationality",
+                )
             )
 
+        # Institutional names are protected even when a student
+        # manually includes these fields in a POST request.
+        protected_name_fields = (
+            "first_name",
+            "middle_name",
+            "last_name",
+        )
+
+        if any(
+            field_name not in self.fields
+            and self.add_prefix(field_name) in self.data
+            for field_name in protected_name_fields
+        ):
+            errors.append(
+                forms.ValidationError(
+                    "Institutional names can only be changed by "
+                    "a university administrator.",
+                    code="protected_student_name",
+                )
+            )
+
+        if errors:
+            raise forms.ValidationError(errors)
+
         return cleaned_data
-
-
+    
 class AdminEditStudentProfileForm(EditStudentProfileForm):
-    """Permit authorized administrators to correct nationality."""
+    """Allow administrators to correct institutional names and nationality."""
 
     class Meta(EditStudentProfileForm.Meta):
         fields = (
@@ -84,7 +108,7 @@ class AdminEditStudentProfileForm(EditStudentProfileForm):
                 "accommodation assignment review."
             ),
         }
-
+        
 class ChangeStudentEligibilityForm(OperationForm):
     eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)
 

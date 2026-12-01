@@ -24,6 +24,42 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
 
 
+ADMISSION_ACTIONS = {
+    "accept": {
+        "label": "Accept student",
+        "target_status": "Accepted",
+        "url_name": "profiles:student-accept",
+        "button_class": "btn-primary",
+        "description": (
+            "Accept the student's university admission. "
+            "Housing eligibility and account status remain unchanged."
+        ),
+    },
+    "reject": {
+        "label": "Reject student",
+        "target_status": "Rejected",
+        "url_name": "profiles:student-reject",
+        "button_class": "btn-danger",
+        "description": (
+            "Reject the pending admission. The student's institutional "
+            "records will be retained. Direct acceptance is not permitted "
+            "after rejection."
+        ),
+    },
+    "withdraw": {
+        "label": "Withdraw student",
+        "target_status": "Withdrawn",
+        "url_name": "profiles:student-withdraw",
+        "button_class": "btn-danger",
+        "description": (
+            "Withdraw the student's admission. Existing records are "
+            "retained, and accommodation assignments may require an "
+            "eligibility review. Withdrawal does not automatically "
+            "terminate an accommodation assignment."
+        ),
+    },
+}
+
 class StudentAdminMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Limit administrative student pages to active global admins."""
 
@@ -362,6 +398,22 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 ),
             )
         )
+        
+        context["admission_actions"] = []
+
+        if context["can_manage_student"]:
+
+            context["admission_actions"] = [
+                {
+                    "key": action,
+                    **operation,
+                }
+                for action, operation in ADMISSION_ACTIONS.items()
+                if StudentService.can_transition_admission(
+                    student=self.object,
+                    action=action,
+                )
+            ]
 
         return context
 
@@ -545,3 +597,40 @@ class StudentStatusView(StudentAdminMixin, View):
             messages.success(request, success_message)
 
         return redirect("profiles:student-detail", pk=student.pk)
+
+
+class StudentAdmissionConfirmationView(
+    StudentAdminMixin,
+    DetailView,
+):
+    """Present an admission decision without modifying the student."""
+
+    template_name = "profiles/students/admission_confirmation.html"
+    context_object_name = "student"
+    http_method_names = ["get", "head", "options"]
+
+    def get_queryset(self) -> QuerySet[Student]:
+        return Student.objects.with_user()
+
+    def get_context_data(self, **kwargs) -> dict:
+
+        context = super().get_context_data(**kwargs)
+
+        action = self.kwargs["action"]
+        operation = ADMISSION_ACTIONS.get(action)
+
+        if operation is None:
+            raise Http404("Unknown admission operation.")
+
+        context["operation"] = operation
+
+        context["action_allowed"] = (
+            StudentService.can_transition_admission(
+                student=self.object,
+                action=action,
+            )
+        )
+
+        return context
+    
+    

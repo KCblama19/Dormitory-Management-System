@@ -29,6 +29,7 @@ from apps.profiles.views.student.student_views import (
     StudentSelfView,
     StudentStatusView,
     StudentUpdateView,
+    StudentAdmissionConfirmationView
 )
 
 # Staff views
@@ -336,6 +337,11 @@ urlpatterns = [
         "<int:pk>/withdraw/",
         StudentStatusView.as_view(action="withdraw"),
         name="student-withdraw",
+    ),
+        path(
+        "<int:pk>/admission/<str:action>/confirm/",
+        StudentAdmissionConfirmationView.as_view(),
+        name="student-admission-confirm",
     ),
 
     # Student account operations

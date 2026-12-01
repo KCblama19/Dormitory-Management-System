@@ -101,9 +101,31 @@
                 Campus records
             </a>
 
+            {% if can_manage_student %}
+
+            <a
+                href="#admission-management"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-mortarboard me-1" aria-hidden="true"></i>
+                Admission management
+            </a>
+
+        {% endif %}
+
         </div>
 
     </nav>
+
+    {% if can_manage_student %}
+
+        <div class="mb-3">
+
+            {% include "profiles/students/includes/admission_management.html" with student=student admission_actions=admission_actions only %}
+
+        </div>
+
+    {% endif %}
 
 
     <div class="row g-3 mb-3">

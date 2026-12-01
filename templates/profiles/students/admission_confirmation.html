@@ -1,0 +1,109 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ operation.label }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% url "profiles:student-detail" student.pk as profile_url %}
+
+    {% include "includes/breadcrumbs.html" with parent_label=student.student_id parent_url=profile_url current_label=operation.label only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:student-detail" student.pk as profile_url %}
+
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ operation.label }}</h1>
+
+            <p class="dms-page-description">
+                Review the admission decision before proceeding.
+            </p>
+        </div>
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form
+            method="post"
+            action="{% url operation.url_name student.pk %}"
+            class="dms-panel"
+        >
+
+            {% csrf_token %}
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="admission-confirmation-heading"
+            >
+
+                <h2
+                    class="h5 mb-3"
+                    id="admission-confirmation-heading"
+                >
+                    {{ operation.label }}?
+                </h2>
+
+                <dl class="row g-3 mb-4">
+
+                    {% include "includes/detail_field.html" with label="Student" value=student.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Student ID" value=student.student_id only %}
+
+                    {% include "includes/detail_field.html" with label="Current admission status" value=student.get_admission_status_display only %}
+
+                    {% include "includes/detail_field.html" with label="Requested admission status" value=operation.target_status only %}
+
+                </dl>
+
+
+                {% if action_allowed %}
+
+                    <p class="mb-0">
+                        {{ operation.description }}
+                    </p>
+
+                {% else %}
+
+                    <div class="alert alert-warning mb-0" role="alert">
+                        This operation is no longer available for
+                        the student's current admission status.
+                    </div>
+
+                {% endif %}
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ profile_url }}#admission-management"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                {% if action_allowed %}
+
+                    <button
+                        type="submit"
+                        class="btn {{ operation.button_class }}"
+                    >
+                        {{ operation.label }}
+                    </button>
+
+                {% endif %}
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

@@ -1594,12 +1594,9 @@ class StudentDetailTests(TestCase):
         )
 
     def profile_form_data(self, **overrides) -> dict:
-        """Return valid personal information for an edit form."""
+        """Return valid self-service profile data."""
 
         return {
-            "first_name": "Amara",
-            "middle_name": "James",
-            "last_name": "Mensah",
             "bio": "Updated profile biography.",
             **overrides,
         }
@@ -1688,9 +1685,7 @@ class StudentDetailTests(TestCase):
 
         response = self.client.post(
             self.get_update_url(),
-            self.profile_form_data(
-                first_name="Amelia",
-            ),
+            self.profile_form_data(),
             follow=True,
         )
 
@@ -1723,7 +1718,6 @@ class StudentDetailTests(TestCase):
         response = self.client.post(
             self.get_update_url(),
             self.profile_form_data(
-                first_name="Changed",
                 nationality="CN",
             ),
         )
@@ -1812,6 +1806,9 @@ class StudentDetailTests(TestCase):
         response = self.client.post(
             self.get_update_url(),
             self.profile_form_data(
+                first_name="Amara", 
+                middle_name="James", 
+                last_name="Mensah",
                 nationality="GH",
             ),
         )
@@ -1827,7 +1824,6 @@ class StudentDetailTests(TestCase):
             self.student.nationality.code,
             "GH",
         )
-
 
     def test_invalid_profile_form_preserves_existing_information(self):
 
@@ -1919,3 +1915,322 @@ class StudentDetailTests(TestCase):
             "Amara",
         )
 
+    def test_forged_student_name_changes_are_rejected(self):
+
+        self.client.force_login(self.student.user)
+
+        original_name = self.student.full_name
+        original_bio = self.student.bio
+
+        for field_name in (
+            "first_name",
+            "middle_name",
+            "last_name",
+        ):
+            with self.subTest(field=field_name):
+
+                response = self.client.post(
+                    self.get_update_url(),
+                    self.profile_form_data(
+                        **{field_name: "Unauthorized"},
+                    ),
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(
+                    response.context["form"].non_field_errors()
+                )
+
+                self.student.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.full_name,
+                    original_name,
+                )
+                self.assertEqual(
+                    self.student.bio,
+                    original_bio,
+                )
+
+    def test_admin_can_submit_institutional_name_correction(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                first_name="Amelia",
+                middle_name="Grace",
+                last_name="Johnson",
+                nationality="LR",
+            ),
+        )
+
+        self.assertRedirects(response, self.detail_url)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.full_name,
+            "Amelia Grace Johnson",
+        )
+
+
+    # ---------------------------------------------------------
+    # ADMISSION MANAGEMENT
+    # ---------------------------------------------------------
+
+    def admission_confirmation_url(self, action: str) -> str:
+
+        return reverse(
+            "profiles:student-admission-confirm",
+            args=[self.student.pk, action],
+        )
+
+    def admission_operation_url(self, action: str) -> str:
+
+        return reverse(
+            f"profiles:student-{action}",
+            args=[self.student.pk],
+        )
+
+    def test_admission_panel_displays_only_valid_actions(self):
+
+        self.client.force_login(self.admin)
+
+        status = Student.AdmissionStatus
+
+        cases = {
+            status.PENDING: {"accept", "reject", "withdraw"},
+            status.ACCEPTED: {"withdraw"},
+            status.REJECTED: set(),
+            status.WITHDRAWN: set(),
+        }
+
+        for current_status, expected in cases.items():
+
+            with self.subTest(status=current_status):
+
+                Student.objects.filter(
+                    pk=self.student.pk,
+                ).update(
+                    admission_status=current_status,
+                )
+
+                response = self.client.get(self.detail_url)
+
+                self.assertEqual(response.status_code, 200)
+
+                actual = {
+                    action["key"]
+                    for action in response.context["admission_actions"]
+                }
+
+                self.assertEqual(actual, expected)
+
+                for action in expected:
+
+                    self.assertContains(
+                        response,
+                        self.admission_confirmation_url(action),
+                    )
+
+    def test_student_does_not_receive_admission_controls(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.context["admission_actions"],
+            [],
+        )
+
+        self.assertNotContains(
+            response,
+            'id="admission-management"',
+        )
+
+    def test_admission_confirmation_get_does_not_modify_student(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.admission_confirmation_url("withdraw"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/students/admission_confirmation.html",
+        )
+
+        self.assertTrue(response.context["action_allowed"])
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+    def test_invalid_admission_action_has_blocked_confirmation(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.admission_confirmation_url("reject"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["action_allowed"])
+
+        self.assertContains(
+            response,
+            "This operation is no longer available",
+        )
+
+    def test_unknown_admission_confirmation_action_returns_404(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.admission_confirmation_url("unknown"),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_admission_endpoints_require_administrative_permission(self):
+
+        for actor in (self.student.user, self.staff):
+
+            self.client.force_login(actor)
+
+            for action in ("accept", "reject", "withdraw"):
+
+                with self.subTest(
+                    role=actor.account_type,
+                    action=action,
+                ):
+
+                    response = self.client.get(
+                        self.admission_confirmation_url(action),
+                    )
+
+                    self.assertEqual(response.status_code, 403)
+
+                    response = self.client.post(
+                        self.admission_operation_url(action),
+                    )
+
+                    self.assertEqual(response.status_code, 403)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+    def test_admin_can_submit_pending_admission_decisions(self):
+
+        self.client.force_login(self.admin)
+
+        status = Student.AdmissionStatus
+
+        cases = {
+            "accept": status.ACCEPTED,
+            "reject": status.REJECTED,
+            "withdraw": status.WITHDRAWN,
+        }
+
+        for action, expected in cases.items():
+
+            with self.subTest(action=action):
+
+                Student.objects.filter(
+                    pk=self.student.pk,
+                ).update(
+                    admission_status=status.PENDING,
+                )
+
+                response = self.client.post(
+                    self.admission_operation_url(action),
+                )
+
+                self.assertRedirects(response, self.detail_url)
+
+                self.student.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.admission_status,
+                    expected,
+                )
+
+                self.assertEqual(
+                    self.student.eligibility_status,
+                    Student.EligibilityStatus.ELIGIBLE,
+                )
+
+    def test_admission_operation_requires_csrf_protection(self):
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        response = client.post(
+            self.admission_operation_url("withdraw"),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+    def test_confirmation_cannot_execute_stale_admission_action(self):
+
+        self.client.force_login(self.admin)
+
+        Student.objects.filter(
+            pk=self.student.pk,
+        ).update(
+            admission_status=Student.AdmissionStatus.PENDING,
+        )
+
+        response = self.client.get(
+            self.admission_confirmation_url("accept"),
+        )
+
+        self.assertTrue(response.context["action_allowed"])
+
+        # Another administrative decision occurs before submission.
+        Student.objects.filter(
+            pk=self.student.pk,
+        ).update(
+            admission_status=Student.AdmissionStatus.REJECTED,
+        )
+
+        response = self.client.post(
+            self.admission_operation_url("accept"),
+            follow=True,
+        )
+
+        self.assertRedirects(response, self.detail_url)
+
+        self.assertContains(
+            response,
+            "Only a pending student can be accepted.",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.REJECTED,
+        )
+
+       

@@ -440,12 +440,12 @@ class StudentLifecycleTests(TestCase):
 
     def test_student_can_update_own_personal_information(self):
 
+        original_name = self.student.full_name
+
         StudentService.update_profile(
             actor=self.user,
             student=self.student,
-            **self.profile_update_values(
-                first_name="  Amelia  ",
-            ),
+            bio="Updated student biography.",
         )
 
         self.student.refresh_from_db()
@@ -454,19 +454,66 @@ class StudentLifecycleTests(TestCase):
             self.student.bio,
             "Updated student biography.",
         )
-
+        self.assertEqual(self.student.full_name, original_name)
         self.assertEqual(self.student.nationality.code, "LR")
         self.assertEqual(self.student.student_id, "STU001")
-
         self.assertEqual(
             self.student.admission_status,
             Student.AdmissionStatus.ACCEPTED,
         )
-
         self.assertEqual(
             self.student.eligibility_status,
             Student.EligibilityStatus.ELIGIBLE,
         )
+
+    def test_student_cannot_change_any_institutional_name(self):
+
+        original_name = self.student.full_name
+        original_bio = self.student.bio
+
+        for field_name in (
+            "first_name",
+            "middle_name",
+            "last_name",
+        ):
+            with self.subTest(field=field_name):
+
+                with self.assertRaises(PermissionDenied):
+
+                    StudentService.update_profile(
+                        actor=self.user,
+                        student=self.student,
+                        bio="Unauthorized update",
+                        **{field_name: "Changed"},
+                    )
+
+                self.student.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.full_name,
+                    original_name,
+                )
+                self.assertEqual(
+                    self.student.bio,
+                    original_bio,
+                )
+
+    def test_admin_can_correct_all_institutional_names(self):
+
+        StudentService.update_profile(
+            actor=self.admin,
+            student=self.student,
+            first_name="  Amelia  ",
+            middle_name="Grace",
+            last_name="Johnson",
+            bio="Corrected profile.",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.first_name, "Amelia")
+        self.assertEqual(self.student.middle_name, "Grace")
+        self.assertEqual(self.student.last_name, "Johnson")
 
     def test_student_cannot_change_nationality_through_service(self):
 
@@ -475,9 +522,8 @@ class StudentLifecycleTests(TestCase):
             StudentService.update_profile(
                 actor=self.user,
                 student=self.student,
-                **self.profile_update_values(
-                    nationality="CN",
-                ),
+                bio="Unauthorized update",
+                nationality="CN",
             )
 
         self.student.refresh_from_db()
@@ -580,3 +626,127 @@ class StudentLifecycleTests(TestCase):
 
             lock.assert_not_called()
 
+
+    # ---------------------------------------------------------
+    # ADMISSION STATE TRANSITIONS
+    # ---------------------------------------------------------
+
+    def test_admission_transition_matrix(self):
+        """Verify every allowed and prohibited admission transition."""
+
+        status = Student.AdmissionStatus
+
+        operations = {
+            "accept": StudentService.accept_student,
+            "reject": StudentService.reject_student,
+            "withdraw": StudentService.withdraw_student,
+        }
+
+        # Explicit expectations keep this test independent
+        # of the service's transition configuration.
+        allowed = {
+            (status.PENDING, "accept"): status.ACCEPTED,
+            (status.PENDING, "reject"): status.REJECTED,
+            (status.PENDING, "withdraw"): status.WITHDRAWN,
+            (status.ACCEPTED, "withdraw"): status.WITHDRAWN,
+        }
+
+        for source in status.values:
+
+            for action, operation in operations.items():
+
+                with self.subTest(source=source, action=action):
+
+                    Student.objects.filter(
+                        pk=self.student.pk,
+                    ).update(admission_status=source)
+
+                    self.student.refresh_from_db()
+
+                    expected = allowed.get((source, action))
+
+                    if expected is None:
+
+                        with self.assertRaises(ConflictError):
+                            operation(
+                                actor=self.admin,
+                                student=self.student,
+                            )
+
+                        expected = source
+
+                    else:
+
+                        operation(
+                            actor=self.admin,
+                            student=self.student,
+                        )
+
+                    self.student.refresh_from_db()
+
+                    self.assertEqual(
+                        self.student.admission_status,
+                        expected,
+                    )
+
+    def test_admission_transition_checks_fresh_database_state(self):
+        """A stale Student instance cannot bypass transition rules."""
+
+        Student.objects.filter(
+            pk=self.student.pk,
+        ).update(
+            admission_status=Student.AdmissionStatus.PENDING,
+        )
+
+        self.student.refresh_from_db()
+
+        stale_student = self.student
+
+        StudentService.reject_student(
+            actor=self.admin,
+            student=stale_student,
+        )
+
+        # This instance still represents the earlier pending state.
+        with self.assertRaises(ConflictError):
+
+            StudentService.accept_student(
+                actor=self.admin,
+                student=stale_student,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.REJECTED,
+        )
+
+    def test_withdrawal_rolls_back_when_assignment_review_fails(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+            side_effect=ConflictError(
+                "Assignment review could not be opened."
+            ),
+        ):
+
+            with self.assertRaises(ConflictError):
+
+                StudentService.withdraw_student(
+                    actor=self.admin,
+                    student=self.student,
+                )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )

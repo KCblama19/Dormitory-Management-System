@@ -27,6 +27,40 @@ class StudentService:
     Service layer to handle business logic and mutations
     for user with Student profile.
     """
+    
+    ADMISSION_ALLOWED_SOURCES = {
+        "accept": frozenset({
+            Student.AdmissionStatus.PENDING,
+        }),
+        "reject": frozenset({
+            Student.AdmissionStatus.PENDING,
+        }),
+        "withdraw": frozenset({
+            Student.AdmissionStatus.PENDING,
+            Student.AdmissionStatus.ACCEPTED,
+        }),
+    }
+
+    @classmethod
+    def can_transition_admission(
+        cls,
+        *,
+        student: Student,
+        action: str,
+    ) -> bool:
+        """
+        Determine whether the recorded admission state allows an action.
+
+        This checks lifecycle state only. Actor authorization is
+        enforced separately by StudentPolicy.
+        """
+
+        allowed_sources = cls.ADMISSION_ALLOWED_SOURCES.get(
+            action,
+            frozenset(),
+        )
+
+        return student.admission_status in allowed_sources
 
     @staticmethod
     def _get_locked_student(student: Student) -> Student:
@@ -202,12 +236,36 @@ class StudentService:
         population_changed = False
 
         update_fields = [
-            "first_name",
-            "middle_name",
-            "last_name",
             "bio",
             "updated_at",
         ]
+
+        # Omitted name fields preserve the institutional identity.
+        # Explicit name changes require administrative permission.
+        requested_names = {
+            "first_name": first_name,
+            "middle_name": middle_name,
+            "last_name": last_name,
+        }
+
+        for field_name, value in requested_names.items():
+
+            if value is None:
+                continue
+
+            normalized_value = value.strip()
+
+            if normalized_value == getattr(student, field_name):
+                continue
+
+            if not StudentPolicy.can_change_student_name(actor, student):
+                raise PermissionDenied(
+                    "Only a global administrator can change "
+                    "institutional student names."
+                )
+
+            setattr(student, field_name, normalized_value)
+            update_fields.append(field_name)
 
         if nationality is not None:
 
@@ -258,40 +316,35 @@ class StudentService:
 
         return student
 
+
     @staticmethod
     @transaction.atomic
     def accept_student(
         *,
         actor: User,
-        student: Student
+        student: Student,
     ) -> Student:
-        """
-        Approves/accepts a pending student application
-        """
+        """Accept a student whose admission decision is pending."""
 
         if not StudentPolicy.can_accept_student(actor, student):
             raise PermissionDenied(
-                "You do not have permission to accept "
-                "this student."
+                "You do not have permission to accept this student."
             )
 
         student = StudentService._get_locked_student(student)
 
-        if student.admission_status == Student.AdmissionStatus.ACCEPTED:
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="accept",
+        ):
             raise ConflictError(
-                "Student has already been accepted."
-            )
-
-        if student.admission_status in {
-            Student.AdmissionStatus.REJECTED,
-            Student.AdmissionStatus.WITHDRAWN,
-        }:
-            raise ConflictError(
-                "A rejected or withdrawn student cannot be directly accepted."
+                "Only a pending student can be accepted."
             )
 
         return StudentService._save_housing_status(
-            student, field="admission_status", value=Student.AdmissionStatus.ACCEPTED,
+            student,
+            field="admission_status",
+            value=Student.AdmissionStatus.ACCEPTED,
         )
 
     @staticmethod
@@ -301,12 +354,7 @@ class StudentService:
         actor: User,
         student: Student,
     ) -> Student:
-        """
-        Reject a student's university admission application.
-
-        Authorization is checked before acquiring the database lock.
-        Admission transition validation uses the freshly locked record.
-        """
+        """Reject a student whose admission decision is pending."""
 
         if not StudentPolicy.can_reject_student(actor, student):
             raise PermissionDenied(
@@ -315,9 +363,12 @@ class StudentService:
 
         student = StudentService._get_locked_student(student)
 
-        if student.admission_status == Student.AdmissionStatus.ACCEPTED:
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="reject",
+        ):
             raise ConflictError(
-                "An accepted student cannot be rejected directly."
+                "Only a pending student can be rejected."
             )
 
         return StudentService._save_housing_status(
@@ -325,7 +376,7 @@ class StudentService:
             field="admission_status",
             value=Student.AdmissionStatus.REJECTED,
         )
-        
+
     @staticmethod
     @transaction.atomic
     def withdraw_student(
@@ -334,14 +385,11 @@ class StudentService:
         student: Student,
     ) -> Student:
         """
-        Mark a student's university admission as withdrawn.
+        Withdraw a pending or accepted student's admission.
 
-        Withdrawal does not delete the student's identity,
-        academic history, or accommodation assignments.
-
-        If withdrawal removes accommodation eligibility,
-        existing active assignments are flagged for review
-        within the same transaction.
+        Preserve all institutional and accommodation records.
+        Existing active assignments are flagged for review when
+        the withdrawal removes the student's housing eligibility.
         """
 
         if not StudentPolicy.can_withdraw_student(actor, student):
@@ -351,9 +399,12 @@ class StudentService:
 
         student = StudentService._get_locked_student(student)
 
-        if student.admission_status == Student.AdmissionStatus.REJECTED:
+        if not StudentService.can_transition_admission(
+            student=student,
+            action="withdraw",
+        ):
             raise ConflictError(
-                "A rejected student cannot be withdrawn."
+                "Only pending or accepted students can be withdrawn."
             )
 
         return StudentService._save_housing_status(
@@ -361,7 +412,7 @@ class StudentService:
             field="admission_status",
             value=Student.AdmissionStatus.WITHDRAWN,
         )
-        
+      
     @staticmethod
     @transaction.atomic
     def set_eligibility(

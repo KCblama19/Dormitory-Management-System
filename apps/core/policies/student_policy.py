@@ -151,7 +151,16 @@ class StudentPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and student is not None
         )
-    
+        
+    @classmethod
+    def can_change_student_name(cls, actor, student):
+        """Restrict institutional name corrections to global administrators."""
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+        )
+        
     @classmethod
     def can_change_nationality(cls, actor, student):
         """

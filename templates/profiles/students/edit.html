@@ -86,6 +86,12 @@
 
                     {% if not can_change_nationality %}
 
+                        {% include "includes/detail_field.html" with label="First name" value=student.first_name only %}
+
+                        {% include "includes/detail_field.html" with label="Middle name" value=student.middle_name|default:"Not provided" only %}
+
+                        {% include "includes/detail_field.html" with label="Last name" value=student.last_name only %}
+
                         {% include "includes/detail_field.html" with label="Nationality" value=student.nationality.name only %}
 
                     {% endif %}
@@ -121,13 +127,13 @@
 
                 <div class="dms-form-grid">
 
-                    {% include "includes/form_field.html" with field=form.first_name only %}
-
-                    {% include "includes/form_field.html" with field=form.last_name only %}
-
-                    {% include "includes/form_field.html" with field=form.middle_name only %}
-
                     {% if can_change_nationality %}
+
+                        {% include "includes/form_field.html" with field=form.first_name only %}
+
+                        {% include "includes/form_field.html" with field=form.last_name only %}
+
+                        {% include "includes/form_field.html" with field=form.middle_name only %}
 
                         {% include "includes/form_field.html" with field=form.nationality full_width=True only %}
 
