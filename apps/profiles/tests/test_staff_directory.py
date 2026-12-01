@@ -1264,7 +1264,7 @@ class StaffDirectoryTests(TestCase):
 
         self.assertContains(
             response,
-            "The staff member's role has changed",
+            "role has changed since you opened",
         )
 
         self.manager.refresh_from_db()
