@@ -1,0 +1,12 @@
+{% if can_manage_staff_responsibility %}
+
+    {% url "profiles:staff-role" staff_member.pk as role_url %}
+
+    {% include "profiles/staff/includes/responsibility_modal.html" with staff_member=staff_member form=role_form modal_id="staffRoleModal" modal_title="Change staff role" action_url=role_url submit_label="Confirm role change" description="Changing this role affects the staff member's operational permissions. Only one active manager is permitted per building." csrf_token=csrf_token only %}
+
+
+    {% url "profiles:staff-transfer" staff_member.pk as transfer_url %}
+
+    {% include "profiles/staff/includes/responsibility_modal.html" with staff_member=staff_member form=transfer_form modal_id="staffTransferModal" modal_title="Transfer staff member" action_url=transfer_url submit_label="Confirm transfer" description="Transferring this staff member changes their building responsibility. Their role, profile status and account status will remain unchanged." csrf_token=csrf_token only %}
+
+{% endif %}

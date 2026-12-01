@@ -152,6 +152,11 @@ class StaffServiceTests(TestCase):
         with (
             patch.object(StaffService, "_lock_staff", return_value=self.staff),
             patch.object(StaffService, "_save", return_value=self.staff) as save,
+            patch.object(
+                StaffService,
+                "_get_active_building",
+                return_value=self.destination,
+            ),
         ):
             result = StaffService.transfer_staff(
                 actor=self.admin, staff=self.staff, new_building=self.destination
@@ -196,6 +201,11 @@ class StaffServiceTests(TestCase):
                 "_save",
                 side_effect=lambda staff: staff,
             ) as save,
+            patch.object(
+                StaffService,
+                "_get_active_building",
+                return_value=self.source,
+            ),
         ):
             result = StaffService.create_staff(
                 actor=self.admin,
@@ -308,7 +318,7 @@ class StaffServiceTests(TestCase):
                         lock.assert_not_called()
 
     def test_management_lock_does_not_replace_target_authorization(self):
-        """A manager cannot administer a profile in another building."""
+        """Management authority does not override building scope."""
 
         manager = staff_account(
             self.destination,
@@ -321,16 +331,18 @@ class StaffServiceTests(TestCase):
                 "_lock_staff",
                 return_value=self.staff,
             ) as lock,
-            patch.object(StaffService, "_save") as save,
+            patch.object(
+                StaffService,
+                "_set_status",
+            ) as set_status,
         ):
             with self.assertRaises(PermissionDenied):
-                StaffService.change_role(
+                StaffService.deactivate_staff(
                     actor=manager,
                     staff=self.staff,
-                    role=Staff.Role.BUILDING_MANAGER,
                 )
 
         lock.assert_called_once_with(self.staff)
-        save.assert_not_called()
+        set_status.assert_not_called()
         
         

@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView
+from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
@@ -15,14 +16,24 @@ from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied,
 from apps.core.policies import StaffPolicy
 from apps.profiles.staff.forms.staff_forms import (
     CreateStaffForm,
-    StaffBuildingForm,
     StaffDetailsForm,
-    StaffRoleForm,
     StaffDirectoryFilterForm,
+    ConfirmedStaffRoleForm,
+    ConfirmedStaffTransferForm,
 )
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.staff.services.staff_service import StaffService
 
+
+def staff_transfer_destinations(staff: Staff) -> QuerySet[Building]:
+    """Return active destination buildings, excluding the current one."""
+
+    return (
+        Building.objects.select_related("campus")
+        .filter(is_active=True)
+        .exclude(pk=staff.building_id)
+        .order_by("campus__name", "name", "pk")
+    )
 
 class StaffAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Apply the StaffPolicy directory scope before loading profiles or forms."""
@@ -229,6 +240,32 @@ class StaffDetailView(StaffAccessMixin, DetailView):
                 self.object,
             )
         )
+        
+        staff = self.object
+
+        context["can_manage_staff_responsibility"] = (
+            StaffPolicy.can_change_staff_role(actor, staff)
+        )
+
+        if context["can_manage_staff_responsibility"]:
+            expected_state = {
+                "expected_role": staff.role,
+                "expected_building_id": staff.building_id,
+            }
+
+            context["role_form"] = ConfirmedStaffRoleForm(
+                initial={
+                    **expected_state,
+                    "role": staff.role,
+                },
+                auto_id="id_staff_role_%s",
+            )
+
+            context["transfer_form"] = ConfirmedStaffTransferForm(
+                buildings=staff_transfer_destinations(staff),
+                initial=expected_state,
+                auto_id="id_staff_transfer_%s",
+            )
 
         return context
 
@@ -279,6 +316,19 @@ class StaffCreateView(StaffFormView):
 
     form_class = CreateStaffForm
     extra_context = {"title": "Add staff profile"}
+    
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+
+        if not StaffPolicy.is_global_admin(self.request.user):
+            form.fields["role"].choices = [
+                (
+                    Staff.Role.BUILDING_STAFF,
+                    Staff.Role.BUILDING_STAFF.label,
+                ),
+            ]
+
+        return form
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()
@@ -339,50 +389,102 @@ class StaffUpdateView(StaffTargetFormView):
 
         return staff
 
-class StaffRoleView(StaffTargetFormView):
-    """Set the operational role of a scoped profile."""
+class StaffResponsibilityView(StaffTargetFormView):
+    """
+    Process administrative responsibility confirmations.
 
-    form_class = StaffRoleForm
-    extra_context = {"title": "Change staff role"}
+    Operations originate from the staff detail page. Invalid
+    submissions return there with meaningful error messages.
+    """
+
+    http_method_names = ["post", "options"]
 
     def test_func(self) -> bool:
-        return super().test_func() and StaffPolicy.can_change_staff_role(
-            self.request.user, self.staff_member
+        return StaffPolicy.is_global_admin(self.request.user)
+
+    def form_invalid(self, form: BaseForm) -> HttpResponse:
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(self.request, error)
+
+        profile_url = reverse(
+            "profiles:staff-detail",
+            kwargs={"pk": self.staff_member.pk},
         )
 
-    def get_initial(self) -> dict:
-        return {"role": self.staff_member.role}
+        return redirect(
+            f"{profile_url}#building-responsibility",
+        )
+
+
+class StaffRoleView(StaffResponsibilityView):
+    """Process a confirmed promotion or demotion."""
+
+    form_class = ConfirmedStaffRoleForm
 
     def save_staff(self, form: BaseForm) -> Staff:
-        return StaffService.change_role(
-            actor=self.request.user, staff=self.staff_member, **form.cleaned_data
+        staff = StaffService.change_role(
+            actor=self.request.user,
+            staff=self.staff_member,
+            **form.cleaned_data,
         )
 
+        messages.success(
+            self.request,
+            f"Staff role updated to {staff.get_role_display()}.",
+        )
 
-class StaffPlacementView(StaffTargetFormView):
-    """Assign or transfer a scoped profile to an authorized building."""
+        return staff
 
-    form_class = StaffBuildingForm
+
+class StaffPlacementView(StaffResponsibilityView):
+    """Process a confirmed building placement change."""
+
+    form_class = ConfirmedStaffTransferForm
     action: str = ""
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()
-        kwargs["buildings"] = self.building_options()
-        return kwargs
 
-    def get_initial(self) -> dict:
-        return {"building": self.staff_member.building_id}
-
-    def save_staff(self, form: BaseForm) -> Staff:
-        building = form.cleaned_data["building"]
-        if self.action == "assign":
-            return StaffService.assign_staff_to_building(
-                actor=self.request.user, staff=self.staff_member, building=building
-            )
-        return StaffService.transfer_staff(
-            actor=self.request.user, staff=self.staff_member, new_building=building
+        kwargs["buildings"] = staff_transfer_destinations(
+            self.staff_member,
         )
 
+        return kwargs
+
+    def save_staff(self, form: BaseForm) -> Staff:
+        data = form.cleaned_data
+
+        expected_state = {
+            "expected_role": data["expected_role"],
+            "expected_building_id": data["expected_building_id"],
+        }
+
+        if self.action == "assign":
+            staff = StaffService.assign_staff_to_building(
+                actor=self.request.user,
+                staff=self.staff_member,
+                building=data["building"],
+                **expected_state,
+            )
+
+        elif self.action == "transfer":
+            staff = StaffService.transfer_staff(
+                actor=self.request.user,
+                staff=self.staff_member,
+                new_building=data["building"],
+                **expected_state,
+            )
+
+        else:
+            raise Http404("Unknown staff placement operation.")
+
+        messages.success(
+            self.request,
+            f"Staff building placement updated to {staff.building.name}.",
+        )
+
+        return staff
 
 class StaffStatusView(StaffAccessMixin, View):
     """Activate or deactivate a scoped profile and its account."""

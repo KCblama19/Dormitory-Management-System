@@ -43,6 +43,44 @@
 
             </dl>
 
+            {% if can_manage_staff_responsibility %}
+
+                <div class="border-top pt-3 mt-4">
+
+                    <h3 class="fs-6 fw-semibold mb-3">
+                        Manage responsibility
+                    </h3>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+
+                        <button
+                            type="button"
+                            class="btn btn-outline-primary btn-sm"
+                            data-bs-toggle="modal"
+                            data-bs-target="#staffRoleModal"
+                            aria-controls="staffRoleModal"
+                        >
+                            <i class="bi bi-person-gear me-1" aria-hidden="true"></i>
+                            Change role
+                        </button>
+
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary btn-sm"
+                            data-bs-toggle="modal"
+                            data-bs-target="#staffTransferModal"
+                            aria-controls="staffTransferModal"
+                        >
+                            <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>
+                            Transfer building
+                        </button>
+
+                    </div>
+
+                </div>
+
+            {% endif %}
+
             {% if not building.is_active %}
 
                 <div class="alert alert-warning mt-4 mb-0" role="alert">

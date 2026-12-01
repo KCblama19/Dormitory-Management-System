@@ -1,5 +1,6 @@
 from django import forms
 
+
 from apps.accounts.models import User
 from apps.accommodations.models import Building
 from apps.core.forms import OperationForm, StyledFormMixin
@@ -162,3 +163,41 @@ class StaffDirectoryFilterForm(StyledFormMixin, forms.Form):
         # A submitted building ID must belong to this queryset.
         # Managers cannot select buildings outside their authority.
         self.fields["building"].queryset = buildings
+        
+class StaffResponsibilityConfirmationForm(OperationForm):
+    """Capture the responsibility state displayed before confirmation."""
+
+    expected_role = forms.ChoiceField(
+        choices=Staff.Role.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_building_id = forms.IntegerField(
+        min_value=1,
+        widget=forms.HiddenInput,
+    )
+
+
+class ConfirmedStaffRoleForm(StaffResponsibilityConfirmationForm):
+    """Validate a confirmed change of operational role."""
+
+    role = forms.ChoiceField(
+        label="New operational role",
+        choices=Staff.Role.choices,
+    )
+
+
+class ConfirmedStaffTransferForm(StaffResponsibilityConfirmationForm):
+    """Validate a confirmed transfer to an available building."""
+
+    building = StaffDirectoryBuildingChoiceField(
+        label="Destination building",
+        queryset=Building.objects.none(),
+        empty_label="Select a destination building",
+    )
+
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["building"].queryset = buildings
+        
+        

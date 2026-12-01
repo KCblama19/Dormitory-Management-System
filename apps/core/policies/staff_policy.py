@@ -147,4 +147,38 @@ class StaffPolicy(BasePolicy):
             and staff.role == "BUILDING_STAFF"
             and cls.manages_building(actor, staff.building)
         )
+
+    @classmethod
+    def can_change_staff_role(cls, actor, staff) -> bool:
+        """Only global administrators may grant or revoke staff authority."""
+
+        return staff is not None and cls.is_global_admin(actor)
+
+    @classmethod
+    def can_assign_staff_to_building(cls, actor, building) -> bool:
+        """Existing staff placement is controlled centrally."""
+
+        return building is not None and cls.is_global_admin(actor)
+
+    @classmethod
+    def can_transfer_staff(cls, actor, staff, new_building) -> bool:
+        """Only global administrators may change building responsibility."""
+
+        return (
+            staff is not None
+            and new_building is not None
+            and cls.is_global_admin(actor)
+        )
         
+    @classmethod
+    def can_create_staff_with_role(cls, actor, building, role) -> bool:
+        """Prevent delegated staff creation from granting manager authority."""
+
+        if not cls.can_create_staff(actor, building):
+            return False
+
+        if role == "BUILDING_MANAGER":
+            return cls.is_global_admin(actor)
+
+        return role == "BUILDING_STAFF" 
+

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.test import Client, RequestFactory, TestCase
-from apps.core.exceptions import PermissionDenied
+from apps.core.exceptions import PermissionDenied, ConflictError
 
 
 from apps.accounts.models import User
@@ -948,3 +948,410 @@ class StaffDirectoryTests(TestCase):
             response,
             'aria-label="Edit staff profile"',
         )
+        
+    # ---------------------------------------------------------
+    # STAFF RESPONSIBILITY MANAGEMENT
+    # ---------------------------------------------------------
+
+    def staff_role_url(self, staff_member):
+        return reverse(
+            "profiles:staff-role",
+            args=[staff_member.pk],
+        )
+
+    def staff_transfer_url(self, staff_member):
+        return reverse(
+            "profiles:staff-transfer",
+            args=[staff_member.pk],
+        )
+
+    def responsibility_snapshot(self, staff_member):
+        """Represent the state shown in an administrative confirmation."""
+
+        return {
+            "expected_role": staff_member.role,
+            "expected_building_id": staff_member.building_id,
+        }
+        
+    def test_admin_can_demote_and_appoint_building_manager(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.staff_role_url(self.manager),
+            {
+                **self.responsibility_snapshot(self.manager),
+                "role": Staff.Role.BUILDING_STAFF,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.manager),
+        )
+
+        self.manager.refresh_from_db()
+
+        self.assertEqual(
+            self.manager.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+        response = self.client.post(
+            self.staff_role_url(self.staff_member),
+            {
+                **self.responsibility_snapshot(self.staff_member),
+                "role": Staff.Role.BUILDING_MANAGER,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.staff_member.refresh_from_db()
+        self.staff_member.user.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_MANAGER,
+        )
+
+        self.assertEqual(
+            self.staff_member.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            Staff.objects.for_building(self.building)
+            .filter(
+                role=Staff.Role.BUILDING_MANAGER,
+                status=Staff.Status.ACTIVE,
+            )
+            .count(),
+            1,
+        )
+
+    def test_second_active_manager_cannot_be_appointed(self):
+        with self.assertRaises(ConflictError):
+            StaffService.change_role(
+                actor=self.admin,
+                staff=self.staff_member,
+                role=Staff.Role.BUILDING_MANAGER,
+            )
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+    def test_manager_cannot_grant_operational_roles(self):
+        self.client.force_login(self.manager.user)
+
+        response = self.client.post(
+            self.staff_role_url(self.staff_member),
+            {
+                **self.responsibility_snapshot(self.staff_member),
+                "role": Staff.Role.BUILDING_MANAGER,
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        with self.assertRaises(PermissionDenied):
+            StaffService.change_role(
+                actor=self.manager.user,
+                staff=self.staff_member,
+                role=Staff.Role.BUILDING_MANAGER,
+            )
+
+    def test_manager_cannot_create_another_manager_profile(self):
+        user = User.objects.create_staff(
+            date_of_birth=date(1990, 1, 1),
+        )
+
+        with self.assertRaises(PermissionDenied):
+            StaffService.create_staff(
+                actor=self.manager.user,
+                user=user,
+                staff_id="NEWSTF01",
+                first_name="New",
+                middle_name="",
+                last_name="Manager",
+                gender=self.gender,
+                building=self.building,
+                role=Staff.Role.BUILDING_MANAGER,
+            )
+
+        self.assertFalse(
+            Staff.objects.filter(user=user).exists()
+        ) 
+    
+    def test_admin_can_transfer_staff_without_changing_identity(self):
+        self.client.force_login(self.admin)
+
+        original_user_id = self.staff_member.user_id
+        original_staff_id = self.staff_member.staff_id
+
+        response = self.client.post(
+            self.staff_transfer_url(self.staff_member),
+            {
+                **self.responsibility_snapshot(self.staff_member),
+                "building": self.other_building.pk,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.staff_member.refresh_from_db()
+        self.staff_member.user.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.building_id,
+            self.other_building.pk,
+        )
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+        self.assertEqual(
+            self.staff_member.status,
+            Staff.Status.ACTIVE,
+        )
+        self.assertEqual(
+            self.staff_member.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.staff_member.user_id,
+            original_user_id,
+        )
+        self.assertEqual(
+            self.staff_member.staff_id,
+            original_staff_id,
+        )
+
+    def test_manager_transfer_cannot_create_second_active_manager(self):
+        with self.assertRaises(ConflictError):
+            StaffService.transfer_staff(
+                actor=self.admin,
+                staff=self.manager,
+                new_building=self.other_building,
+            )
+
+        self.manager.refresh_from_db()
+
+        self.assertEqual(
+            self.manager.building_id,
+            self.building.pk,
+        )
+        self.assertEqual(
+            self.manager.role,
+            Staff.Role.BUILDING_MANAGER,
+        )
+
+    def test_transfer_rejects_inactive_destination_building(self):
+        # Retain the earlier Building instance to ensure the service
+        # does not trust its stale is_active value.
+        Building.objects.filter(
+            pk=self.other_building.pk,
+        ).update(is_active=False)
+
+        with self.assertRaises(ConflictError):
+            StaffService.transfer_staff(
+                actor=self.admin,
+                staff=self.staff_member,
+                new_building=self.other_building,
+            )
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.building_id,
+            self.building.pk,
+        )
+
+    def test_inactive_building_allows_demotion_but_not_promotion(self):
+        Building.objects.filter(
+            pk=self.building.pk,
+        ).update(is_active=False)
+
+        StaffService.change_role(
+            actor=self.admin,
+            staff=self.manager,
+            role=Staff.Role.BUILDING_STAFF,
+        )
+
+        with self.assertRaises(ConflictError):
+            StaffService.change_role(
+                actor=self.admin,
+                staff=self.staff_member,
+                role=Staff.Role.BUILDING_MANAGER,
+            )
+
+        self.manager.refresh_from_db()
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.manager.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )  
+        
+    def test_stale_role_confirmation_is_rejected_after_transfer(self):
+        self.client.force_login(self.admin)
+
+        snapshot = self.responsibility_snapshot(self.staff_member)
+
+        StaffService.transfer_staff(
+            actor=self.admin,
+            staff=self.staff_member,
+            new_building=self.other_building,
+        )
+
+        response = self.client.post(
+            self.staff_role_url(self.staff_member),
+            {
+                **snapshot,
+                "role": Staff.Role.BUILDING_MANAGER,
+            },
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The assigned building has changed",
+        )
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.building_id,
+            self.other_building.pk,
+        )
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+    def test_stale_transfer_confirmation_is_rejected_after_role_change(self):
+        self.client.force_login(self.admin)
+
+        snapshot = self.responsibility_snapshot(self.manager)
+
+        StaffService.change_role(
+            actor=self.admin,
+            staff=self.manager,
+            role=Staff.Role.BUILDING_STAFF,
+        )
+
+        response = self.client.post(
+            self.staff_transfer_url(self.manager),
+            {
+                **snapshot,
+                "building": self.other_building.pk,
+            },
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The staff member's role has changed",
+        )
+
+        self.manager.refresh_from_db()
+
+        self.assertEqual(
+            self.manager.building_id,
+            self.building.pk,
+        )
+        self.assertEqual(
+            self.manager.role,
+            Staff.Role.BUILDING_STAFF,
+        )   
+    
+    def test_responsibility_modals_are_administrator_only(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertTrue(
+            response.context["can_manage_staff_responsibility"],
+        )
+
+        for modal_id in ("staffRoleModal", "staffTransferModal"):
+            self.assertContains(
+                response,
+                f'id="{modal_id}"',
+                count=1,
+            )
+            self.assertContains(
+                response,
+                f'data-bs-target="#{modal_id}"',
+            )
+
+        self.client.force_login(self.manager.user)
+
+        response = self.client.get(
+            self.staff_detail_url(self.staff_member),
+        )
+
+        self.assertFalse(
+            response.context["can_manage_staff_responsibility"],
+        )
+
+        self.assertNotContains(response, 'id="staffRoleModal"')
+        self.assertNotContains(response, 'id="staffTransferModal"')
+
+    def test_responsibility_operations_require_post_and_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        operations = (
+            (
+                self.staff_role_url(self.staff_member),
+                {
+                    **self.responsibility_snapshot(self.staff_member),
+                    "role": Staff.Role.BUILDING_MANAGER,
+                },
+            ),
+            (
+                self.staff_transfer_url(self.staff_member),
+                {
+                    **self.responsibility_snapshot(self.staff_member),
+                    "building": self.other_building.pk,
+                },
+            ),
+        )
+
+        for url, data in operations:
+            with self.subTest(url=url):
+
+                response = client.get(url)
+                self.assertEqual(response.status_code, 405)
+
+                response = client.post(url, data)
+                self.assertEqual(response.status_code, 403)
+
+        self.staff_member.refresh_from_db()
+
+        self.assertEqual(
+            self.staff_member.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+        self.assertEqual(
+            self.staff_member.building_id,
+            self.building.pk,
+        )   
+        
+        
