@@ -186,3 +186,19 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
             ("unclaimed", "Unclaimed"),
         ],
     )
+    
+class DeleteStudentIdentityForm(OperationForm):
+    """Require explicit confirmation of permanent identity removal."""
+
+    confirmation_student_id = forms.CharField(
+        label="Confirm student ID",
+        max_length=10,
+        strip=True,
+        help_text="Enter the student's institutional ID to confirm deletion.",
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Enter student ID",
+            },
+        ),
+    )  

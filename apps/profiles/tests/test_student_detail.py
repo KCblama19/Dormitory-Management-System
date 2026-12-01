@@ -6,6 +6,16 @@ from datetime import date, datetime, timezone as datetime_timezone
 from django.test import TestCase, override_settings, Client
 from django.utils import timezone
 from django.urls import reverse
+from unittest.mock import patch
+
+from django.contrib.admin.models import ADDITION, LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
+
+from apps.bookings.models.roommates_models import RoommateGroup
+from apps.core.exceptions import ConflictError, PermissionDenied
+from apps.profiles.student.services.student_service import StudentService
 
 from apps.accounts.models import User
 from apps.core.models.gender_model import Gender
@@ -2826,3 +2836,474 @@ class StudentDetailTests(TestCase):
             User.AccountStatus.LOCKED,
         )
     
+    # ---------------------------------------------------------
+    # PROTECTED STUDENT IDENTITY DELETION
+    # ---------------------------------------------------------
+
+    def create_unused_student(self) -> Student:
+        """Create an unused identity eligible for protected deletion."""
+
+        account = User.objects.create_student(
+            date_of_birth=date(2004, 1, 1),
+        )
+
+        student = Student.objects.create(
+            user=account,
+            student_id="UNUSED001",
+            first_name="Unused",
+            last_name="Student",
+            gender=self.gender,
+            nationality="LR",
+            admission_status=Student.AdmissionStatus.PENDING,
+            eligibility_status=Student.EligibilityStatus.PENDING,
+        )
+
+        return StudentService.deactivate_account(
+            actor=self.admin,
+            student=student,
+        )
+
+    def student_delete_url(self, student: Student) -> str:
+        return reverse(
+            "profiles:student-delete",
+            args=[student.pk],
+        )
+
+    def test_unused_student_identity_can_be_deleted(self):
+
+        student = self.create_unused_student()
+
+        student_pk = student.pk
+        user_pk = student.user_id
+
+        StudentService.delete_student(
+            actor=self.admin,
+            student=student,
+            confirmation_student_id=student.student_id,
+        )
+
+        self.assertFalse(
+            Student.objects.filter(pk=student_pk).exists()
+        )
+
+        self.assertFalse(
+            User.objects.filter(pk=user_pk).exists()
+        )
+
+        self.assertTrue(
+            User.objects.filter(pk=self.admin.pk).exists()
+        )
+
+    def test_student_deletion_rolls_back_if_account_deletion_fails(self):
+
+        student = self.create_unused_student()
+
+        student_pk = student.pk
+        user_pk = student.user_id
+
+        with patch.object(
+            User,
+            "delete",
+            side_effect=IntegrityError("Simulated deletion failure"),
+        ):
+            with self.assertRaises(ConflictError):
+
+                StudentService.delete_student(
+                    actor=self.admin,
+                    student=student,
+                    confirmation_student_id=student.student_id,
+                )
+
+        # Neither identity should disappear when account deletion fails.
+        self.assertTrue(
+            Student.objects.filter(pk=student_pk).exists()
+        )
+
+        self.assertTrue(
+            User.objects.filter(pk=user_pk).exists()
+        )
+
+
+    def test_academic_history_blocks_student_deletion(self):
+
+        student = self.create_unused_student()
+        program, _, year, _ = self.create_academic_records()
+
+        enrollment = self.create_enrollment(
+            student=student,
+            program=program,
+            academic_year=year,
+            year_of_study=1,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+        self.assertTrue(
+            StudentEnrollment.objects.filter(
+                pk=enrollment.pk,
+            ).exists()
+        )
+
+        # Direct ORM deletion must also protect academic history.
+        with self.assertRaises(ProtectedError):
+            student.delete()
+
+    def test_campus_history_blocks_student_deletion(self):
+
+        student = self.create_unused_student()
+
+        _, _, year, _ = self.create_academic_records()
+        campus, _ = self.create_campuses()
+
+        placement = self.create_placement(
+            student=student,
+            campus=campus,
+            academic_year=year,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+        self.assertTrue(
+            StudentAssignCampus.objects.filter(
+                pk=placement.pk,
+            ).exists()
+        )
+
+        with self.assertRaises(ProtectedError):
+            student.delete()
+
+    def test_user_cannot_be_deleted_while_student_profile_exists(self):
+
+        student = self.create_unused_student()
+
+        with self.assertRaises(ProtectedError):
+            student.user.delete()
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_roommate_group_blocks_student_deletion(self):
+
+        student = self.create_unused_student()
+
+        group = RoommateGroup.objects.create(
+            name="Protected roommate group",
+            organizer=student,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+        self.assertTrue(
+            RoommateGroup.objects.filter(pk=group.pk).exists()
+        )
+
+    def test_administrative_audit_history_blocks_deletion(self):
+
+        student = self.create_unused_student()
+
+        LogEntry.objects.create(
+            user=self.admin,
+            content_type=ContentType.objects.get_for_model(Student),
+            object_id=str(student.pk),
+            object_repr=student.full_name,
+            action_flag=ADDITION,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_previously_claimed_student_cannot_be_deleted(self):
+
+        student = self.create_unused_student()
+
+        User.objects.filter(pk=student.user_id).update(
+            is_claimed=True,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_existing_admission_decision_blocks_deletion(self):
+
+        student = self.create_unused_student()
+
+        Student.objects.filter(pk=student.pk).update(
+            admission_status=Student.AdmissionStatus.ACCEPTED,
+        )
+
+        with self.assertRaises(ConflictError):
+
+            StudentService.delete_student(
+                actor=self.admin,
+                student=student,
+                confirmation_student_id=student.student_id,
+            )
+
+
+    def test_admin_receives_deletion_confirmation_modal(self):
+
+        student = self.create_unused_student()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse(
+                "profiles:student-detail",
+                args=[student.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.context["can_delete_student"],
+        )
+
+        self.assertEqual(
+            response.context["deletion_blockers"],
+            [],
+        )
+
+        self.assertContains(
+            response,
+            'data-bs-target="#studentDeleteModal"',
+        )
+
+        self.assertContains(
+            response,
+            'id="studentDeleteModal"',
+            count=1,
+        )
+
+        self.assertContains(
+            response,
+            'name="confirmation_student_id"',
+        )
+
+    def test_protected_identity_does_not_receive_delete_submit(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertTrue(
+            response.context["deletion_blockers"],
+        )
+
+        self.assertNotContains(
+            response,
+            'name="confirmation_student_id"',
+        )
+
+    def test_student_does_not_receive_deletion_controls(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertFalse(
+            response.context["can_delete_student"],
+        )
+
+        self.assertNotContains(
+            response,
+            'id="studentDeleteModal"',
+        )
+
+    def test_student_deletion_requires_administrative_permission(self):
+
+        student = self.create_unused_student()
+
+        for actor in (self.student.user, self.staff):
+
+            with self.subTest(role=actor.account_type):
+
+                with self.assertRaises(PermissionDenied):
+
+                    StudentService.delete_student(
+                        actor=actor,
+                        student=student,
+                        confirmation_student_id=student.student_id,
+                    )
+
+                self.client.force_login(actor)
+
+                response = self.client.post(
+                    self.student_delete_url(student),
+                    {
+                        "confirmation_student_id": student.student_id,
+                    },
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+
+    def test_deletion_get_cannot_remove_identity(self):
+
+        student = self.create_unused_student()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.student_delete_url(student),
+        )
+
+        self.assertEqual(response.status_code, 405)
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_wrong_confirmation_id_prevents_deletion(self):
+
+        student = self.create_unused_student()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.student_delete_url(student),
+            {"confirmation_student_id": "WRONG-ID"},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "Enter the correct student ID",
+        )
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_stale_deletion_modal_cannot_delete_referenced_student(self):
+
+        student = self.create_unused_student()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse(
+                "profiles:student-detail",
+                args=[student.pk],
+            ),
+        )
+
+        self.assertEqual(
+            response.context["deletion_blockers"],
+            [],
+        )
+
+        # Simulate a new dependency appearing after the
+        # administrator opened the confirmation interface.
+        RoommateGroup.objects.create(
+            name="New roommate group",
+            organizer=student,
+        )
+
+        response = self.client.post(
+            self.student_delete_url(student),
+            {
+                "confirmation_student_id": student.student_id,
+            },
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The student has related records",
+        )
+
+        self.assertTrue(
+            Student.objects.filter(pk=student.pk).exists()
+        )
+
+    def test_student_delete_requires_csrf_and_redirects_to_directory(self):
+
+        student = self.create_unused_student()
+
+        student_pk = student.pk
+        user_pk = student.user_id
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        operation_url = self.student_delete_url(student)
+
+        data = {
+            "confirmation_student_id": student.student_id,
+        }
+
+        response = client.post(operation_url, data)
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertTrue(
+            Student.objects.filter(pk=student_pk).exists()
+        )
+
+        response = client.get(
+            reverse(
+                "profiles:student-detail",
+                args=[student_pk],
+            ),
+        )
+
+        data["csrfmiddlewaretoken"] = str(
+            response.context["csrf_token"],
+        )
+
+        response = client.post(operation_url, data)
+
+        self.assertRedirects(
+            response,
+            reverse("profiles:student-list"),
+        )
+
+        self.assertFalse(
+            Student.objects.filter(pk=student_pk).exists()
+        )
+
+        self.assertFalse(
+            User.objects.filter(pk=user_pk).exists()
+        )

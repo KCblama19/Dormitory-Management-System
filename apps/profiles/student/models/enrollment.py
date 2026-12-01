@@ -19,7 +19,7 @@ class StudentEnrollment(TimeStampModel):
 
     student = models.ForeignKey(
         "profiles.Student",
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="enrollments",
     )
     program = models.ForeignKey(

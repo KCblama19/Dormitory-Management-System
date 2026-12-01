@@ -20,6 +20,7 @@ from apps.profiles.student.forms.student_profile_forms import (
     EditStudentProfileForm,
     StudentDirectoryFilterForm,
     ChangeStudentAccountStatusForm,
+    DeleteStudentIdentityForm,
 )
 from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
@@ -126,7 +127,6 @@ class StudentAdminMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def test_func(self) -> bool:
         return StudentPolicy.is_global_admin(self.request.user)
-
 
 
 class StudentListView(StudentAdminMixin, ListView):
@@ -511,7 +511,25 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     action=action,
                 )
             ]
+            
+        context["can_delete_student"] = (
+            StudentPolicy.can_delete_student(
+                actor,
+                self.object,
+            )
+        )
 
+        if context["can_delete_student"]:
+
+            context["deletion_blockers"] = (
+                StudentService.get_deletion_blockers(
+                    student=self.object,
+                    account=self.object.user,
+                )
+            )
+
+            context["deletion_form"] = DeleteStudentIdentityForm()
+            
         return context
 
 class StudentFormMixin:
@@ -862,4 +880,64 @@ class StudentAdmissionConfirmationView(
 
         return context
     
-    
+class StudentDeleteView(StudentAdminMixin, View):
+    """Process a protected identity deletion from the student profile."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        student = get_object_or_404(
+            Student.objects.with_user(),
+            pk=pk,
+        )
+
+        if not StudentPolicy.can_delete_student(request.user, student):
+            raise HttpPermissionDenied
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": student.pk},
+        )
+
+        failure_url = f"{profile_url}#identity-removal"
+
+        form = DeleteStudentIdentityForm(request.POST)
+
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+
+            return redirect(failure_url)
+
+        # Preserve these values for feedback because Django clears
+        # the model instance's primary key after successful deletion.
+        student_name = student.full_name
+        student_id = student.student_id
+
+        try:
+            StudentService.delete_student(
+                actor=request.user,
+                student=student,
+                **form.cleaned_data,
+            )
+
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+
+        except (ConflictError, ValidationError) as exc:
+            messages.error(request, str(exc.message))
+            return redirect(failure_url)
+
+        messages.success(
+            request,
+            f"Student identity {student_name} ({student_id}) deleted.",
+        )
+
+        # The profile no longer exists, so return to the directory.
+        return redirect("profiles:student-list")
+
+ 

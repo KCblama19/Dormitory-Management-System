@@ -52,8 +52,8 @@ class Student(TimeStampModel):
     # Model Fields
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="student"
+        on_delete=models.PROTECT,
+        related_name="student",
     )
 
     student_id = models.CharField(

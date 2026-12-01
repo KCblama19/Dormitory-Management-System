@@ -174,3 +174,15 @@ class StudentPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and student is not None
         )
+
+    @classmethod
+    def can_delete_student(cls, actor, student) -> bool:
+        """Permanent identity removal is a global administrator operation."""
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+            and student.user_id != actor.pk
+        )
+        
+        

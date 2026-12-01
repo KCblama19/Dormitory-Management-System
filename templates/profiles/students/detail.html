@@ -171,6 +171,18 @@
 
     {% endif %}
 
+    {% if can_delete_student %}
+
+        <div class="mt-4">
+
+            {% include "profiles/students/includes/identity_removal.html" with student=student deletion_blockers=deletion_blockers only %}
+
+        </div>
+
+        {% include "profiles/students/includes/delete_modal.html" with student=student deletion_blockers=deletion_blockers form=deletion_form csrf_token=csrf_token only %}
+
+    {% endif %}
+
 
     <div class="row g-3 mb-3">
 

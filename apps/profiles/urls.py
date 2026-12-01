@@ -29,7 +29,8 @@ from apps.profiles.views.student.student_views import (
     StudentSelfView,
     StudentStatusView,
     StudentUpdateView,
-    StudentAdmissionConfirmationView
+    StudentAdmissionConfirmationView,
+    StudentDeleteView,
 )
 
 # Staff views
@@ -320,6 +321,11 @@ urlpatterns = [
         "<int:pk>/eligibility/",
         StudentEligibilityView.as_view(),
         name="student-eligibility",
+    ),
+        path(
+        "<int:pk>/delete/",
+        StudentDeleteView.as_view(),
+        name="student-delete",
     ),
 
     # Student admission operations

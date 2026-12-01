@@ -1,6 +1,9 @@
 from typing import Any
 from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.admin.models import LogEntry
+from django.db.models import Q
+from django.db.models.deletion import ProtectedError, RestrictedError
 
 # MODELS
 from apps.accounts.models import User
@@ -701,4 +704,241 @@ class StudentService:
             .first()
         )
         
-        
+    @staticmethod
+    def _get_identity_references(
+        instance,
+        *,
+        exclude_fields=(),
+    ) -> list[str]:
+        """
+        Find records referencing an identity through foreign keys.
+
+        Inspect reverse foreign keys and one-to-one relationships,
+        including hidden relationships such as many-to-many through
+        tables.
+
+        A reference is relevant regardless of whether Django would
+        protect, cascade, or clear it during deletion.
+        """
+
+        references = []
+
+        for relation in instance._meta.get_fields(include_hidden=True):
+
+            if not (
+                relation.auto_created
+                and not relation.concrete
+                and (
+                    relation.one_to_many
+                    or relation.one_to_one
+                )
+            ):
+                continue
+
+            field = relation.field
+
+            if field in exclude_fields:
+                continue
+
+            related_model = relation.related_model
+
+            # Use the base manager so filtered default managers
+            # cannot hide historical or inactive records.
+            target_value = field.target_field.value_from_object(
+                instance,
+            )
+
+            exists = related_model._base_manager.filter(
+                **{field.attname: target_value},
+            ).exists()
+
+            if exists:
+                references.append(
+                    f"{related_model._meta.verbose_name_plural.capitalize()}"
+                    f" ({field.verbose_name})"
+                )
+
+        return sorted(set(references))
+    
+
+    @staticmethod
+    def get_deletion_blockers(
+        *,
+        student: Student,
+        account: User,
+    ) -> list[str]:
+        """
+        Explain why a provisioned student identity cannot be removed.
+
+        The result is advisory when used for presentation. The deletion
+        operation repeats these checks under database locks.
+        """
+
+        blockers = []
+
+        if account.pk != student.user_id:
+            return [
+                "The supplied account does not belong to this student."
+            ]
+
+        if account.account_type != User.AccountType.STUDENT:
+            blockers.append(
+                "The linked account is not a student account."
+            )
+
+        if account.is_staff or account.is_superuser:
+            blockers.append(
+                "The linked account has administrative privileges."
+            )
+
+        if (
+            account.accountStatus != User.AccountStatus.LOCKED
+            or account.is_active
+        ):
+            blockers.append(
+                "Lock the student account before deleting the identity."
+            )
+
+        if account.is_claimed:
+            blockers.append(
+                "An account that has been claimed cannot be deleted."
+            )
+
+        if account.last_login is not None:
+            blockers.append(
+                "An account with previous sign-in activity "
+                "cannot be deleted."
+            )
+
+        if student.admission_status != Student.AdmissionStatus.PENDING:
+            blockers.append(
+                "The student has an existing admission decision."
+            )
+
+        if student.eligibility_status != Student.EligibilityStatus.PENDING:
+            blockers.append(
+                "The student has an existing housing eligibility decision."
+            )
+
+        # Avoid scanning every dependency table when the basic
+        # identity requirements already prohibit permanent deletion.
+        if blockers:
+            return blockers
+
+        student_references = StudentService._get_identity_references(
+            student,
+        )
+
+        account_references = StudentService._get_identity_references(
+            account,
+            exclude_fields=(
+                Student._meta.get_field("user"),
+            ),
+        )
+
+        if student_references:
+            blockers.append(
+                "The student has related records: "
+                + ", ".join(student_references)
+                + "."
+            )
+
+        if account_references:
+            blockers.append(
+                "The authentication account has related records: "
+                + ", ".join(account_references)
+                + "."
+            )
+
+        # Django admin's audit log identifies its target through
+        # a content type and object ID, not a direct foreign key.
+        # Reverse relationship inspection cannot discover this link.
+        has_audit_history = LogEntry.objects.filter(
+            Q(
+                content_type__app_label=Student._meta.app_label,
+                content_type__model=Student._meta.model_name,
+                object_id=str(student.pk),
+            )
+            | Q(
+                content_type__app_label=User._meta.app_label,
+                content_type__model=User._meta.model_name,
+                object_id=str(account.pk),
+            )
+        ).exists()
+
+        if has_audit_history:
+            blockers.append(
+                "The student identity has administrative audit history."
+            )
+
+        return blockers
+
+    @staticmethod
+    def delete_student(
+        *,
+        actor: User,
+        student: Student,
+        confirmation_student_id: str,
+    ) -> None:
+        """
+        Permanently remove an unused student and its linked account.
+
+        Never remove academic, accommodation, or audit history as
+        a side effect of identity deletion.
+        """
+
+        if not StudentPolicy.can_delete_student(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to delete this student."
+            )
+
+        try:
+            with transaction.atomic():
+
+                # Preserve the existing Student -> User lock order
+                # used by student account lifecycle operations.
+                student = StudentService._get_locked_student(student)
+
+                try:
+                    account = User.objects.select_for_update().get(
+                        pk=student.user_id,
+                    )
+                except User.DoesNotExist as exc:
+                    raise NotFoundError(
+                        "The associated student account no longer exists."
+                    ) from exc
+
+                if not StudentPolicy.can_delete_student(actor, student):
+                    raise PermissionDenied(
+                        "You do not have permission to delete this student."
+                    )
+
+                if confirmation_student_id.strip() != student.student_id:
+                    raise ValidationError(
+                        "Enter the correct student ID to confirm deletion."
+                    )
+
+                blockers = StudentService.get_deletion_blockers(
+                    student=student,
+                    account=account,
+                )
+
+                if blockers:
+                    raise ConflictError(" ".join(blockers))
+
+                # The User relationship is protected. Delete the
+                # unused Student profile before deleting its account.
+                student.delete()
+                account.delete()
+
+        except (ProtectedError, RestrictedError) as exc:
+            raise ConflictError(
+                "This student identity is referenced by other records "
+                "and cannot be deleted."
+            ) from exc
+
+        except IntegrityError as exc:
+            raise ConflictError(
+                "The student identity could not be deleted because "
+                "its database relationships have changed."
+            ) from exc
