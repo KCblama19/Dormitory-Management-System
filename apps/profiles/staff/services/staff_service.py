@@ -66,7 +66,10 @@ class StaffService:
         gender: Gender,
     ) -> Staff:
         """Update editable personal fields on a staff profile."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not StaffPolicy.can_update_staff(actor, staff):
             raise PermissionDenied("You do not have permission to edit this staff profile.")
 
@@ -86,7 +89,10 @@ class StaffService:
         role: str | None = None,
     ) -> Staff:
         """Assign the staff member within the actor's permitted building scope."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not (
             StaffPolicy.can_assign_staff_to_building(actor, building)
             and StaffPolicy.can_transfer_staff(actor, staff, building)
@@ -105,7 +111,10 @@ class StaffService:
         new_role: str | None = None,
     ) -> Staff:
         """Transfer a profile to a permitted destination building."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not StaffPolicy.can_transfer_staff(actor, staff, new_building):
             raise PermissionDenied("You do not have permission to make this staff transfer.")
 
@@ -115,7 +124,10 @@ class StaffService:
     @transaction.atomic
     def change_role(*, actor: User, staff: Staff, role: str) -> Staff:
         """Set a staff member's operational role."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not StaffPolicy.can_change_staff_role(actor, staff):
             raise PermissionDenied("You do not have permission to change this staff role.")
 
@@ -126,7 +138,10 @@ class StaffService:
     @transaction.atomic
     def activate_staff(*, actor: User, staff: Staff) -> Staff:
         """Set the profile and the linked account to active."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not StaffPolicy.can_activate_staff(actor, staff):
             raise PermissionDenied("You do not have permission to activate this staff profile.")
 
@@ -140,7 +155,10 @@ class StaffService:
     @transaction.atomic
     def deactivate_staff(*, actor: User, staff: Staff) -> Staff:
         """Set the profile to inactive and lock the linked account."""
-        staff = StaffService._lock_staff(staff)
+        staff = StaffService._lock_staff_for_management(
+    actor=actor,
+    staff=staff,
+)
         if not StaffPolicy.can_deactivate_staff(actor, staff):
             raise PermissionDenied("You do not have permission to deactivate this staff profile.")
 
@@ -157,7 +175,27 @@ class StaffService:
             return Staff.objects.select_for_update().get(pk=staff.pk)
         except Staff.DoesNotExist as exc:
             raise NotFoundError("This staff profile no longer exists.") from exc
+        
+    @staticmethod
+    def _lock_staff_for_management(
+        *,
+        actor: User,
+        staff: Staff,
+    ) -> Staff:
+        """
+        Reject actors without staff management authority before locking.
 
+        The concrete operation must still check its target-specific
+        permissions against the freshly loaded staff profile.
+        """
+
+        if not StaffPolicy.can_view_staff(actor):
+            raise PermissionDenied(
+                "You do not have permission to manage staff profiles."
+            )
+
+        return StaffService._lock_staff(staff)
+    
     @staticmethod
     def _lock_staff_account(user_id: UUID) -> User:
         """Lock the linked account and check that it is a staff account."""

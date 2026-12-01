@@ -108,6 +108,7 @@ class StaffViewTests(SimpleTestCase):
 
 
 class StaffServiceTests(TestCase):
+    
     def setUp(self) -> None:
         self.admin = account(User.AccountType.ADMIN)
         self.source = Building(pk=1)
@@ -232,3 +233,104 @@ class StaffServiceTests(TestCase):
 
         for_building.assert_called_once_with(self.source.pk)
         managers.filter.assert_called_once_with(status=Staff.Status.ACTIVE)
+
+    def test_unauthorized_staff_operations_do_not_acquire_profile_lock(self):
+        """Reject actors without management authority before locking."""
+
+        ordinary_staff = staff_account(
+            self.source,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+        inactive_manager = staff_account(
+            self.source,
+            Staff.Role.BUILDING_MANAGER,
+        )
+        inactive_manager.staff_profile.status = Staff.Status.INACTIVE
+
+        locked_admin = account(User.AccountType.ADMIN)
+        locked_admin.accountStatus = User.AccountStatus.LOCKED
+        locked_admin.is_active = False
+
+        actors = (
+            account(User.AccountType.STUDENT),
+            ordinary_staff,
+            inactive_manager,
+            locked_admin,
+            AnonymousUser(),
+        )
+
+        operations = (
+            (
+                StaffService.update_staff,
+                {
+                    "first_name": "Test",
+                    "middle_name": "",
+                    "last_name": "Staff",
+                    "gender": Gender(),
+                },
+            ),
+            (
+                StaffService.assign_staff_to_building,
+                {"building": self.source},
+            ),
+            (
+                StaffService.transfer_staff,
+                {"new_building": self.destination},
+            ),
+            (
+                StaffService.change_role,
+                {"role": Staff.Role.BUILDING_MANAGER},
+            ),
+            (StaffService.activate_staff, {}),
+            (StaffService.deactivate_staff, {}),
+        )
+
+        for actor in actors:
+            for operation, kwargs in operations:
+
+                with self.subTest(
+                    actor=getattr(actor, "account_type", "anonymous"),
+                    operation=operation.__name__,
+                ):
+                    with patch.object(
+                        StaffService,
+                        "_lock_staff",
+                    ) as lock:
+
+                        with self.assertRaises(PermissionDenied):
+                            operation(
+                                actor=actor,
+                                staff=self.staff,
+                                **kwargs,
+                            )
+
+                        lock.assert_not_called()
+
+    def test_management_lock_does_not_replace_target_authorization(self):
+        """A manager cannot administer a profile in another building."""
+
+        manager = staff_account(
+            self.destination,
+            Staff.Role.BUILDING_MANAGER,
+        )
+
+        with (
+            patch.object(
+                StaffService,
+                "_lock_staff",
+                return_value=self.staff,
+            ) as lock,
+            patch.object(StaffService, "_save") as save,
+        ):
+            with self.assertRaises(PermissionDenied):
+                StaffService.change_role(
+                    actor=manager,
+                    staff=self.staff,
+                    role=Staff.Role.BUILDING_MANAGER,
+                )
+
+        lock.assert_called_once_with(self.staff)
+        save.assert_not_called()
+        
+        
