@@ -2547,4 +2547,282 @@ class StudentDetailTests(TestCase):
             expected_url,
             fetch_redirect_response=False,
         )
-     
+
+
+    # ---------------------------------------------------------
+    # ACCOUNT MANAGEMENT MODALS
+    # ---------------------------------------------------------
+
+    def account_operation_url(self, action: str) -> str:
+        return reverse(
+            f"profiles:student-{action}",
+            args=[self.student.pk],
+        )
+
+    def test_account_management_displays_valid_action_modals(self):
+
+        self.client.force_login(self.admin)
+
+        status = User.AccountStatus
+
+        cases = {
+            status.ACTIVE: {
+                "deactivate-account",
+                "suspend-account",
+            },
+            status.LOCKED: {
+                "activate-account",
+                "suspend-account",
+            },
+            status.SUSPENDED: {
+                "restore-account",
+            },
+        }
+
+        for source, expected_actions in cases.items():
+
+            with self.subTest(status=source):
+
+                User.objects.filter(
+                    pk=self.student.user_id,
+                ).update(
+                    accountStatus=source,
+                    is_active=source == status.ACTIVE,
+                )
+
+                response = self.client.get(self.detail_url)
+
+                self.assertEqual(response.status_code, 200)
+
+                actions = response.context["account_actions"]
+
+                self.assertEqual(
+                    {action["key"] for action in actions},
+                    expected_actions,
+                )
+
+                for action in actions:
+
+                    modal_id = action["modal_id"]
+
+                    self.assertContains(
+                        response,
+                        f'id="{modal_id}"',
+                        count=1,
+                    )
+
+                    self.assertContains(
+                        response,
+                        f'data-bs-target="#{modal_id}"',
+                    )
+
+                    self.assertContains(
+                        response,
+                        self.account_operation_url(action["key"]),
+                    )
+
+    def test_student_does_not_receive_account_management_controls(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["account_actions"],
+            [],
+        )
+
+        self.assertNotContains(
+            response,
+            'id="account-management"',
+        )
+
+        self.assertTemplateNotUsed(
+            response,
+            "profiles/students/includes/account_status_modal.html",
+        )
+
+    def test_admin_can_execute_account_lifecycle_operations(self):
+
+        self.client.force_login(self.admin)
+
+        status = User.AccountStatus
+
+        transitions = (
+            ("deactivate-account", status.ACTIVE, status.LOCKED),
+            ("activate-account", status.LOCKED, status.ACTIVE),
+            ("suspend-account", status.ACTIVE, status.SUSPENDED),
+            ("restore-account", status.SUSPENDED, status.ACTIVE),
+        )
+
+        for action, source, target in transitions:
+
+            with self.subTest(action=action):
+
+                response = self.client.post(
+                    self.account_operation_url(action),
+                    {"expected_account_status": source},
+                )
+
+                self.assertRedirects(
+                    response,
+                    f"{self.detail_url}#account-management",
+                    fetch_redirect_response=False,
+                )
+
+                self.student.user.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.user.accountStatus,
+                    target,
+                )
+
+                self.assertEqual(
+                    self.student.user.is_active,
+                    target == status.ACTIVE,
+                )
+
+                self.student.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.admission_status,
+                    Student.AdmissionStatus.ACCEPTED,
+                )
+
+                self.assertEqual(
+                    self.student.eligibility_status,
+                    Student.EligibilityStatus.ELIGIBLE,
+                )
+
+    def test_invalid_or_stale_account_confirmation_is_rejected(self):
+
+        self.client.force_login(self.admin)
+
+        cases = (
+            ({}, "This field is required"),
+            (
+                {"expected_account_status": "INVALID"},
+                "Select a valid choice",
+            ),
+            (
+                {"expected_account_status": "LOCKED"},
+                "The account status has changed",
+            ),
+        )
+
+        for data, expected_message in cases:
+
+            with self.subTest(data=data):
+
+                response = self.client.post(
+                    self.account_operation_url("suspend-account"),
+                    data,
+                    follow=True,
+                )
+
+                self.assertContains(
+                    response,
+                    expected_message,
+                )
+
+                self.student.user.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.user.accountStatus,
+                    User.AccountStatus.ACTIVE,
+                )
+
+    def test_account_operations_require_admin_and_post(self):
+
+        actions = (
+            "activate-account",
+            "deactivate-account",
+            "suspend-account",
+            "restore-account",
+        )
+
+        for actor in (self.student.user, self.staff):
+
+            self.client.force_login(actor)
+
+            for action in actions:
+
+                with self.subTest(role=actor.account_type, action=action):
+
+                    response = self.client.post(
+                        self.account_operation_url(action),
+                        {"expected_account_status": "ACTIVE"},
+                    )
+
+                    self.assertEqual(response.status_code, 403)
+
+        self.client.force_login(self.admin)
+
+        for action in actions:
+
+            response = self.client.get(
+                self.account_operation_url(action),
+            )
+
+            self.assertEqual(response.status_code, 405)
+
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+    def test_account_modal_submission_enforces_csrf(self):
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        operation_url = self.account_operation_url(
+            "deactivate-account",
+        )
+
+        data = {"expected_account_status": "ACTIVE"}
+
+        # Requests without a token must not change the account.
+        response = client.post(operation_url, data)
+
+        self.assertEqual(response.status_code, 403)
+
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+        # Verify that a legitimately rendered confirmation
+        # form can successfully submit its CSRF token.
+        response = client.get(self.detail_url)
+
+        self.assertContains(
+            response,
+            'name="csrfmiddlewaretoken"',
+        )
+
+        data["csrfmiddlewaretoken"] = str(
+            response.context["csrf_token"],
+        )
+
+        response = client.post(operation_url, data)
+
+        self.assertRedirects(
+            response,
+            f"{self.detail_url}#account-management",
+            fetch_redirect_response=False,
+        )
+
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            User.AccountStatus.LOCKED,
+        )
+    

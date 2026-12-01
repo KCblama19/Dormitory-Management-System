@@ -19,6 +19,7 @@ from apps.profiles.student.forms.student_profile_forms import (
     CreateStudentProfileForm,
     EditStudentProfileForm,
     StudentDirectoryFilterForm,
+    ChangeStudentAccountStatusForm,
 )
 from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
@@ -57,6 +58,65 @@ ADMISSION_ACTIONS = {
             "retained, and accommodation assignments may require an "
             "eligibility review. Withdrawal does not automatically "
             "terminate an accommodation assignment."
+        ),
+    },
+}
+
+ACCOUNT_ACTIONS = {
+    "activate-account": {
+        "label": "Activate account",
+        "url_name": "profiles:student-activate-account",
+        "modal_id": "studentActivateAccountModal",
+        "icon": "bi-unlock",
+        "target_status": "Active",
+        "button_class": "btn-primary",
+        "trigger_class": "btn-outline-primary",
+        "description": (
+            "Enable authentication for this student account. "
+            "The student must still complete account claiming "
+            "and use valid credentials before signing in."
+        ),
+    },
+    "deactivate-account": {
+        "label": "Lock account",
+        "url_name": "profiles:student-deactivate-account",
+        "modal_id": "studentLockAccountModal",
+        "icon": "bi-lock",
+        "target_status": "Locked",
+        "button_class": "btn-danger",
+        "trigger_class": "btn-outline-secondary",
+        "description": (
+            "Restrict authentication for this account. "
+            "The student's credentials and institutional "
+            "records will be retained."
+        ),
+    },
+    "suspend-account": {
+        "label": "Suspend account",
+        "url_name": "profiles:student-suspend-account",
+        "modal_id": "studentSuspendAccountModal",
+        "icon": "bi-slash-circle",
+        "target_status": "Suspended",
+        "button_class": "btn-danger",
+        "trigger_class": "btn-outline-danger",
+        "description": (
+            "Suspend authentication for this student account. "
+            "Only the restoration operation can lift suspension. "
+            "Existing accommodation records will be retained."
+        ),
+    },
+    "restore-account": {
+        "label": "Restore account",
+        "url_name": "profiles:student-restore-account",
+        "modal_id": "studentRestoreAccountModal",
+        "icon": "bi-arrow-counterclockwise",
+        "target_status": "Active",
+        "button_class": "btn-primary",
+        "trigger_class": "btn-outline-primary",
+        "description": (
+            "Lift the administrative suspension and enable "
+            "authentication. Account claiming and credential "
+            "requirements remain unchanged."
         ),
     },
 }
@@ -436,6 +496,21 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     },
                 )
             )
+        
+        context["account_actions"] = []
+
+        if context["can_manage_student"]:
+            context["account_actions"] = [
+                {
+                    "key": action,
+                    **operation,
+                }
+                for action, operation in ACCOUNT_ACTIONS.items()
+                if StudentService.can_transition_account(
+                    account=self.object.user,
+                    action=action,
+                )
+            ]
 
         return context
 
@@ -651,36 +726,106 @@ class StudentEligibilityView(StudentAdminMixin, View):
         return self.redirect_to_profile()
 
 
+
 class StudentStatusView(StudentAdminMixin, View):
-    """Run the admission or account action configured by the URL."""
+    """Execute an authorized admission or account operation."""
 
     action: str = ""
+
     operations = {
-        "accept": (StudentService.accept_student, "Student accepted."),
-        "reject": (StudentService.reject_student, "Student rejected."),
-        "withdraw": (StudentService.withdraw_student, "Student withdrawn."),
-        "activate-account": (StudentService.activate_account, "Student account activated."),
-        "deactivate-account": (StudentService.deactivate_account, "Student account locked."),
-        "suspend-account": (StudentService.suspend_account, "Student account suspended."),
-        "restore-account": (StudentService.restore_account, "Student account restored."),
+        "accept": (
+            StudentService.accept_student,
+            "Student accepted.",
+        ),
+        "reject": (
+            StudentService.reject_student,
+            "Student rejected.",
+        ),
+        "withdraw": (
+            StudentService.withdraw_student,
+            "Student withdrawn.",
+        ),
+        "activate-account": (
+            StudentService.activate_account,
+            "Student account activated.",
+        ),
+        "deactivate-account": (
+            StudentService.deactivate_account,
+            "Student account locked.",
+        ),
+        "suspend-account": (
+            StudentService.suspend_account,
+            "Student account suspended.",
+        ),
+        "restore-account": (
+            StudentService.restore_account,
+            "Student account restored.",
+        ),
     }
 
+    def redirect_to_profile(self, student: Student) -> HttpResponse:
+        """Return account operations to their originating profile section."""
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": student.pk},
+        )
+
+        if self.action in ACCOUNT_ACTIONS:
+            query_string = self.request.GET.urlencode()
+
+            if query_string:
+                profile_url = f"{profile_url}?{query_string}"
+
+            profile_url += "#account-management"
+
+        return redirect(profile_url)
+
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+
         student = get_object_or_404(Student, pk=pk)
-        operation, success_message = self.operations[self.action]
+
+        configured_operation = self.operations.get(self.action)
+
+        if configured_operation is None:
+            raise Http404("Unknown student operation.")
+
+        operation, success_message = configured_operation
+        operation_kwargs = {}
+
+        if self.action in ACCOUNT_ACTIONS:
+            form = ChangeStudentAccountStatusForm(request.POST)
+
+            if not form.is_valid():
+
+                for errors in form.errors.values():
+                    for error in errors:
+                        messages.error(request, error)
+
+                return self.redirect_to_profile(student)
+
+            operation_kwargs = form.cleaned_data
 
         try:
-            operation(actor=request.user, student=student)
+            operation(
+                actor=request.user,
+                student=student,
+                **operation_kwargs,
+            )
+
         except PermissionDenied as exc:
             raise HttpPermissionDenied(exc.message) from exc
+
         except NotFoundError as exc:
             raise Http404(exc.message) from exc
+
         except (ConflictError, ValidationError) as exc:
             messages.error(request, str(exc.message))
+
         else:
             messages.success(request, success_message)
 
-        return redirect("profiles:student-detail", pk=student.pk)
+        return self.redirect_to_profile(student)
 
 
 class StudentAdmissionConfirmationView(

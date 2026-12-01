@@ -125,7 +125,15 @@ class ChangeStudentEligibilityForm(OperationForm):
         choices=Student.EligibilityStatus.choices,
         widget=forms.HiddenInput(),
     )
-    
+   
+class ChangeStudentAccountStatusForm(OperationForm):
+    """Validate the account state observed during confirmation."""
+
+    expected_account_status = forms.ChoiceField(
+        choices=User.AccountStatus.choices,
+        widget=forms.HiddenInput(),
+    )
+     
 class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
     """Validate administrative student directory filters."""
 

@@ -41,6 +41,58 @@ class StudentService:
         }),
     }
 
+    ACCOUNT_TRANSITIONS = {
+        "activate-account": (
+            frozenset({User.AccountStatus.LOCKED}),
+            User.AccountStatus.ACTIVE,
+        ),
+        "deactivate-account": (
+            frozenset({User.AccountStatus.ACTIVE}),
+            User.AccountStatus.LOCKED,
+        ),
+        "suspend-account": (
+            frozenset({
+                User.AccountStatus.ACTIVE,
+                User.AccountStatus.LOCKED,
+            }),
+            User.AccountStatus.SUSPENDED,
+        ),
+        "restore-account": (
+            frozenset({User.AccountStatus.SUSPENDED}),
+            User.AccountStatus.ACTIVE,
+        ),
+    }
+
+    @classmethod
+    def can_transition_account(
+        cls,
+        *,
+        account: User,
+        action: str,
+    ) -> bool:
+        """Check whether the recorded account state permits an action."""
+
+        if account.account_type != User.AccountType.STUDENT:
+            return False
+
+        transition = cls.ACCOUNT_TRANSITIONS.get(action)
+
+        if transition is None:
+            return False
+
+        # Permit administrators to repair legacy accounts whose
+        # administrative status and authentication flag disagree.
+        if (
+            action == "activate-account"
+            and account.accountStatus == User.AccountStatus.ACTIVE
+            and not account.is_active
+        ):
+            return True
+
+        allowed_sources, _ = transition
+
+        return account.accountStatus in allowed_sources
+    
     @classmethod
     def can_transition_admission(
         cls,
@@ -465,63 +517,106 @@ class StudentService:
             value=eligibility_status,
         )
               
+
     @staticmethod
     @transaction.atomic
-    def activate_account(*, actor: User, student: Student) -> Student:
-        """Activate the account linked to the student's profile."""
+    def activate_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Unlock a student account without bypassing suspension."""
+
         if not StudentPolicy.can_activate_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to activate this account.")
-
-        return StudentService._set_account_status(student, User.AccountStatus.ACTIVE)
-
-    @staticmethod
-    @transaction.atomic
-    def deactivate_account(*, actor: User, student: Student) -> Student:
-        """Lock the account and disable authentication."""
-        if not StudentPolicy.can_deactivate_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to deactivate this account.")
-
-        return StudentService._set_account_status(student, User.AccountStatus.LOCKED)
-
-    @staticmethod
-    @transaction.atomic
-    def suspend_account(*, actor: User, student: Student) -> Student:
-        """Suspend the account and disable authentication."""
-        if not StudentPolicy.can_suspend_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to suspend this account.")
-
-        return StudentService._set_account_status(student, User.AccountStatus.SUSPENDED)
-
-    @staticmethod
-    @transaction.atomic
-    def restore_account(*, actor: User, student: Student) -> Student:
-        """Restore a suspended account to active status."""
-        if not StudentPolicy.can_restore_student_account(actor, student):
-            raise PermissionDenied("You do not have permission to restore this account.")
+            raise PermissionDenied(
+                "You do not have permission to activate this account."
+            )
 
         return StudentService._set_account_status(
             student,
-            User.AccountStatus.ACTIVE,
-            expected_status=User.AccountStatus.SUSPENDED,
+            action="activate-account",
+            expected_account_status=expected_account_status,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def deactivate_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Lock an active student account and restrict authentication."""
+
+        if not StudentPolicy.can_deactivate_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to lock this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="deactivate-account",
+            expected_account_status=expected_account_status,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def suspend_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Suspend an active or locked student account."""
+
+        if not StudentPolicy.can_suspend_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to suspend this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="suspend-account",
+            expected_account_status=expected_account_status,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def restore_account(
+        *,
+        actor: User,
+        student: Student,
+        expected_account_status: str | None = None,
+    ) -> Student:
+        """Restore a suspended student account to active status."""
+
+        if not StudentPolicy.can_restore_student_account(actor, student):
+            raise PermissionDenied(
+                "You do not have permission to restore this account."
+            )
+
+        return StudentService._set_account_status(
+            student,
+            action="restore-account",
+            expected_account_status=expected_account_status,
         )
 
     @staticmethod
     def _set_account_status(
         student: Student,
-        status: User.AccountStatus,
         *,
-        expected_status: User.AccountStatus | None = None,
+        action: str,
+        expected_account_status: str | None = None,
     ) -> Student:
         """
-        Update the linked student's authentication account status.
+        Apply an authorized account transition under database locks.
 
-        The surrounding operation must provide an active transaction.
+        The caller supplies the transaction and checks actor permission.
+        Lock Student before User, then validate the fresh account state.
 
-        Lock the Student first and then the associated User to
-        coordinate with other student and account lifecycle operations.
-
-        Administrative account changes must not alter claim status,
-        passwords, institutional identity, or academic records.
+        Account transitions do not change claim status, credentials,
+        academic records, or administrative housing eligibility.
         """
 
         student = StudentService._get_locked_student(student)
@@ -535,32 +630,40 @@ class StudentService:
                 "The associated student account no longer exists."
             ) from exc
 
-        # A Student profile must never be used to administer an
-        # account belonging to another institutional account type.
         if user.account_type != User.AccountType.STUDENT:
             raise ConflictError(
                 "The linked account is not a student account."
             )
 
+        # Protect against decisions made from an outdated profile.
         if (
-            expected_status is not None
-            and user.accountStatus != expected_status
+            expected_account_status is not None
+            and user.accountStatus != expected_account_status
         ):
             raise ConflictError(
-                "Only suspended student accounts can be restored."
+                "The account status has changed since you opened "
+                "the confirmation. Review the current status."
             )
 
-        user.accountStatus = status
+        if not StudentService.can_transition_account(
+            account=user,
+            action=action,
+        ):
+            raise ConflictError(
+                "This account operation is not available "
+                "for the current account status."
+            )
 
-        # Keep Django's authentication flag synchronized with the
-        # administrative account status.
-        user.is_active = status == User.AccountStatus.ACTIVE
+        _, target_status = StudentService.ACCOUNT_TRANSITIONS[action]
+
+        user.accountStatus = target_status
+        user.is_active = target_status == User.AccountStatus.ACTIVE
 
         try:
             user.save(
                 update_fields=[
-                    "is_active",
                     "accountStatus",
+                    "is_active",
                 ],
             )
         except DjangoValidationError as exc:
@@ -569,6 +672,7 @@ class StudentService:
         student.user = user
 
         return student
+
 
     @staticmethod
     def get_ready_for_accommodation(

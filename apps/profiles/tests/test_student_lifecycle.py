@@ -16,6 +16,9 @@ from apps.core.exceptions import (
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
+from apps.accounts.backends.profile_identifier_backend import (
+    ProfileIdentifierBackend,
+)
 
 
 class StudentLifecycleTests(TestCase):
@@ -818,5 +821,167 @@ class StudentLifecycleTests(TestCase):
         self.assertEqual(
             self.student.updated_at,
             original_updated_at,
+        )
+
+
+    # ---------------------------------------------------------
+    # ACCOUNT STATE TRANSITIONS
+    # ---------------------------------------------------------
+
+    def test_account_transition_matrix(self):
+        """Verify every allowed and prohibited account transition."""
+
+        status = User.AccountStatus
+
+        operations = {
+            "activate": StudentService.activate_account,
+            "lock": StudentService.deactivate_account,
+            "suspend": StudentService.suspend_account,
+            "restore": StudentService.restore_account,
+        }
+
+        allowed = {
+            (status.ACTIVE, "lock"): status.LOCKED,
+            (status.ACTIVE, "suspend"): status.SUSPENDED,
+            (status.LOCKED, "activate"): status.ACTIVE,
+            (status.LOCKED, "suspend"): status.SUSPENDED,
+            (status.SUSPENDED, "restore"): status.ACTIVE,
+        }
+
+        for source in status.values:
+
+            for action, operation in operations.items():
+
+                with self.subTest(source=source, action=action):
+
+                    User.objects.filter(pk=self.user.pk).update(
+                        accountStatus=source,
+                        is_active=source == status.ACTIVE,
+                    )
+
+                    expected = allowed.get((source, action))
+
+                    if expected is None:
+
+                        with self.assertRaises(ConflictError):
+                            operation(
+                                actor=self.admin,
+                                student=self.student,
+                            )
+
+                        expected = source
+
+                    else:
+
+                        operation(
+                            actor=self.admin,
+                            student=self.student,
+                        )
+
+                    self.user.refresh_from_db()
+
+                    self.assertEqual(
+                        self.user.accountStatus,
+                        expected,
+                    )
+
+                    self.assertEqual(
+                        self.user.is_active,
+                        expected == status.ACTIVE,
+                    )
+
+    def test_activation_repairs_disabled_active_account(self):
+        """Repair inconsistent legacy authentication flags."""
+
+        User.objects.filter(pk=self.user.pk).update(
+            accountStatus=User.AccountStatus.ACTIVE,
+            is_active=False,
+        )
+
+        StudentService.activate_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+        self.assertTrue(self.user.is_active)
+
+    def test_account_operation_rejects_stale_confirmation(self):
+
+        StudentService.deactivate_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        # Suspension is valid for a locked account, but this
+        # confirmation was generated while the account was active.
+        with self.assertRaises(ConflictError):
+
+            StudentService.suspend_account(
+                actor=self.admin,
+                student=self.student,
+                expected_account_status=User.AccountStatus.ACTIVE,
+            )
+
+        self.user.refresh_from_db()
+
+        self.assertEqual(
+            self.user.accountStatus,
+            User.AccountStatus.LOCKED,
+        )
+        self.assertFalse(self.user.is_active)
+
+    def test_authentication_backend_enforces_account_restrictions(self):
+
+        password = "StudentLifecyclePassword123!"
+
+        self.user.set_password(password)
+        self.user.is_claimed = True
+
+        self.user.save(
+            update_fields=["password", "is_claimed"],
+        )
+
+        backend = ProfileIdentifierBackend()
+
+        def authenticate_student():
+            return backend.authenticate(
+                request=None,
+                username=self.student.student_id,
+                password=password,
+            )
+
+        self.assertEqual(authenticate_student(), self.user)
+
+        StudentService.deactivate_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.assertIsNone(authenticate_student())
+        self.assertIsNone(backend.get_user(self.user.pk))
+
+        StudentService.suspend_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.assertIsNone(authenticate_student())
+        self.assertIsNone(backend.get_user(self.user.pk))
+
+        StudentService.restore_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        self.assertEqual(authenticate_student(), self.user)
+        self.assertEqual(
+            backend.get_user(self.user.pk),
+            self.user,
         )
 
