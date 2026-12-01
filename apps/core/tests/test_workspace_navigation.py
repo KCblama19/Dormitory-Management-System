@@ -290,4 +290,44 @@ class WorkspaceNavigationTests(SimpleTestCase):
                 self.assertFalse(
                     navigation["show_my_profile"]
                 ) 
-                   
+
+    def test_staff_navigation_respects_management_authority(self):
+        building = SimpleNamespace(pk=1)
+
+        cases = (
+            (self.make_actor("ADMIN"), True),
+            (
+                self.make_actor(
+                    "STAFF",
+                    staff_profile=SimpleNamespace(
+                        role="BUILDING_MANAGER",
+                        status="ACTIVE",
+                        building=building,
+                    ),
+                ),
+                True,
+            ),
+            (
+                self.make_actor(
+                    "STAFF",
+                    staff_profile=SimpleNamespace(
+                        role="BUILDING_STAFF",
+                        status="ACTIVE",
+                        building=building,
+                    ),
+                ),
+                False,
+            ),
+            (self.make_actor("STUDENT"), False),
+        )
+
+        for actor, expected in cases:
+            with self.subTest(account_type=actor.account_type):
+                navigation = self.get_navigation(
+                    actor,
+                    "profiles:staff-list",
+                )
+
+                self.assertEqual(navigation["show_staff"], expected)
+                self.assertTrue(navigation["staff_current"])
+                self.assertTrue(navigation["staff_active"])     

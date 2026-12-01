@@ -16,7 +16,11 @@ from django import template
 from django.template import Context
 
 from apps.core.policies.base import BasePolicy
-from apps.core.policies import AccommodationPolicy, AcademicPolicy
+from apps.core.policies import (
+    AccommodationPolicy,
+    AcademicPolicy,
+    StaffPolicy,
+)
 
 register = template.Library()
 
@@ -122,6 +126,15 @@ def get_workspace_navigation(context: Context) -> dict:
             "profiles:student-detail",
             "profiles:student-update",
         },
+                "show_staff": StaffPolicy.can_view_staff(actor),
+
+        "staff_active": current_view.startswith(
+            "profiles:staff-"
+        ),
+
+        "staff_current": (
+            current_view == "profiles:staff-list"
+        ),
     }
 
     # I use the existing policies rather than checking Django's

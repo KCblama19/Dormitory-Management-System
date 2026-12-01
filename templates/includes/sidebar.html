@@ -45,26 +45,41 @@
 
 </div>
 
-{% if workspace_nav.show_students %}
+{% if workspace_nav.show_students or workspace_nav.show_staff %}
 
     <div class="dms-nav-group">
 
-        <p class="dms-nav-heading">
-            People
-        </p>
+        <p class="dms-nav-heading">People</p>
 
-        <a
-            href="{% url 'profiles:student-list' %}"
-            class="dms-nav-link"
-            {% if workspace_nav.students_current %}
-                aria-current="page"
-            {% elif workspace_nav.students_active %}
-                aria-current="location"
-            {% endif %}
-        >
-            <i class="bi bi-people" aria-hidden="true"></i>
-            <span>Students</span>
-        </a>
+        {% if workspace_nav.show_students %}
+            <a
+                href="{% url 'profiles:student-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.students_current %}
+                    aria-current="page"
+                {% elif workspace_nav.students_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi bi-people" aria-hidden="true"></i>
+                <span>Students</span>
+            </a>
+        {% endif %}
+
+        {% if workspace_nav.show_staff %}
+            <a
+                href="{% url 'profiles:staff-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.staff_current %}
+                    aria-current="page"
+                {% elif workspace_nav.staff_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi bi-person-badge" aria-hidden="true"></i>
+                <span>Staff</span>
+            </a>
+        {% endif %}
 
     </div>
 

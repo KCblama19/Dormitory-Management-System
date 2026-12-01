@@ -1,0 +1,251 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Staff{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Staff" only %}
+{% endblock %}
+
+{% block content %}
+
+    {% url "profiles:staff-list" as list_url %}
+
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Staff</h1>
+            <p class="dms-page-description">
+                {% if managed_building %}
+                    Manage staff assigned to {{ managed_building.name }}.
+                {% else %}
+                    Manage accommodation staff and building responsibilities.
+                {% endif %}
+            </p>
+        </div>
+    </header>
+
+    <!-- Summary metrics respect the actor's authorized building scope. -->
+    <section class="row g-3 mb-4" aria-label="Staff summary">
+
+        <div class="col-12 col-sm-4">
+            <div class="dms-panel p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Total staff</span>
+                    <i class="bi bi-people text-muted" aria-hidden="true"></i>
+                </div>
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ staff_summary.total }}
+                </p>
+                <span class="small text-muted">
+                    Registered staff profiles
+                </span>
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-4">
+            <div class="dms-panel p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Building managers</span>
+                    <i class="bi bi-person-badge text-muted" aria-hidden="true"></i>
+                </div>
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ staff_summary.managers }}
+                </p>
+                <span class="small text-muted">
+                    Profiles with the manager role
+                </span>
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-4">
+            <div class="dms-panel p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Active staff</span>
+                    <i class="bi bi-shield-check text-success" aria-hidden="true"></i>
+                </div>
+                <p class="fs-3 fw-semibold mb-0 mt-2">
+                    {{ staff_summary.active }}
+                </p>
+                <span class="small text-muted">
+                    Active profiles with enabled accounts
+                </span>
+            </div>
+        </div>
+
+    </section>
+
+    <section class="dms-panel" aria-labelledby="staff-directory-heading">
+
+        <div class="dms-panel-header">
+            <div>
+                <h2 class="dms-panel-title" id="staff-directory-heading">
+                    Staff directory
+                </h2>
+                <p class="dms-panel-description">
+                    Find staff members and inspect their institutional
+                    identity, responsibility and account status.
+                </p>
+            </div>
+        </div>
+
+        <div class="px-3 px-lg-4 py-3 border-bottom">
+            <form
+                method="get"
+                action="{{ list_url }}"
+                role="search"
+                aria-label="Filter staff directory"
+            >
+                {% include "includes/form_errors.html" with form=filter_form only %}
+
+                <div class="row g-3">
+                    <div class="col-12">
+                        {% include "includes/form_field.html" with field=filter_form.q only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-4">
+                        {% include "includes/form_field.html" with field=filter_form.role only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-4">
+                        {% include "includes/form_field.html" with field=filter_form.building only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-4">
+                        {% include "includes/form_field.html" with field=filter_form.status only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-4">
+                        {% include "includes/form_field.html" with field=filter_form.account_status only %}
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-4">
+                        {% include "includes/form_field.html" with field=filter_form.claim_status only %}
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                        Apply filters
+                    </button>
+
+                    {% if has_filters %}
+                        <a href="{{ list_url }}" class="btn btn-outline-secondary">
+                            Reset filters
+                        </a>
+                    {% endif %}
+
+                    <span class="small text-muted ms-sm-auto">
+                        {{ paginator.count }}
+                        matching record{{ paginator.count|pluralize }}
+                    </span>
+                </div>
+            </form>
+        </div>
+
+        {% if staff_members %}
+
+            <div class="table-responsive">
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="staff-directory-heading"
+                >
+                    <thead>
+                        <tr>
+                            <th scope="col">Staff member</th>
+                            <th scope="col">Building / Campus</th>
+                            <th scope="col">Role</th>
+                            <th scope="col">Profile status</th>
+                            <th scope="col">Account</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for staff_member in staff_members %}
+                            <tr>
+                                <th scope="row">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span
+                                            class="dms-account-avatar flex-shrink-0"
+                                            aria-hidden="true"
+                                        >
+                                            {{ staff_member.first_name|first|upper }}{{ staff_member.last_name|first|upper }}
+                                        </span>
+
+                                        <div>
+                                            <a
+                                                href="{% url 'profiles:staff-detail' staff_member.pk %}"
+                                                class="dms-table-primary"
+                                            >
+                                                {{ staff_member.full_name }}
+                                            </a>
+                                            <span class="dms-table-secondary">
+                                                {{ staff_member.staff_id }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </th>
+
+                                <td>
+                                    <span class="dms-table-primary">
+                                        {{ staff_member.building.name }}
+                                    </span>
+                                    <span class="dms-table-secondary">
+                                        {{ staff_member.building.campus.name }}
+                                    </span>
+
+                                    {% if not staff_member.building.is_active %}
+                                        <span class="dms-table-secondary text-warning-emphasis">
+                                            Building inactive
+                                        </span>
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    {% if staff_member.role == "BUILDING_MANAGER" %}
+                                        {% include "includes/status.html" with label=staff_member.get_role_display tone="info" only %}
+                                    {% else %}
+                                        {{ staff_member.get_role_display }}
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    {% include "profiles/staff/includes/status_fields.html" with staff_member=staff_member kind="profile" only %}
+                                </td>
+
+                                <td>
+                                    {% include "profiles/staff/includes/status_fields.html" with staff_member=staff_member kind="account" only %}
+                                </td>
+
+                                <td>
+                                    {% url "profiles:staff-detail" staff_member.pk as detail_url %}
+
+                                    {% with action_label="View profile for "|add:staff_member.full_name %}
+                                        {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+                                    {% endwith %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% include "includes/pagination.html" %}
+
+        {% elif filter_form.errors %}
+
+            {% include "includes/empty_state.html" with title="Invalid filter values" description="Correct the filters or reset them to view the directory." icon="bi-exclamation-circle" action_url=list_url action_label="Reset filters" only %}
+
+        {% elif has_filters %}
+
+            {% include "includes/empty_state.html" with title="No matching staff" description="Try a different name, identifier or combination of filters." icon="bi-search" action_url=list_url action_label="Reset filters" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No staff profiles yet" description="Staff profiles will appear here once they have been provisioned." icon="bi-people" only %}
+
+        {% endif %}
+    </section>
+
+{% endblock %}

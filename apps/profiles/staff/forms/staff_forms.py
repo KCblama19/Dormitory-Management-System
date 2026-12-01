@@ -93,3 +93,72 @@ class TransferStaffForm(OperationForm):
     staff = forms.ModelChoiceField(queryset=Staff.objects.active())
     new_building = forms.ModelChoiceField(queryset=Building.objects.all())
     reason = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
+
+class StaffDirectoryBuildingChoiceField(forms.ModelChoiceField):
+    """Distinguish buildings that may have similar names across campuses."""
+
+    def label_from_instance(self, building: Building) -> str:
+        return (
+            f"{building.campus.name} — "
+            f"{building.name} ({building.code})"
+        )
+
+
+class StaffDirectoryFilterForm(StyledFormMixin, forms.Form):
+    """Validate directory filters within the actor's authorized scope."""
+
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "type": "search",
+                "placeholder": "Search by name, staff ID, email or building",
+                "autocomplete": "off",
+            },
+        ),
+    )
+
+    role = forms.ChoiceField(
+        required=False,
+        choices=[("", "All roles"), *Staff.Role.choices],
+    )
+
+    building = StaffDirectoryBuildingChoiceField(
+        queryset=Building.objects.none(),
+        required=False,
+        empty_label="All buildings",
+    )
+
+    status = forms.ChoiceField(
+        label="Profile status",
+        required=False,
+        choices=[("", "All profile statuses"), *Staff.Status.choices],
+    )
+
+    account_status = forms.ChoiceField(
+        label="Account status",
+        required=False,
+        choices=[
+            ("", "All account statuses"),
+            *User.AccountStatus.choices,
+        ],
+    )
+
+    claim_status = forms.ChoiceField(
+        label="Account claim status",
+        required=False,
+        choices=[
+            ("", "All claim statuses"),
+            ("claimed", "Claimed"),
+            ("unclaimed", "Unclaimed"),
+        ],
+    )
+
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # A submitted building ID must belong to this queryset.
+        # Managers cannot select buildings outside their authority.
+        self.fields["building"].queryset = buildings

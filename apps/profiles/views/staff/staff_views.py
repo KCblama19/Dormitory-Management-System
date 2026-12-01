@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied as HttpPermissionDenied
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.forms.forms import BaseForm
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -9,6 +9,7 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView
 
+from apps.accounts.models import User
 from apps.accommodations.models import Building
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import StaffPolicy
@@ -17,6 +18,7 @@ from apps.profiles.staff.forms.staff_forms import (
     StaffBuildingForm,
     StaffDetailsForm,
     StaffRoleForm,
+    StaffDirectoryFilterForm,
 )
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.staff.services.staff_service import StaffService
@@ -30,7 +32,13 @@ class StaffAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def get_queryset(self) -> QuerySet[Staff]:
         actor = self.request.user
-        staff = Staff.objects.select_related("user", "building", "gender")
+        staff = Staff.objects.select_related(
+            "user",
+            "gender",
+            "building",
+            "building__campus",
+            "building__campus__university",
+        )
         if StaffPolicy.is_global_admin(actor):
             return staff
 
@@ -41,7 +49,11 @@ class StaffAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def building_options(self) -> QuerySet[Building]:
         actor = self.request.user
-        buildings = Building.objects.all()
+        buildings = Building.objects.select_related("campus").order_by(
+            "campus__name",
+            "name",
+            "pk",
+        )
         if StaffPolicy.is_global_admin(actor):
             return buildings
 
@@ -52,18 +64,104 @@ class StaffAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
 
 
 class StaffListView(StaffAccessMixin, ListView):
-    """List staff profiles within the actor's building scope."""
+    """Display a searchable directory within the actor's building scope."""
 
     template_name = "profiles/staff/list.html"
     context_object_name = "staff_members"
     paginate_by = 25
 
+    @cached_property
+    def directory_scope(self) -> QuerySet[Staff]:
+        """Keep one authoritative queryset for results and summary metrics."""
+
+        return super().get_queryset()
+
+    @cached_property
+    def filter_form(self) -> StaffDirectoryFilterForm:
+        return StaffDirectoryFilterForm(
+            self.request.GET,
+            buildings=self.building_options(),
+        )
+
     def get_queryset(self) -> QuerySet[Staff]:
-        staff = super().get_queryset().order_by("building_id", "last_name", "first_name", "pk")
-        term = self.request.GET.get("q", "").strip()
-        return staff.search(term) if term else staff
+        staff = self.directory_scope.order_by(
+            "building_id",
+            "last_name",
+            "first_name",
+            "pk",
+        )
 
+        # Invalid filters must not broaden the directory results.
+        if not self.filter_form.is_valid():
+            return staff.none()
 
+        filters = self.filter_form.cleaned_data
+
+        if filters["q"]:
+            staff = staff.search(
+                filters["q"],
+                include_username=False,
+            )
+
+        if filters["role"]:
+            staff = staff.filter(role=filters["role"])
+
+        if filters["building"]:
+            staff = staff.for_building(filters["building"])
+
+        if filters["status"]:
+            staff = staff.filter(status=filters["status"])
+
+        if filters["account_status"]:
+            staff = staff.filter(
+                user__accountStatus=filters["account_status"],
+            )
+
+        if filters["claim_status"]:
+            staff = staff.filter(
+                user__is_claimed=(
+                    filters["claim_status"] == "claimed"
+                ),
+            )
+
+        return staff
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        # Summary metrics describe the actor's entire authorized
+        # directory, independently of the currently selected filters.
+        context["staff_summary"] = self.directory_scope.aggregate(
+            total=Count("pk"),
+            managers=Count(
+                "pk",
+                filter=Q(role=Staff.Role.BUILDING_MANAGER),
+            ),
+            active=Count(
+                "pk",
+                filter=Q(
+                    status=Staff.Status.ACTIVE,
+                    user__accountStatus=User.AccountStatus.ACTIVE,
+                    user__is_active=True,
+                ),
+            ),
+        )
+
+        context["filter_form"] = self.filter_form
+
+        context["has_filters"] = any(
+            self.request.GET.get(name)
+            for name in self.filter_form.fields
+        )
+
+        context["managed_building"] = (
+            None
+            if StaffPolicy.is_global_admin(self.request.user)
+            else StaffPolicy.managed_building(self.request.user)
+        )
+
+        return context
+    
 class StaffDetailView(StaffAccessMixin, DetailView):
     """Read a staff profile within the actor's building scope."""
 
