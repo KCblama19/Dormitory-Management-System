@@ -1,0 +1,159 @@
+
+<div
+    class="modal fade"
+    id="studentEligibilityModal"
+    tabindex="-1"
+    aria-labelledby="studentEligibilityModalTitle"
+    aria-describedby="studentEligibilityModalDescription"
+    aria-hidden="true"
+>
+
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+
+        <form
+            method="post"
+            action="{% url 'profiles:student-eligibility' student.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
+            class="modal-content"
+        >
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <div class="modal-header">
+
+                <h2
+                    class="modal-title fs-5"
+                    id="studentEligibilityModalTitle"
+                >
+                    Change housing eligibility
+                </h2>
+
+                <button
+                    type="button"
+                    class="btn-close"
+                    data-bs-dismiss="modal"
+                    aria-label="Close"
+                ></button>
+
+            </div>
+
+
+            <div class="modal-body">
+
+                <p
+                    class="small text-muted"
+                    id="studentEligibilityModalDescription"
+                >
+                    Review the student's current eligibility
+                    before submitting a new administrative decision.
+                </p>
+
+
+                <dl class="row g-3 mb-3">
+
+                    {% include "includes/detail_field.html" with label="Student" value=student.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Student ID" value=student.student_id only %}
+
+                </dl>
+
+
+                <div class="border rounded p-3 mb-4">
+
+                    <p class="small text-muted mb-2">
+                        Current housing eligibility
+                    </p>
+
+                    {% include "profiles/students/includes/status_fields.html" with student=student kind="eligibility" only %}
+
+                </div>
+
+
+                {% include "includes/form_field.html" with field=form.eligibility_status full_width=True only %}
+
+
+                <dl class="small mt-3 mb-4">
+
+                    <dt>Pending Review</dt>
+                    <dd class="text-muted">
+                        Eligibility has not been determined.
+                    </dd>
+
+                    <dt>Eligible</dt>
+                    <dd class="text-muted">
+                        Administratively eligible for accommodation.
+                    </dd>
+
+                    <dt>Ineligible</dt>
+                    <dd class="text-muted">
+                        Does not currently qualify for accommodation.
+                    </dd>
+
+                    <dt>Suspended / Disciplinary Action</dt>
+                    <dd class="text-muted mb-0">
+                        Accommodation eligibility has been suspended.
+                    </dd>
+
+                </dl>
+
+
+                <div class="alert alert-warning mb-0">
+
+                    <div class="d-flex align-items-start gap-2">
+
+                        <i
+                            class="bi bi-exclamation-triangle"
+                            aria-hidden="true"
+                        ></i>
+
+                        <div>
+
+                            <p class="fw-semibold mb-1">
+                                Accommodation implications
+                            </p>
+
+                            <p class="small mb-0">
+                                Losing housing eligibility may trigger
+                                a review of existing accommodation
+                                assignments. This operation does not
+                                automatically terminate an assignment
+                                or release an occupied bed.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary"
+                    data-bs-dismiss="modal"
+                >
+                    Cancel
+                </button>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+                    Save eligibility
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>

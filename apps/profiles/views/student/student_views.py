@@ -9,6 +9,7 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
 from django.core.paginator import Paginator
+from django.urls import reverse
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import StudentPolicy
@@ -414,6 +415,27 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     action=action,
                 )
             ]
+            
+        context["can_set_eligibility"] = (
+            StudentPolicy.can_set_eligibility(
+                actor,
+                self.object,
+            )
+        )
+
+        if context["can_set_eligibility"]:
+            context["eligibility_form"] = (
+                ChangeStudentEligibilityForm(
+                    initial={
+                        "eligibility_status": (
+                            self.object.eligibility_status
+                        ),
+                        "expected_eligibility_status": (
+                            self.object.eligibility_status
+                        ),
+                    },
+                )
+            )
 
         return context
 
@@ -536,35 +558,97 @@ class StudentUpdateView(StudentObjectMixin,StudentFormMixin,
         return student
 
 
-class StudentEligibilityView(StudentAdminMixin, StudentFormMixin, FormView):
-    """Change the housing eligibility status of the student in the URL."""
 
-    form_class = ChangeStudentEligibilityForm
-    extra_context = {"title": "Change housing eligibility"}
+class StudentEligibilityView(StudentAdminMixin, View):
+    """Process an administrative eligibility decision from the profile."""
 
     @cached_property
     def student(self) -> Student:
-        return get_object_or_404(Student, pk=self.kwargs["pk"])
+        """Resolve the target after the administrator access check."""
+
+        return get_object_or_404(
+            Student.objects.with_user(),
+            pk=self.kwargs["pk"],
+        )
 
     def test_func(self) -> bool:
-        return super().test_func() and StudentPolicy.can_set_eligibility(
-            self.request.user, self.student
+        return (
+            super().test_func()
+            and StudentPolicy.can_set_eligibility(
+                self.request.user,
+                self.student,
+            )
         )
 
-    def get_initial(self) -> dict:
-        return {"eligibility_status": self.student.eligibility_status}
+    def redirect_to_profile(self) -> HttpResponse:
+        """
+        Return to the eligibility section of the same profile.
 
-    def get_context_data(self, **kwargs) -> dict:
-        context = super().get_context_data(**kwargs)
-        context["student"] = self.student
-        return context
+        Preserve any existing history pagination parameters.
+        The destination is always generated from an internal route.
+        """
 
-    def save_student(self, form: BaseForm) -> Student:
-        return StudentService.set_eligibility(
-            actor=self.request.user,
-            student=self.student,
-            **form.cleaned_data,
+        profile_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": self.student.pk},
         )
+
+        query_string = self.request.GET.urlencode()
+
+        if query_string:
+            profile_url = f"{profile_url}?{query_string}"
+
+        return redirect(
+            f"{profile_url}#eligibility-management",
+        )
+
+    def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        """Keep old links functional without presenting another form page."""
+
+        return self.redirect_to_profile()
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        """Validate and execute the submitted eligibility decision."""
+
+        form = ChangeStudentEligibilityForm(request.POST)
+
+        if not form.is_valid():
+
+            # This modal contains a small selection form. Report
+            # invalid input through workspace feedback and reload
+            # the profile with the latest eligibility information.
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+
+            return self.redirect_to_profile()
+
+        try:
+            student = StudentService.set_eligibility(
+                actor=request.user,
+                student=self.student,
+                **form.cleaned_data,
+            )
+
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+
+        except (ConflictError, ValidationError) as exc:
+            messages.error(request, str(exc.message))
+
+        else:
+            messages.success(
+                request,
+                (
+                    "Housing eligibility saved: "
+                    f"{student.get_eligibility_status_display()}."
+                ),
+            )
+
+        return self.redirect_to_profile()
 
 
 class StudentStatusView(StudentAdminMixin, View):

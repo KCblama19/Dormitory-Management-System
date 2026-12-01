@@ -2233,4 +2233,318 @@ class StudentDetailTests(TestCase):
             Student.AdmissionStatus.REJECTED,
         )
 
-       
+
+    # ---------------------------------------------------------
+    # HOUSING ELIGIBILITY MANAGEMENT
+    # ---------------------------------------------------------
+
+    def eligibility_operation_url(self) -> str:
+
+        return reverse(
+            "profiles:student-eligibility",
+            args=[self.student.pk],
+        )
+
+    def eligibility_redirect_url(self) -> str:
+
+        return f"{self.detail_url}#eligibility-management"
+
+    def test_admin_receives_eligibility_modal(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.context["can_set_eligibility"],
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/students/includes/eligibility_modal.html",
+        )
+
+        self.assertContains(
+            response,
+            'data-bs-target="#studentEligibilityModal"',
+        )
+
+        self.assertContains(
+            response,
+            'id="studentEligibilityModal"',
+        )
+
+        self.assertContains(
+            response,
+            'aria-label="Change housing eligibility"',
+        )
+
+        form = response.context["eligibility_form"]
+
+        self.assertEqual(
+            form.initial["eligibility_status"],
+            self.student.eligibility_status,
+        )
+
+        self.assertEqual(
+            form.initial["expected_eligibility_status"],
+            self.student.eligibility_status,
+        )
+
+    def test_student_does_not_receive_eligibility_controls(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertFalse(
+            response.context["can_set_eligibility"],
+        )
+
+        self.assertNotIn(
+            "eligibility_form",
+            response.context,
+        )
+
+        self.assertNotContains(
+            response,
+            'id="studentEligibilityModal"',
+        )
+
+    def test_eligibility_get_redirects_without_mutation(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.eligibility_operation_url(),
+        )
+
+        self.assertRedirects(
+            response,
+            self.eligibility_redirect_url(),
+            fetch_redirect_response=False,
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_admin_can_change_all_eligibility_statuses(self):
+
+        self.client.force_login(self.admin)
+
+        status = Student.EligibilityStatus
+
+        for target in (
+            status.PENDING,
+            status.INELIGIBLE,
+            status.SUSPENDED,
+            status.ELIGIBLE,
+        ):
+
+            with self.subTest(target=target):
+
+                self.student.refresh_from_db()
+
+                response = self.client.post(
+                    self.eligibility_operation_url(),
+                    {
+                        "eligibility_status": target,
+                        "expected_eligibility_status": (
+                            self.student.eligibility_status
+                        ),
+                    },
+                    follow=True,
+                )
+
+                self.assertRedirects(
+                    response,
+                    self.eligibility_redirect_url(),
+                )
+
+                self.student.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.eligibility_status,
+                    target,
+                )
+
+                # Changing housing eligibility must not
+                # change university admission or account status.
+                self.assertEqual(
+                    self.student.admission_status,
+                    Student.AdmissionStatus.ACCEPTED,
+                )
+
+                self.student.user.refresh_from_db()
+
+                self.assertEqual(
+                    self.student.user.accountStatus,
+                    User.AccountStatus.ACTIVE,
+                )
+
+                self.assertContains(
+                    response,
+                    "Housing eligibility saved:",
+                )
+
+    def test_invalid_eligibility_submission_preserves_status(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.eligibility_operation_url(),
+            {
+                "eligibility_status": "INVALID",
+                "expected_eligibility_status": "ELIGIBLE",
+            },
+            follow=True,
+        )
+
+        self.assertRedirects(
+            response,
+            self.eligibility_redirect_url(),
+        )
+
+        self.assertContains(
+            response,
+            "Select a valid choice",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_stale_eligibility_submission_returns_current_status(self):
+
+        self.client.force_login(self.admin)
+
+        # Simulate another administrator changing eligibility
+        # after the original profile page has been rendered.
+        Student.objects.filter(
+            pk=self.student.pk,
+        ).update(
+            eligibility_status=Student.EligibilityStatus.INELIGIBLE,
+        )
+
+        response = self.client.post(
+            self.eligibility_operation_url(),
+            {
+                "eligibility_status": "SUSPENDED",
+                "expected_eligibility_status": "ELIGIBLE",
+            },
+            follow=True,
+        )
+
+        self.assertRedirects(
+            response,
+            self.eligibility_redirect_url(),
+        )
+
+        self.assertContains(
+            response,
+            "Housing eligibility has changed",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.INELIGIBLE,
+        )
+
+        # The refreshed modal must reflect the current state.
+        form = response.context["eligibility_form"]
+
+        self.assertEqual(
+            form.initial["expected_eligibility_status"],
+            Student.EligibilityStatus.INELIGIBLE,
+        )
+
+    def test_eligibility_operation_requires_global_admin(self):
+
+        for actor in (self.student.user, self.staff):
+
+            with self.subTest(role=actor.account_type):
+
+                self.client.force_login(actor)
+
+                response = self.client.get(
+                    self.eligibility_operation_url(),
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+                response = self.client.post(
+                    self.eligibility_operation_url(),
+                    {
+                        "eligibility_status": "SUSPENDED",
+                        "expected_eligibility_status": "ELIGIBLE",
+                    },
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_eligibility_operation_requires_csrf_token(self):
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        response = client.post(
+            self.eligibility_operation_url(),
+            {
+                "eligibility_status": "SUSPENDED",
+                "expected_eligibility_status": "ELIGIBLE",
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_eligibility_update_preserves_history_pagination(self):
+
+        self.client.force_login(self.admin)
+
+        query = "enrollment_page=2&campus_page=1"
+
+        response = self.client.post(
+            f"{self.eligibility_operation_url()}?{query}",
+            {
+                "eligibility_status": "INELIGIBLE",
+                "expected_eligibility_status": "ELIGIBLE",
+            },
+        )
+
+        expected_url = (
+            f"{self.detail_url}?{query}#eligibility-management"
+        )
+
+        self.assertRedirects(
+            response,
+            expected_url,
+            fetch_redirect_response=False,
+        )
+     

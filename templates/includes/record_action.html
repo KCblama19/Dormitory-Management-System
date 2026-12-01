@@ -1,0 +1,34 @@
+{% comment %}
+    Render a compact, accessible record action.
+
+    Supply either action_url for navigation or modal_id for a
+    same-page modal. The caller remains responsible for determining
+    whether the actor is authorized to perform the operation.
+{% endcomment %}
+
+{% if modal_id %}
+
+    <button
+        type="button"
+        class="btn btn-sm dms-record-action {{ button_class|default:'btn-outline-secondary' }}"
+        data-bs-toggle="modal"
+        data-bs-target="#{{ modal_id }}"
+        aria-controls="{{ modal_id }}"
+        aria-label="{{ label }}"
+        title="{{ label }}"
+    >
+        <i class="bi {{ icon }}" aria-hidden="true"></i>
+    </button>
+
+{% elif action_url %}
+
+    <a
+        href="{{ action_url }}"
+        class="btn btn-sm dms-record-action {{ button_class|default:'btn-outline-secondary' }}"
+        aria-label="{{ label }}"
+        title="{{ label }}"
+    >
+        <i class="bi {{ icon }}" aria-hidden="true"></i>
+    </a>
+
+{% endif %}

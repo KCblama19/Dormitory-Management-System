@@ -113,6 +113,18 @@
 
         {% endif %}
 
+        {% if can_set_eligibility %}
+
+            <a
+                href="#eligibility-management"
+                class="nav-link small text-body"
+            >
+                <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>
+                Housing eligibility
+            </a>
+
+        {% endif %}
+
         </div>
 
     </nav>
@@ -122,6 +134,16 @@
         <div class="mb-3">
 
             {% include "profiles/students/includes/admission_management.html" with student=student admission_actions=admission_actions only %}
+
+        </div>
+
+    {% endif %}
+
+    {% if can_set_eligibility %}
+
+        <div class="mb-3">
+
+            {% include "profiles/students/includes/eligibility_management.html" with student=student only %}
 
         </div>
 
@@ -206,6 +228,12 @@
             </p>
 
         </div>
+
+    {% endif %}
+
+    {% if can_set_eligibility %}
+
+        {% include "profiles/students/includes/eligibility_modal.html" with student=student form=eligibility_form request=request csrf_token=csrf_token only %}
 
     {% endif %}
 

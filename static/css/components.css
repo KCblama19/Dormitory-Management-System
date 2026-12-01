@@ -728,6 +728,27 @@ a.dms-table-primary:hover {
     --bs-alert-border-color: var(--dms-info);
 }
 
+/* =========================================================
+   RECORD ACTIONS
+   Compact icon controls for record-level operations.
+   ========================================================= */
+
+.dms-record-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+
+    padding: 0.5rem;
+    line-height: 1;
+}
+
+.dms-record-action .bi {
+    font-size: 1rem;
+}
 
 /* =========================================================
    10. RESPONSIVE COMPONENTS

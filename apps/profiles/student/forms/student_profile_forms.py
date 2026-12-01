@@ -110,8 +110,22 @@ class AdminEditStudentProfileForm(EditStudentProfileForm):
         }
         
 class ChangeStudentEligibilityForm(OperationForm):
-    eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)
+    """Validate an administrative housing eligibility decision."""
 
+    eligibility_status = forms.ChoiceField(
+        label="New housing eligibility",
+        choices=Student.EligibilityStatus.choices,
+        help_text=(
+            "Select the student's administrative accommodation "
+            "eligibility status."
+        ),
+    )
+
+    expected_eligibility_status = forms.ChoiceField(
+        choices=Student.EligibilityStatus.choices,
+        widget=forms.HiddenInput(),
+    )
+    
 class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
     """Validate administrative student directory filters."""
 

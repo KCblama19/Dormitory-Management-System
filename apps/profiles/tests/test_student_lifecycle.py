@@ -750,3 +750,73 @@ class StudentLifecycleTests(TestCase):
             self.student.eligibility_status,
             Student.EligibilityStatus.ELIGIBLE,
         )
+
+
+    # ---------------------------------------------------------
+    # HOUSING ELIGIBILITY DECISIONS
+    # ---------------------------------------------------------
+
+    def test_eligibility_change_rejects_stale_expected_status(self):
+        """A stale administrative decision must not overwrite a newer one."""
+
+        StudentService.set_eligibility(
+            actor=self.admin,
+            student=self.student,
+            eligibility_status=Student.EligibilityStatus.INELIGIBLE,
+        )
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            with self.assertRaises(ConflictError):
+
+                StudentService.set_eligibility(
+                    actor=self.admin,
+                    student=self.student,
+                    eligibility_status=(
+                        Student.EligibilityStatus.SUSPENDED
+                    ),
+                    expected_eligibility_status=(
+                        Student.EligibilityStatus.ELIGIBLE
+                    ),
+                )
+
+            review.assert_not_called()
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.INELIGIBLE,
+        )
+
+    def test_unchanged_eligibility_does_not_update_record(self):
+        """Submitting the existing status should be a harmless no-op."""
+
+        original_updated_at = self.student.updated_at
+
+        with patch.object(
+            StudentService,
+            "_save_housing_status",
+        ) as save_status:
+
+            StudentService.set_eligibility(
+                actor=self.admin,
+                student=self.student,
+                eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+                expected_eligibility_status=(
+                    Student.EligibilityStatus.ELIGIBLE
+                ),
+            )
+
+            save_status.assert_not_called()
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.updated_at,
+            original_updated_at,
+        )
+

@@ -420,12 +420,18 @@ class StudentService:
         actor: User,
         student: Student,
         eligibility_status: str,
+        expected_eligibility_status: str | None = None,
     ) -> Student:
         """
-        Update the student's administrative housing eligibility.
+        Change a student's administrative housing eligibility.
 
-        Losing accommodation eligibility may require an existing
-        assignment to be reviewed by authorized accommodation staff.
+        When supplied, expected_eligibility_status represents the
+        status observed by the administrator before submission.
+        Comparing it against the locked record prevents stale
+        decisions from overwriting a more recent status change.
+
+        Losing accommodation eligibility may initiate an assignment
+        review, but does not automatically terminate accommodation.
         """
 
         if not StudentPolicy.can_set_eligibility(actor, student):
@@ -434,7 +440,6 @@ class StudentService:
                 "student's eligibility."
             )
 
-        # Invalid input can be rejected before acquiring a row lock.
         if eligibility_status not in Student.EligibilityStatus.values:
             raise ValidationError(
                 f"Invalid eligibility status: {eligibility_status}"
@@ -442,12 +447,24 @@ class StudentService:
 
         student = StudentService._get_locked_student(student)
 
+        if (
+            expected_eligibility_status is not None
+            and student.eligibility_status != expected_eligibility_status
+        ):
+            raise ConflictError(
+                "Housing eligibility has changed since you opened "
+                "the form. Review the current status and try again."
+            )
+
+        if student.eligibility_status == eligibility_status:
+            return student
+
         return StudentService._save_housing_status(
             student,
             field="eligibility_status",
             value=eligibility_status,
         )
-        
+              
     @staticmethod
     @transaction.atomic
     def activate_account(*, actor: User, student: Student) -> Student:
