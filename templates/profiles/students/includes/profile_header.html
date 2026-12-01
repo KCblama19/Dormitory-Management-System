@@ -1,7 +1,6 @@
-
 {% comment %}
-    Present the student's identity and independent administrative
-    statuses. Mutation controls will be added during Phase 6.5.
+    Present the student's identity, independent administrative
+    statuses and authorized profile actions.
 {% endcomment %}
 
 <section
@@ -25,11 +24,38 @@
 
                 <p class="small text-muted mb-1">
 
-                    {% if can_manage_student %}
-                        Student profile
-                    {% else %}
-                        My profile
-                    {% endif %}
+                   {% if can_manage_student or can_edit_student %}
+
+                    <div class="dms-page-actions">
+
+                        {% if can_manage_student %}
+
+                            <a
+                                href="{% url 'profiles:student-list' %}"
+                                class="btn btn-outline-secondary"
+                            >
+                                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                                All students
+                            </a>
+
+                        {% endif %}
+
+
+                        {% if can_edit_student %}
+
+                            <a
+                                href="{% url 'profiles:student-update' student.pk %}"
+                                class="btn btn-primary"
+                            >
+                                <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>
+                                Edit profile
+                            </a>
+
+                        {% endif %}
+
+                    </div>
+
+                {% endif %} 
 
                 </p>
 

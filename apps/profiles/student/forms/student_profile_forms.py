@@ -26,12 +26,64 @@ class CreateStudentProfileForm(StyledFormMixin, forms.ModelForm):
         )
 
 
+
 class EditStudentProfileForm(StyledFormMixin, forms.ModelForm):
-    """Only ordinary personal details can be edited by the student."""
+    """Allow students to edit ordinary personal profile information."""
 
     class Meta:
         model = Student
-        fields = ("first_name", "middle_name", "last_name", "nationality", "bio")
+
+        fields = (
+            "bio",
+        )
+
+        widgets = {
+            "bio": forms.Textarea(
+                attrs={
+                    "rows": 4,
+                    "maxlength": 300,
+                    "placeholder": "Write a short introduction.",
+                },
+            ),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        # Reject an explicitly submitted nationality field instead
+        # of silently accepting an attempted institutional correction.
+        if (
+            "nationality" not in self.fields
+            and self.add_prefix("nationality") in self.data
+        ):
+            raise forms.ValidationError(
+                "Nationality can only be changed by a "
+                "university administrator."
+            )
+
+        return cleaned_data
+
+
+class AdminEditStudentProfileForm(EditStudentProfileForm):
+    """Permit authorized administrators to correct nationality."""
+
+    class Meta(EditStudentProfileForm.Meta):
+        fields = (
+            "first_name",
+            "middle_name",
+            "last_name",
+            "nationality",
+            "bio",
+        )
+
+        help_texts = {
+            "nationality": (
+                "Use the student's verified institutional records. "
+                "Changing between domestic and international "
+                "nationality classifications may require an "
+                "accommodation assignment review."
+            ),
+        }
 
 class ChangeStudentEligibilityForm(OperationForm):
     eligibility_status = forms.ChoiceField(choices=Student.EligibilityStatus.choices)

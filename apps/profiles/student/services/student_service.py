@@ -155,45 +155,106 @@ class StudentService:
 
         return student
 
+
     @staticmethod
     @transaction.atomic
     def update_profile(
         *,
         actor: User,
         student: Student,
-        first_name: str,
-        middle_name: str,
-        last_name: str,
-        nationality: str,
+        first_name: str | None = None,
+        middle_name: str | None = None,
+        last_name: str | None = None,
         bio: str,
+        nationality: str | None = None,
     ) -> Student:
-        """Update editable personal details without changing housing eligibility."""
-        student = StudentService._get_locked_student(student)
+        """
+        Update personal information within the actor's permissions.
+
+        Students may edit ordinary personal details on their own
+        profiles. Nationality corrections require a global administrator
+        because nationality influences accommodation population rules.
+
+        Omitting nationality preserves the existing database value.
+        """
+
+        # Reject unauthorized actors before acquiring a database lock.
         if not (
             StudentPolicy.can_update_own_profile(actor, student)
             or StudentPolicy.can_manage_student(actor, student)
         ):
-            raise PermissionDenied("You do not have permission to edit this profile.")
+            raise PermissionDenied(
+                "You do not have permission to edit this profile."
+            )
 
-        student.first_name = first_name.strip()
-        student.middle_name = middle_name.strip()
-        student.last_name = last_name.strip()
-        student.nationality = nationality
+        student = StudentService._get_locked_student(student)
+
+        # Recheck ownership against the freshly loaded record.
+        if not (
+            StudentPolicy.can_update_own_profile(actor, student)
+            or StudentPolicy.can_manage_student(actor, student)
+        ):
+            raise PermissionDenied(
+                "You do not have permission to edit this profile."
+            )
+
+        previous_nationality = student.nationality.code
+        population_changed = False
+
+        update_fields = [
+            "first_name",
+            "middle_name",
+            "last_name",
+            "bio",
+            "updated_at",
+        ]
+
+        if nationality is not None:
+
+            requested_nationality = (
+                str(nationality).strip().upper()
+            )
+
+            if requested_nationality != previous_nationality:
+
+                if not StudentPolicy.can_change_nationality(
+                    actor,
+                    student,
+                ):
+                    raise PermissionDenied(
+                        "Only a global administrator can change "
+                        "student nationality."
+                    )
+
+                student.nationality = requested_nationality
+                update_fields.append("nationality")
+
+                # The accommodation service distinguishes Chinese
+                # students from international students using "CN".
+                population_changed = (
+                    (previous_nationality == "CN")
+                    != (requested_nationality == "CN")
+                )
+
         student.bio = bio.strip()
 
         try:
-            student.save(
-                update_fields=[
-                    "first_name",
-                    "middle_name",
-                    "last_name",
-                    "nationality",
-                    "bio",
-                    "updated_at",
-                ]
-            )
+            student.save(update_fields=update_fields)
+
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict) from exc
+
+        if population_changed:
+            from apps.assignments.services.assignment_service import (
+                AssignmentService,
+            )
+
+            # A population change may invalidate compatibility with
+            # the student's current building. Preserve accommodation
+            # records and let authorized staff review the assignment.
+            AssignmentService.flag_eligibility_review(
+                student=student,
+            )
 
         return student
 

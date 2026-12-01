@@ -3,7 +3,7 @@
 
 from datetime import date, datetime, timezone as datetime_timezone
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, Client
 from django.utils import timezone
 from django.urls import reverse
 
@@ -1577,3 +1577,345 @@ class StudentDetailTests(TestCase):
             response.context["campus_page"].paginator.count,
             1,
         )
+
+
+    # ---------------------------------------------------------
+    # PROFILE EDITING AND SELF-SERVICE
+    # ---------------------------------------------------------
+
+    def get_update_url(self, student=None) -> str:
+        """Resolve the profile editing route for a student."""
+
+        student = student or self.student
+
+        return reverse(
+            "profiles:student-update",
+            args=[student.pk],
+        )
+
+    def profile_form_data(self, **overrides) -> dict:
+        """Return valid personal information for an edit form."""
+
+        return {
+            "first_name": "Amara",
+            "middle_name": "James",
+            "last_name": "Mensah",
+            "bio": "Updated profile biography.",
+            **overrides,
+        }
+
+    def test_student_receives_restricted_profile_edit_form(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.get(
+            self.get_update_url(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/students/edit.html",
+        )
+
+        self.assertEqual(
+            set(response.context["form"].fields),
+            {
+                "bio",
+            },
+        )
+
+        self.assertFalse(
+            response.context["can_change_nationality"],
+        )
+
+        self.assertContains(
+            response,
+            self.student.nationality.name,
+        )
+
+        self.assertNotContains(
+            response,
+            'name="nationality"',
+        )
+
+    def test_admin_receives_nationality_edit_field(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.get_update_url(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.context["can_change_nationality"],
+        )
+
+        self.assertIn(
+            "nationality",
+            response.context["form"].fields,
+        )
+
+        self.assertContains(
+            response,
+            'name="nationality"',
+        )
+
+    def test_profile_contains_authorized_edit_action(self):
+
+        for actor in (self.admin, self.student.user):
+
+            with self.subTest(actor=actor.account_type):
+
+                self.client.force_login(actor)
+
+                response = self.client.get(self.detail_url)
+
+                self.assertContains(
+                    response,
+                    f'href="{self.get_update_url()}"',
+                )
+
+                self.assertContains(response, "Edit profile")
+
+
+    def test_student_can_submit_own_profile_update(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                first_name="Amelia",
+            ),
+            follow=True,
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url,
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.bio,
+            "Updated profile biography.",
+        )
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "LR",
+        )
+
+        self.assertContains(
+            response,
+            "Student profile updated successfully.",
+        )
+
+    def test_student_cannot_submit_nationality_change(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                first_name="Changed",
+                nationality="CN",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertContains(
+            response,
+            "Nationality can only be changed",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.nationality.code, "LR")
+        self.assertEqual(self.student.first_name, "Amara")
+
+    def test_forged_institutional_fields_are_not_persisted(self):
+        """Fields outside the form contract must not be updated."""
+
+        original_user_id = self.student.user_id
+        original_gender_id = self.student.gender_id
+        original_student_id = self.student.student_id
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                student_id="FORGED001",
+                user=str(self.other_student.user_id),
+                gender=999999,
+                admission_status="WITHDRAWN",
+                eligibility_status="SUSPENDED",
+                accountStatus="LOCKED",
+                date_of_birth="2000-01-01",
+            ),
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url,
+        )
+
+        self.student.refresh_from_db()
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.student_id,
+            original_student_id,
+        )
+
+        self.assertEqual(
+            self.student.user_id,
+            original_user_id,
+        )
+
+        self.assertEqual(
+            self.student.gender_id,
+            original_gender_id,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            self.student.user.date_of_birth,
+            date(2003, 4, 8),
+        )
+
+    def test_admin_can_update_student_nationality(self):
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                nationality="GH",
+            ),
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url,
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "GH",
+        )
+
+
+    def test_invalid_profile_form_preserves_existing_information(self):
+
+        self.client.force_login(self.student.user)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                bio="X" * 301,
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        form = response.context["form"]
+
+        self.assertIn("bio", form.errors)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.bio,
+            "Interested in computer science and technology.",
+        )
+
+    def test_student_cannot_edit_another_students_profile(self):
+
+        self.client.force_login(self.student.user)
+
+        other_update_url = self.get_update_url(
+            self.other_student,
+        )
+
+        response = self.client.get(other_update_url)
+
+        self.assertEqual(response.status_code, 404)
+
+        response = self.client.post(
+            other_update_url,
+            self.profile_form_data(
+                first_name="Unauthorized",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.other_student.refresh_from_db()
+
+        self.assertEqual(
+            self.other_student.first_name,
+            "Daniel",
+        )
+
+    def test_staff_cannot_edit_student_profile(self):
+
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            self.get_update_url(),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        response = self.client.post(
+            self.get_update_url(),
+            self.profile_form_data(),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_profile_update_requires_csrf_token(self):
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.student.user)
+
+        response = client.post(
+            self.get_update_url(),
+            self.profile_form_data(
+                first_name="Unauthorized",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.first_name,
+            "Amara",
+        )
+

@@ -151,3 +151,17 @@ class StudentPolicy(BasePolicy):
             cls.is_global_admin(actor)
             and student is not None
         )
+    
+    @classmethod
+    def can_change_nationality(cls, actor, student):
+        """
+        Restrict nationality corrections to global administrators.
+
+        Nationality influences accommodation population rules,
+        so it is not an ordinary self-service profile field.
+        """
+
+        return (
+            cls.is_global_admin(actor)
+            and student is not None
+        )

@@ -421,3 +421,162 @@ class StudentLifecycleTests(TestCase):
         # Administrative restoration must not claim an account
         # on behalf of the student.
         self.assertFalse(self.user.is_claimed)
+
+
+    # ---------------------------------------------------------
+    # PERSONAL PROFILE EDITING
+    # ---------------------------------------------------------
+
+    def profile_update_values(self, **overrides) -> dict:
+        """Return valid personal information for an update operation."""
+
+        return {
+            "first_name": "Amara",
+            "middle_name": "James",
+            "last_name": "Mensah",
+            "bio": "Updated student biography.",
+            **overrides,
+        }
+
+    def test_student_can_update_own_personal_information(self):
+
+        StudentService.update_profile(
+            actor=self.user,
+            student=self.student,
+            **self.profile_update_values(
+                first_name="  Amelia  ",
+            ),
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.bio,
+            "Updated student biography.",
+        )
+
+        self.assertEqual(self.student.nationality.code, "LR")
+        self.assertEqual(self.student.student_id, "STU001")
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+    def test_student_cannot_change_nationality_through_service(self):
+
+        with self.assertRaises(PermissionDenied):
+
+            StudentService.update_profile(
+                actor=self.user,
+                student=self.student,
+                **self.profile_update_values(
+                    nationality="CN",
+                ),
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "LR",
+        )
+
+        # No other personal changes should be persisted.
+        self.assertEqual(self.student.middle_name, "")
+
+    def test_admin_can_correct_nationality_within_same_population(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            StudentService.update_profile(
+                actor=self.admin,
+                student=self.student,
+                **self.profile_update_values(
+                    nationality="GH",
+                ),
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "GH",
+        )
+
+        review.assert_not_called()
+
+    def test_population_change_flags_existing_assignments_for_review(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+        ) as review:
+
+            result = StudentService.update_profile(
+                actor=self.admin,
+                student=self.student,
+                **self.profile_update_values(
+                    nationality="CN",
+                ),
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "CN",
+        )
+
+        review.assert_called_once_with(student=result)
+
+    def test_population_change_rolls_back_if_review_fails(self):
+
+        with patch.object(
+            AssignmentService,
+            "flag_eligibility_review",
+            side_effect=ConflictError(
+                "Assignment review could not be opened."
+            ),
+        ):
+
+            with self.assertRaises(ConflictError):
+
+                StudentService.update_profile(
+                    actor=self.admin,
+                    student=self.student,
+                    **self.profile_update_values(
+                        nationality="CN",
+                    ),
+                )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.nationality.code, "LR")
+        self.assertEqual(self.student.middle_name, "")
+
+    def test_unauthorized_profile_update_does_not_acquire_lock(self):
+
+        with patch.object(
+            StudentService,
+            "_get_locked_student",
+        ) as lock:
+
+            with self.assertRaises(PermissionDenied):
+
+                StudentService.update_profile(
+                    actor=self.staff,
+                    student=self.student,
+                    **self.profile_update_values(),
+                )
+
+            lock.assert_not_called()
+

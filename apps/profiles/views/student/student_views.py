@@ -13,6 +13,7 @@ from django.core.paginator import Paginator
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import StudentPolicy
 from apps.profiles.student.forms.student_profile_forms import (
+    AdminEditStudentProfileForm,
     ChangeStudentEligibilityForm,
     CreateStudentProfileForm,
     EditStudentProfileForm,
@@ -408,28 +409,79 @@ class StudentCreateView(StudentAdminMixin, StudentFormMixin, FormView):
         )
 
 
-class StudentUpdateView(StudentObjectMixin, StudentFormMixin, UpdateView):
-    """Edit the permitted personal fields through StudentService."""
+class StudentUpdateView(StudentObjectMixin,StudentFormMixin,
+    UpdateView,
+):
+    """Edit the permitted fields of an authorized student profile."""
 
+    template_name = "profiles/students/edit.html"
     form_class = EditStudentProfileForm
-    extra_context = {"title": "Edit student profile"}
 
     def get_object(self, queryset=None) -> Student:
         student = super().get_object(queryset)
         actor = self.request.user
+
         if not (
             StudentPolicy.can_update_own_profile(actor, student)
             or StudentPolicy.can_manage_student(actor, student)
         ):
             raise HttpPermissionDenied
+
         return student
 
+    def get_form_class(self):
+        """Choose the editable field set using the existing policy."""
+
+        if StudentPolicy.can_change_nationality(
+            self.request.user,
+            self.object,
+        ):
+            return AdminEditStudentProfileForm
+
+        return EditStudentProfileForm
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["student"] = self.object
+
+        context["can_manage_student"] = (
+            StudentPolicy.can_manage_student(
+                self.request.user,
+                self.object,
+            )
+        )
+
+        context["can_change_nationality"] = (
+            StudentPolicy.can_change_nationality(
+                self.request.user,
+                self.object,
+            )
+        )
+
+        context["title"] = (
+            "Edit student profile"
+            if context["can_manage_student"]
+            else "Edit my profile"
+        )
+
+        return context
+
     def save_student(self, form: BaseForm) -> Student:
-        return StudentService.update_profile(
+        """Persist validated profile changes through the domain service."""
+
+        student = StudentService.update_profile(
             actor=self.request.user,
             student=self.object,
             **form.cleaned_data,
         )
+
+        messages.success(
+            self.request,
+            "Student profile updated successfully.",
+        )
+
+        return student
 
 
 class StudentEligibilityView(StudentAdminMixin, StudentFormMixin, FormView):
