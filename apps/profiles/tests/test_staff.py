@@ -259,7 +259,9 @@ class StaffServiceTests(TestCase):
         self.assertEqual(result.user, self.staff_user)
         self.assertEqual(result.building, self.source)
 
-        check_duplicate.assert_called_once_with(
+        self.assertEqual(check_duplicate.call_count, 2)
+
+        check_duplicate.assert_called_with(
             self.staff_user,
             "STAFF18",
         )
@@ -355,7 +357,7 @@ class StaffServiceTests(TestCase):
                         lock.assert_not_called()
 
     def test_management_lock_does_not_replace_target_authorization(self):
-        """Management authority does not override building scope."""
+        """Fresh management authority does not override building scope."""
 
         manager = staff_account(
             self.destination,
@@ -365,9 +367,9 @@ class StaffServiceTests(TestCase):
         with (
             patch.object(
                 StaffService,
-                "_lock_staff",
-                return_value=self.staff,
-            ) as lock,
+                "_lock_management_context",
+                return_value=(manager, self.staff),
+            ) as lock_context,
             patch.object(
                 StaffService,
                 "_set_status",
@@ -379,7 +381,10 @@ class StaffServiceTests(TestCase):
                     staff=self.staff,
                 )
 
-        lock.assert_called_once_with(self.staff)
+        lock_context.assert_called_once_with(
+            actor=manager,
+            staff=self.staff,
+        )
+
         set_status.assert_not_called()
-        
         

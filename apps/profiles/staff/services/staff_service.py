@@ -113,15 +113,31 @@ class StaffService:
                 "with this role in the selected building."
             )
 
+        actor, _ = StaffService._lock_management_context(
+            actor=actor,
+        )
+
+        if not StaffPolicy.can_create_staff_with_role(
+            actor,
+            building,
+            role,
+        ):
+            raise PermissionDenied(
+                "Your staff creation authority has changed."
+            )
+
+        staff_id = staff_id.strip()
+
+        # Reject an already assigned account before acquiring its lock.
+        StaffService._check_duplicate_profile(user, staff_id)
+
         user = StaffService._lock_staff_account(user.pk)
         building = StaffService._get_active_building(building)
 
-        staff_id = staff_id.strip()
-
-        user = StaffService._lock_staff_account(user.pk)
-        staff_id = staff_id.strip()
-
+        # Repeat the uniqueness checks after locking because another
+        # provisioning transaction may have completed in the meantime.
         StaffService._check_duplicate_profile(user, staff_id)
+        
         staff = Staff(
             user=user,
             staff_id=staff_id,
@@ -164,7 +180,7 @@ class StaffService:
                 "You do not have permission to correct this staff identity."
             )
 
-        staff = StaffService._lock_staff_for_management(
+        actor, staff = StaffService._lock_management_context(
             actor=actor,
             staff=staff,
         )
@@ -399,6 +415,110 @@ class StaffService:
 
         return StaffService._lock_staff(staff)
     
+    
+    @staticmethod
+    def _lock_management_context(
+        *,
+        actor: User,
+        staff: Staff | None = None,
+    ) -> tuple[User, Staff | None]:
+        """
+        Reload delegated management authority under database locks.
+
+        Manager and target profiles are locked in primary-key order
+        to reduce deadlock risk when multiple profiles are involved.
+
+        The caller must already be inside transaction.atomic().
+        """
+
+        if not StaffPolicy.can_view_staff(actor):
+            raise PermissionDenied(
+                "You do not have permission to manage staff profiles."
+            )
+
+        # Global administrators do not have a building staff profile.
+        # Preserve the existing administrator locking path.
+        if StaffPolicy.is_global_admin(actor):
+            target = (
+                StaffService._lock_staff_for_management(
+                    actor=actor,
+                    staff=staff,
+                )
+                if staff is not None
+                else None
+            )
+
+            return actor, target
+
+        actor_profile_id = (
+            Staff.objects.filter(user_id=actor.pk)
+            .values_list("pk", flat=True)
+            .first()
+        )
+
+        if actor_profile_id is None:
+            raise PermissionDenied(
+                "Your staff management authority is no longer available."
+            )
+
+        profile_ids = {actor_profile_id}
+
+        if staff is not None:
+            profile_ids.add(staff.pk)
+
+        # Lock both profiles in a consistent order. Do not use the
+        # actor's previously cached reverse one-to-one relationship.
+        locked_profiles = {
+            profile.pk: profile
+            for profile in (
+                Staff.objects.select_for_update()
+                .filter(pk__in=profile_ids)
+                .order_by("pk")
+            )
+        }
+
+        actor_profile = locked_profiles.get(actor_profile_id)
+
+        if (
+            actor_profile is None
+            or actor_profile.user_id != actor.pk
+        ):
+            raise PermissionDenied(
+                "Your staff management authority is no longer available."
+            )
+
+        fresh_actor = (
+            User.objects.select_for_update()
+            .filter(pk=actor.pk)
+            .first()
+        )
+
+        if fresh_actor is None:
+            raise PermissionDenied(
+                "Your authentication account no longer exists."
+            )
+
+        # Populate the relationship using the freshly locked profile.
+        # Subsequent policy checks must use this account instance.
+        fresh_actor.staff_profile = actor_profile
+
+        if not StaffPolicy.is_building_manager(fresh_actor):
+            raise PermissionDenied(
+                "Your staff management authority has changed."
+            )
+
+        target = None
+
+        if staff is not None:
+            target = locked_profiles.get(staff.pk)
+
+            if target is None:
+                raise NotFoundError(
+                    "This staff profile no longer exists."
+                )
+
+        return fresh_actor, target
+
     @staticmethod
     def _lock_staff_account(user_id: UUID) -> User:
         """Lock the linked account and check that it is a staff account."""
@@ -661,7 +781,7 @@ class StaffService:
 
         # Reject actors without management authority, then reload
         # the staff profile before applying target-specific policies.
-        staff = cls._lock_staff_for_management(
+        actor, staff = cls._lock_management_context(
             actor=actor,
             staff=staff,
         )
