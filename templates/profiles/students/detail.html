@@ -23,166 +23,176 @@
 
 {% block content %}
 
-    {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
+    <div class="dms-profile-layout">
+
+        <!-- Profile section navigation -->
+
+        <nav
+            class="dms-panel dms-profile-navigation p-2"
+            aria-label="Student profile sections"
+        >
+
+            <div class="nav flex-wrap flex-xl-column gap-1">
+
+                <a href="#personal-information" class="nav-link small text-body">
+                    <i class="bi bi-person me-1" aria-hidden="true"></i>
+                    Personal information
+                </a>
+
+                <a href="#contact-information" class="nav-link small text-body">
+                    <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
+                    Contact information
+                </a>
+
+                {% if can_manage_student or can_set_eligibility %}
+
+                    <a href="#lifecycle-management" class="nav-link small text-body">
+                        <i class="bi bi-sliders me-1" aria-hidden="true"></i>
+                        Management
+                    </a>
+
+                {% endif %}
+
+                <a href="#account-information" class="nav-link small text-body">
+                    <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                    Account information
+                </a>
+
+                <a href="#profile-readiness" class="nav-link small text-body">
+                    <i class="bi bi-list-check me-1" aria-hidden="true"></i>
+                    Profile readiness
+                </a>
+
+                <a href="#academic-information" class="nav-link small text-body">
+                    <i class="bi bi-mortarboard me-1" aria-hidden="true"></i>
+                    Academic information
+                </a>
+
+                <a href="#enrollment-history" class="nav-link small text-body">
+                    <i class="bi bi-journal-text me-1" aria-hidden="true"></i>
+                    Enrollment records
+                </a>
+
+                <a href="#campus-information" class="nav-link small text-body">
+                    <i class="bi bi-buildings me-1" aria-hidden="true"></i>
+                    Campus placement
+                </a>
+
+                <a href="#campus-history" class="nav-link small text-body">
+                    <i class="bi bi-clock-history me-1" aria-hidden="true"></i>
+                    Campus records
+                </a>
+
+            </div>
+
+        </nav>
 
 
-    <!-- Profile section navigation -->
+        <div class="dms-profile-content">
 
-    <nav
-        class="dms-panel px-3 py-2 mb-4"
-        aria-label="Student profile sections"
-    >
-        <div class="nav flex-wrap gap-1">
+            {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
 
-            <a href="#personal-information" class="nav-link small text-body">
-                <i class="bi bi-person me-1" aria-hidden="true"></i>
-                Personal information
-            </a>
 
-            <a href="#contact-information" class="nav-link small text-body">
-                <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
-                Contact information
-            </a>
+            <!-- Administrative operations -->
 
             {% if can_manage_student or can_set_eligibility %}
 
-                <a href="#lifecycle-management" class="nav-link small text-body">
-                    <i class="bi bi-sliders me-1" aria-hidden="true"></i>
-                    Management
-                </a>
+                {% include "profiles/students/includes/lifecycle_management.html" with student=student can_manage_student=can_manage_student can_set_eligibility=can_set_eligibility admission_actions=admission_actions account_actions=account_actions only %}
 
             {% endif %}
 
-            <a href="#account-information" class="nav-link small text-body">
-                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
-                Account information
-            </a>
 
-            <a href="#profile-readiness" class="nav-link small text-body">
-                <i class="bi bi-list-check me-1" aria-hidden="true"></i>
-                Profile readiness
-            </a>
+            <!-- Personal and contact information -->
 
-            <a href="#academic-information" class="nav-link small text-body">
-                <i class="bi bi-mortarboard me-1" aria-hidden="true"></i>
-                Academic information
-            </a>
+            <div class="row g-3 mb-3">
 
-            <a href="#enrollment-history" class="nav-link small text-body">
-                <i class="bi bi-journal-text me-1" aria-hidden="true"></i>
-                Enrollment records
-            </a>
+                <div class="col-12 col-xl-8">
 
-            <a href="#campus-information" class="nav-link small text-body">
-                <i class="bi bi-buildings me-1" aria-hidden="true"></i>
-                Campus placement
-            </a>
+                    {% include "profiles/students/includes/personal_information.html" with student=student only %}
 
-            <a href="#campus-history" class="nav-link small text-body">
-                <i class="bi bi-clock-history me-1" aria-hidden="true"></i>
-                Campus records
-            </a>
+                </div>
 
-        </div>
-    </nav>
+                <div class="col-12 col-xl-4">
+
+                    {% include "profiles/students/includes/contact_information.html" with student=student only %}
+
+                </div>
+
+            </div>
 
 
-    <!-- Administrative operations -->
+            <!-- Authentication and profile readiness -->
 
-    {% if can_manage_student or can_set_eligibility %}
+            <div class="row g-3 mb-3">
 
-        {% include "profiles/students/includes/lifecycle_management.html" with student=student can_manage_student=can_manage_student can_set_eligibility=can_set_eligibility admission_actions=admission_actions account_actions=account_actions only %}
+                <div class="col-12 col-xl-6">
 
-    {% endif %}
+                    {% include "profiles/students/includes/account_information.html" with student=student only %}
 
+                </div>
 
-    <!-- Personal and contact information -->
+                <div class="col-12 col-xl-6">
 
-    <div class="row g-3 mb-3">
+                    {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
 
-        <div class="col-12 col-xl-8">
+                </div>
 
-            {% include "profiles/students/includes/personal_information.html" with student=student only %}
-
-        </div>
-
-        <div class="col-12 col-xl-4">
-
-            {% include "profiles/students/includes/contact_information.html" with student=student only %}
-
-        </div>
-
-    </div>
+            </div>
 
 
-    <!-- Authentication and profile readiness -->
+            <!-- Current academic and campus placement -->
 
-    <div class="row g-3 mb-3">
+            <div class="row g-3 mb-3">
 
-        <div class="col-12 col-xl-6">
+                <div class="col-12 col-xl-6">
 
-            {% include "profiles/students/includes/account_information.html" with student=student only %}
+                    {% include "profiles/students/includes/current_enrollment.html" with current_enrollment=current_enrollment only %}
 
-        </div>
+                </div>
 
-        <div class="col-12 col-xl-6">
+                <div class="col-12 col-xl-6">
 
-            {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
+                    {% include "profiles/students/includes/current_campus.html" with current_campus_assignment=current_campus_assignment only %}
 
-        </div>
+                </div>
 
-    </div>
+            </div>
 
 
-    <!-- Current academic and campus placement -->
+            <!-- Historical academic and campus records -->
 
-    <div class="row g-3 mb-3">
+            <div class="mb-3">
 
-        <div class="col-12 col-xl-6">
+                {% include "profiles/students/includes/enrollment_history.html" with enrollment_page=enrollment_page current_enrollment=current_enrollment %}
 
-            {% include "profiles/students/includes/current_enrollment.html" with current_enrollment=current_enrollment only %}
+            </div>
 
-        </div>
+            <div class="mb-3">
 
-        <div class="col-12 col-xl-6">
+                {% include "profiles/students/includes/campus_history.html" with campus_page=campus_page current_campus_assignment=current_campus_assignment %}
 
-            {% include "profiles/students/includes/current_campus.html" with current_campus_assignment=current_campus_assignment only %}
+            </div>
+
+
+            <!-- Permanent identity removal is deliberately separated
+                 from routine administrative operations. -->
+
+            {% if can_delete_student %}
+
+                <div class="mt-4">
+
+                    {% include "profiles/students/includes/identity_removal.html" with student=student deletion_blockers=deletion_blockers only %}
+
+                </div>
+
+            {% endif %}
 
         </div>
 
     </div>
 
 
-    <!-- Historical academic and campus records -->
-
-    <div class="mb-3">
-
-        {% include "profiles/students/includes/enrollment_history.html" with enrollment_page=enrollment_page current_enrollment=current_enrollment %}
-
-    </div>
-
-    <div class="mb-3">
-
-        {% include "profiles/students/includes/campus_history.html" with campus_page=campus_page current_campus_assignment=current_campus_assignment %}
-
-    </div>
-
-
-    <!-- Permanent identity removal is deliberately separated
-         from routine administrative operations. -->
-
-    {% if can_delete_student %}
-
-        <div class="mt-4">
-
-            {% include "profiles/students/includes/identity_removal.html" with student=student deletion_blockers=deletion_blockers only %}
-
-        </div>
-
-    {% endif %}
-
-
-    <!-- Render authorized confirmation dialogs outside the grids. -->
+    <!-- Keep confirmation dialogs outside the profile layout. -->
 
     {% include "profiles/students/includes/lifecycle_modals.html" %}
 

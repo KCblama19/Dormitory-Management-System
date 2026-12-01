@@ -699,6 +699,56 @@ a.dms-table-primary:hover {
     border-radius: 999px;
 }
 
+/* =========================================================
+   STUDENT PROFILE LAYOUT
+   Secondary navigation alongside the profile content.
+   ========================================================= */
+
+.dms-profile-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--dms-space-4);
+}
+
+.dms-profile-content {
+    min-width: 0;
+}
+
+.dms-profile-navigation {
+    min-width: 0;
+    align-self: start;
+}
+
+.dms-profile-navigation .nav-link {
+    border-radius: var(--dms-radius-md);
+    padding: 0.75rem;
+    transition: background-color 150ms ease;
+}
+
+.dms-profile-navigation .nav-link:hover,
+.dms-profile-navigation .nav-link:focus-visible {
+    background-color: rgba(32, 92, 73, 0.08);
+}
+
+/* Place section navigation beside the profile on desktop.
+   Smaller screens retain the existing horizontal navigation. */
+
+@media (min-width: 1200px) {
+    .dms-profile-layout {
+        grid-template-columns: 220px minmax(0, 1fr);
+    }
+
+    .dms-profile-navigation .nav-link {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .dms-profile-navigation .nav-link .bi {
+        flex-shrink: 0;
+    }
+}
 
 /* =========================================================
    9. DJANGO MESSAGES
