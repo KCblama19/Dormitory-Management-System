@@ -1,12 +1,9 @@
 {% comment %}
-    Present the student's identity, independent administrative
-    statuses and authorized profile actions.
+    Student identity, independent administrative statuses,
+    and authorized record-level actions.
 {% endcomment %}
 
-<section
-    class="dms-panel mb-3"
-    aria-labelledby="student-profile-heading"
->
+<section class="dms-panel mb-3" aria-labelledby="student-profile-heading">
 
     <div class="p-3 p-lg-4">
 
@@ -19,45 +16,7 @@
                 {{ student.first_name|first|upper }}{{ student.last_name|first|upper }}
             </div>
 
-
             <div class="flex-grow-1">
-
-                <p class="small text-muted mb-1">
-
-                   {% if can_manage_student or can_edit_student %}
-
-                    <div class="dms-page-actions">
-
-                        {% if can_manage_student %}
-
-                            <a
-                                href="{% url 'profiles:student-list' %}"
-                                class="btn btn-outline-secondary"
-                            >
-                                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
-                                All students
-                            </a>
-
-                        {% endif %}
-
-
-                        {% if can_edit_student %}
-
-                            <a
-                                href="{% url 'profiles:student-update' student.pk %}"
-                                class="btn btn-primary"
-                            >
-                                <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>
-                                Edit profile
-                            </a>
-
-                        {% endif %}
-
-                    </div>
-
-                {% endif %} 
-
-                </p>
 
                 <h1
                     class="dms-page-title text-break mb-2"
@@ -74,32 +33,41 @@
                     </span>
 
                     {% if student.nationality %}
-
                         <span aria-hidden="true">&middot;</span>
 
                         <span>
                             <i class="bi bi-globe me-1" aria-hidden="true"></i>
                             {{ student.nationality.name }}
                         </span>
-
                     {% endif %}
 
                 </div>
 
             </div>
 
+            {% if can_manage_student or can_edit_student %}
 
-            {% if can_manage_student %}
+                <div class="d-flex align-items-center flex-wrap gap-2">
 
-                <div class="dms-page-actions">
+                    {% if can_manage_student %}
 
-                    <a
-                        href="{% url 'profiles:student-list' %}"
-                        class="btn btn-outline-secondary"
-                    >
-                        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
-                        All students
-                    </a>
+                        <a
+                            href="{% url 'profiles:student-list' %}"
+                            class="btn btn-outline-secondary"
+                        >
+                            <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                            All students
+                        </a>
+
+                    {% endif %}
+
+                    {% if can_edit_student %}
+
+                        {% url "profiles:student-update" student.pk as edit_url %}
+
+                        {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil-square" label="Edit profile" only %}
+
+                    {% endif %}
 
                 </div>
 
@@ -109,8 +77,7 @@
 
     </div>
 
-
-    <!-- Status categories remain independent of one another. -->
+    <!-- Admission, housing eligibility and account status are independent. -->
 
     <div class="border-top px-3 px-lg-4 py-3">
 
@@ -128,7 +95,6 @@
 
             </div>
 
-
             <div class="col-12 col-sm-4">
 
                 <dt class="small text-muted fw-normal mb-2">
@@ -140,7 +106,6 @@
                 </dd>
 
             </div>
-
 
             <div class="col-12 col-sm-4">
 

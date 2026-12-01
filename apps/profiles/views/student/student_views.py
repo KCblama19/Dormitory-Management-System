@@ -33,16 +33,21 @@ ADMISSION_ACTIONS = {
         "target_status": "Accepted",
         "url_name": "profiles:student-accept",
         "button_class": "btn-primary",
+        "modal_id": "studentAcceptAdmissionModal",
+        "icon": "bi-check-circle",
         "description": (
             "Accept the student's university admission. "
             "Housing eligibility and account status remain unchanged."
         ),
+
     },
     "reject": {
         "label": "Reject student",
         "target_status": "Rejected",
         "url_name": "profiles:student-reject",
         "button_class": "btn-danger",
+        "modal_id": "studentRejectAdmissionModal",
+        "icon": "bi-x-circle",
         "description": (
             "Reject the pending admission. The student's institutional "
             "records will be retained. Direct acceptance is not permitted "
@@ -53,6 +58,8 @@ ADMISSION_ACTIONS = {
         "label": "Withdraw student",
         "target_status": "Withdrawn",
         "url_name": "profiles:student-withdraw",
+        "modal_id": "studentWithdrawAdmissionModal",
+        "icon": "bi-person-dash",
         "button_class": "btn-danger",
         "description": (
             "Withdraw the student's admission. Existing records are "

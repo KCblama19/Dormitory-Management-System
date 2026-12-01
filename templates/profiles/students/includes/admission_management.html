@@ -1,6 +1,6 @@
 
 <section
-    class="dms-panel"
+    class="dms-panel h-100"
     id="admission-management"
     aria-labelledby="admission-management-heading"
 >
@@ -8,13 +8,13 @@
     <div class="dms-panel-header">
 
         <div>
-            <h2
+            <h3
                 class="dms-panel-title"
                 id="admission-management-heading"
             >
                 <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>
                 Admission management
-            </h2>
+            </h3>
 
             <p class="dms-panel-description">
                 Manage the student's university admission decision.
@@ -53,8 +53,12 @@
 
                     <a
                         href="{% url 'profiles:student-admission-confirm' student.pk action.key %}"
-                        class="btn {% if action.key == 'accept' %}btn-primary{% else %}btn-outline-danger{% endif %}"
+                        class="btn {% if action.key == 'accept' %}btn-outline-primary{% else %}btn-outline-danger{% endif %}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#{{ action.modal_id }}"
+                        aria-controls="{{ action.modal_id }}"
                     >
+                        <i class="bi {{ action.icon }} me-1" aria-hidden="true"></i>
                         {{ action.label }}
                     </a>
 
