@@ -5,6 +5,8 @@ from datetime import date
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.contrib.auth import SESSION_KEY
+from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.assignments.services.assignment_service import AssignmentService
@@ -57,6 +59,22 @@ class StudentLifecycleTests(TestCase):
             eligibility_status=Student.EligibilityStatus.ELIGIBLE,
         )
 
+    def setUp(self) -> None:
+        """Prepare the student profile URL for each integration test."""
+
+        self.detail_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": self.student.pk},
+        )
+
+    def admission_operation_url(self, action: str) -> str:
+        """Resolve the endpoint for an admission operation."""
+
+        return reverse(
+            f"profiles:student-{action}",
+            kwargs={"pk": self.student.pk},
+        )
+        
     # ---------------------------------------------------------
     # ADMISSION WITHDRAWAL
     # ---------------------------------------------------------
@@ -984,4 +1002,334 @@ class StudentLifecycleTests(TestCase):
             backend.get_user(self.user.pk),
             self.user,
         )
+        
 
+    def test_student_account_operations_preserve_admin_login(self):
+        """
+        Reproduce the complete administrator workflow.
+
+        Changing a student's account restrictions must not modify
+        the administrator's identity, credentials or ability to
+        authenticate after signing out.
+        """
+
+        admin_password = "LifecycleTestPassword123!"
+
+        login_url = reverse("accounts:login")
+        logout_url = reverse("accounts:logout")
+        dashboard_url = reverse("accounts:dashboard")
+
+        original_admin_password_hash = self.admin.password
+
+        def login_admin():
+            response = self.client.post(
+                login_url,
+                {
+                    "identifier": self.admin.email,
+                    "password": admin_password,
+                },
+            )
+
+            self.assertRedirects(
+                response,
+                dashboard_url,
+                fetch_redirect_response=False,
+            )
+
+            self.assertEqual(
+                self.client.session[SESSION_KEY],
+                str(self.admin.pk),
+            )
+
+        login_admin()
+
+        transitions = (
+            ("deactivate-account", "ACTIVE", "LOCKED"),
+            ("activate-account", "LOCKED", "ACTIVE"),
+            ("suspend-account", "ACTIVE", "SUSPENDED"),
+            ("restore-account", "SUSPENDED", "ACTIVE"),
+            ("deactivate-account", "ACTIVE", "LOCKED"),
+        )
+
+        for action, source, target in transitions:
+
+            with self.subTest(action=action):
+
+                operation_url = reverse(
+                    f"profiles:student-{action}",
+                    args=[self.student.pk],
+                )
+
+                response = self.client.post(
+                    operation_url,
+                    {
+                        "expected_account_status": source,
+                    },
+                )
+
+                self.assertEqual(response.status_code, 302)
+
+                self.user.refresh_from_db()
+                self.admin.refresh_from_db()
+
+                # Only the intended student account should change.
+                self.assertEqual(
+                    self.user.accountStatus,
+                    target,
+                )
+
+                self.assertEqual(
+                    self.admin.accountStatus,
+                    User.AccountStatus.ACTIVE,
+                )
+
+                self.assertTrue(self.admin.is_active)
+                self.assertTrue(self.admin.is_claimed)
+                self.assertTrue(self.admin.is_superuser)
+
+                self.assertEqual(
+                    self.admin.password,
+                    original_admin_password_hash,
+                )
+
+                # Verify actual authentication rather than using
+                # force_login, which bypasses password validation.
+                response = self.client.post(logout_url)
+
+                self.assertEqual(response.status_code, 302)
+
+                self.assertNotIn(
+                    SESSION_KEY,
+                    self.client.session,
+                )
+
+                login_admin()
+
+
+    def test_restricted_student_receives_correct_login_feedback(self):
+
+        password = "StudentLifecyclePassword123!"
+
+        self.user.set_password(password)
+        self.user.is_claimed = True
+
+        self.user.save(
+            update_fields=["password", "is_claimed"],
+        )
+
+        StudentService.deactivate_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        login_url = reverse("accounts:login")
+
+        credentials = {
+            "identifier": self.student.student_id,
+            "password": password,
+        }
+
+        response = self.client.post(
+            login_url,
+            credentials,
+        )
+
+        self.assertContains(
+            response,
+            "Your account is locked.",
+        )
+
+        self.assertNotIn(
+            SESSION_KEY,
+            self.client.session,
+        )
+
+        StudentService.suspend_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        response = self.client.post(
+            login_url,
+            credentials,
+        )
+
+        self.assertContains(
+            response,
+            "Your account is suspended.",
+        )
+
+        self.assertNotIn(
+            SESSION_KEY,
+            self.client.session,
+        )
+
+        StudentService.restore_account(
+            actor=self.admin,
+            student=self.student,
+        )
+
+        response = self.client.post(
+            login_url,
+            credentials,
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:dashboard"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertEqual(
+            self.client.session[SESSION_KEY],
+            str(self.user.pk),
+        )
+
+    # ---------------------------------------------------------
+    # LIFECYCLE WORKSPACE INTEGRATION
+    # ---------------------------------------------------------
+
+    def test_admin_receives_consolidated_management_workspace(self):
+        """Administrative controls belong to one management section."""
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/students/includes/lifecycle_management.html",
+        )
+
+        for section in (
+            "lifecycle-management",
+            "admission-management",
+            "eligibility-management",
+            "account-management",
+            "identity-removal",
+        ):
+            with self.subTest(section=section):
+                self.assertContains(
+                    response,
+                    f'id="{section}"',
+                    count=1,
+                )
+
+        self.assertContains(
+            response,
+            "All students",
+            count=1,
+        )
+
+        self.assertContains(
+            response,
+            'aria-label="Edit profile"',
+        )
+
+    def test_admission_actions_render_same_page_modals(self):
+        """Every available admission action must have one modal."""
+
+        Student.objects.filter(pk=self.student.pk).update(
+            admission_status=Student.AdmissionStatus.PENDING,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+
+        actions = response.context["admission_actions"]
+
+        self.assertEqual(len(actions), 3)
+
+        for action in actions:
+            with self.subTest(action=action["key"]):
+
+                modal_id = action["modal_id"]
+
+                self.assertContains(
+                    response,
+                    f'id="{modal_id}"',
+                    count=1,
+                )
+
+                self.assertContains(
+                    response,
+                    f'data-bs-target="#{modal_id}"',
+                )
+
+                self.assertContains(
+                    response,
+                    f'action="{self.admission_operation_url(action["key"])}"',
+                )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/students/includes/admission_modal.html",
+        )
+
+    def test_student_profile_excludes_administrative_workspace(self):
+        """Self-service must not expose administrative controls."""
+
+        # Establish a claimed student account for authenticated
+        # self-service without changing the shared test fixture.
+        self.user.set_password("StudentLifecyclePassword123!")
+        self.user.is_claimed = True
+
+        self.user.save(
+            update_fields=["password", "is_claimed"],
+        )
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        for section in (
+            "lifecycle-management",
+            "admission-management",
+            "eligibility-management",
+            "account-management",
+            "identity-removal",
+        ):
+            with self.subTest(section=section):
+                self.assertNotContains(
+                    response,
+                    f'id="{section}"',
+                )
+
+        self.assertTemplateNotUsed(
+            response,
+            "profiles/students/includes/admission_modal.html",
+        )
+
+        self.assertContains(
+            response,
+            'aria-label="Edit profile"',
+        )
+        
+    def test_identity_removal_appears_after_historical_records(self):
+        """Keep permanent deletion separate from routine operations."""
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.detail_url)
+        content = response.content.decode()
+
+        enrollment_position = content.index(
+            'id="enrollment-history"'
+        )
+
+        campus_position = content.index(
+            'id="campus-history"'
+        )
+
+        deletion_position = content.index(
+            'id="identity-removal"'
+        )
+
+        self.assertLess(enrollment_position, deletion_position)
+        self.assertLess(campus_position, deletion_position)
+        

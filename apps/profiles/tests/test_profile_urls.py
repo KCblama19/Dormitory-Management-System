@@ -1,11 +1,12 @@
+
 """
 Regression tests for profile URL configuration.
 
-I verify that every registered profile route resolves back
-to its intended named URL and view.
+Verify that every registered profile route can be reversed
+and resolved to its intended named URL and view.
 
-This prevents different resources from accidentally sharing
-the same URL path.
+These checks help detect conflicting URL paths, missing
+route parameters and incorrect view registrations.
 """
 
 from django.test import SimpleTestCase, override_settings
@@ -23,38 +24,78 @@ urlpatterns = [
 class ProfileURLTests(SimpleTestCase):
     """Verify that all profile routes are independently reachable."""
 
+    # Representative values for dynamic URL parameters.
+    # Extend this mapping when new parameterized routes are introduced.
+    URL_PARAMETER_VALUES = {
+        "pk": 1,
+        "action": "accept",
+    }
+
+    def get_route_kwargs(self, pattern) -> dict:
+        """Build valid keyword arguments for the registered URL pattern."""
+
+        kwargs = {}
+
+        for parameter_name in pattern.pattern.converters:
+
+            # An unrecognized parameter requires an explicit test value.
+            # Failing here provides a clearer explanation than allowing
+            # reverse() to fail with incomplete keyword arguments.
+            self.assertIn(
+                parameter_name,
+                self.URL_PARAMETER_VALUES,
+                msg=(
+                    f"No test value configured for URL parameter "
+                    f"'{parameter_name}' in route '{pattern.name}'."
+                ),
+            )
+
+            kwargs[parameter_name] = (
+                self.URL_PARAMETER_VALUES[parameter_name]
+            )
+
+        return kwargs
+
     def test_profile_routes_resolve_to_their_intended_views(self) -> None:
         """
         Reverse and resolve every named profile URL.
 
-        I compare the original route with the resolved route
-        to detect paths that are shadowed by an earlier pattern.
+        Compare the registered route with the resolved route
+        to detect paths shadowed by earlier URL patterns.
         """
+
         for pattern in profile_urlpatterns:
+
             route_name = f"profiles:{pattern.name}"
 
-            # The current profile detail and operation routes
-            # use an integer primary key to identify their target.
-            kwargs = (
-                {"pk": 1}
-                if "pk" in pattern.pattern.converters
-                else {}
-            )
-
             with self.subTest(route=route_name):
-                url = reverse(route_name, kwargs=kwargs)
+
+                kwargs = self.get_route_kwargs(pattern)
+
+                url = reverse(
+                    route_name,
+                    kwargs=kwargs,
+                )
+
                 resolved = resolve(url)
 
-                # I check the route name because reverse() alone
-                # cannot detect conflicting incoming URL patterns.
+                # Successful reversal does not guarantee that the
+                # incoming request matches the intended URL pattern.
                 self.assertEqual(
                     resolved.view_name,
                     route_name,
                 )
 
-                # I also verify that Django dispatches the request
-                # to the class-based view registered for this route.
+                # Verify that the registered class-based view is
+                # responsible for handling the resolved URL.
                 self.assertIs(
                     resolved.func.view_class,
                     pattern.callback.view_class,
+                )
+
+                # Ensure that every supplied route parameter reaches
+                # the resolved view with its expected value.
+                self.assertEqual(
+                    resolved.kwargs,
+                    kwargs,
                 )
