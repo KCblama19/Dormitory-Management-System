@@ -1,12 +1,12 @@
 """Transactional onboarding of student and staff rosters."""
 
-import secrets
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from apps.accounts.utils.credentials import generate_temporary_password
 
 from apps.accounts.models import User
 from apps.core.exceptions import DomainError, PermissionDenied, ValidationError
@@ -28,13 +28,31 @@ ROW_FORMS = {"students": StudentImportRowForm, "staff": StaffImportRowForm}
 
 @dataclass(frozen=True)
 class ImportResult:
+    """Represent the outcome of an institutional roster row."""
+
     row: int
     status: ResultStatus
     identifier: str = ""
     message: str = ""
-    # Handle only in a separate, access-restricted credential export.
-    temporary_password: str = ""
 
+    # Credentials are excluded from the automatic representation
+    # to reduce accidental disclosure through debugging and logging.
+    temporary_password: str = field(
+        default="",
+        repr=False,
+    )
+
+
+@dataclass(frozen=True)
+class _RowOutcome:
+    """Carry an internal import result and any newly issued credential."""
+
+    status: ResultStatus
+
+    temporary_password: str = field(
+        default="",
+        repr=False,
+    )
 
 @dataclass(frozen=True)
 class _RowOutcome:
@@ -159,7 +177,7 @@ def _resolve_student_user(data: dict) -> tuple[User, str, bool]:
     profile = Student.objects.select_related("user").filter(student_id=identifier).first()
     user = profile.user if profile else _find_unlinked_account_by_email(data, User.AccountType.STUDENT)
     if user is None:
-        password = "P" + secrets.token_urlsafe(24)
+        password = generate_temporary_password()
         user = User.objects.create_student(
             email=data["account_email"] or None,
             date_of_birth=data["date_of_birth"], password=password,
@@ -179,7 +197,7 @@ def _resolve_staff_user(data: dict) -> tuple[User, str, bool]:
     profile = Staff.objects.select_related("user").filter(staff_id=identifier).first()
     user = profile.user if profile else _find_unlinked_account_by_email(data, User.AccountType.STAFF)
     if user is None:
-        password = "P" + secrets.token_urlsafe(24)
+        password = generate_temporary_password()
         user = User.objects.create_staff(
             email=data["account_email"] or None,
             date_of_birth=data["date_of_birth"], password=password,
@@ -221,7 +239,7 @@ def _reconcile_claim_account(user: User, data: dict) -> tuple[User, str]:
     if user.is_claimed or user.has_usable_password():
         return user, ""
 
-    password = "P" + secrets.token_urlsafe(24)
+    password = generate_temporary_password()
     user.set_password(password)
     user.save(update_fields=("password",))
     return user, password
