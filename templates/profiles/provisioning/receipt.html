@@ -1,9 +1,18 @@
 
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ title }}{% endblock %}
 
 {% block vendor_js %}{% endblock %}
+
+{% block extra_js %}
+    <script
+        src="{% static 'js/credential_receipt.js' %}"
+        defer
+    ></script>
+{% endblock %}
+
 
 {% block content %}
 
@@ -35,13 +44,15 @@
 
             </header>
 
+
             <section class="dms-panel">
 
+                <!-- Account holder identity and current account state. -->
                 <div class="dms-form-section">
 
                     <div class="dms-form-section-heading">
 
-                        <h2>Provisioned identity</h2>
+                        <h2>Account holder</h2>
 
                     </div>
 
@@ -57,13 +68,14 @@
 
                 </div>
 
-                <!-- The credential is displayed directly from the
-                     successful provisioning result, never from storage. -->
 
+                <!-- Credentials are displayed directly from the successful
+                     provisioning or reissue result, never from storage. -->
                 <section
                     class="dms-form-section"
                     aria-labelledby="credentials-heading"
                 >
+
                     <div class="dms-form-section-heading">
 
                         <h2 id="credentials-heading">
@@ -77,38 +89,118 @@
 
                     </div>
 
+
+                    <!-- Institutional ID with clipboard support. -->
                     <div class="mb-3">
 
-                        <p class="small text-muted mb-1">
+                        <label
+                            for="receiptInstitutionalId"
+                            class="form-label small text-muted"
+                        >
                             Institutional ID
-                        </p>
+                        </label>
 
-                        <div class="border rounded p-3 user-select-all">
+                        <div class="input-group">
 
-                            <code class="fs-6 text-body text-break">
-                                {{ institutional_id }}
-                            </code>
+                            <input
+                                type="text"
+                                class="form-control font-monospace"
+                                id="receiptInstitutionalId"
+                                value="{{ institutional_id }}"
+                                readonly
+                                autocomplete="off"
+                                spellcheck="false"
+                            >
+
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary"
+                                data-copy-target="receiptInstitutionalId"
+                                aria-label="Copy institutional ID"
+                                hidden
+                            >
+                                <i
+                                    class="bi bi-copy"
+                                    aria-hidden="true"
+                                ></i>
+                            </button>
 
                         </div>
 
                     </div>
 
+
+                    <!-- The password remains readable without JavaScript.
+                         Once initialized, JavaScript masks the value and
+                         enables the visibility and clipboard controls. -->
                     <div class="mb-3">
 
-                        <p class="small text-muted mb-1">
-                            Temporary password
-                        </p>
+                        <label
+                            for="receiptTemporaryPassword"
+                            class="form-label small text-muted"
+                        >
+                            {% if reissued %}
+                                Replacement temporary password
+                            {% else %}
+                                Temporary password
+                            {% endif %}
+                        </label>
 
-                        <div class="border rounded p-3 user-select-all">
+                        <div class="input-group">
 
-                            <code class="fs-6 text-body text-break">
-                                {{ temporary_password }}
-                            </code>
+                            <input
+                                type="text"
+                                class="form-control font-monospace"
+                                id="receiptTemporaryPassword"
+                                value="{{ temporary_password }}"
+                                readonly
+                                autocomplete="off"
+                                spellcheck="false"
+                            >
+
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary"
+                                id="toggleReceiptPassword"
+                                aria-label="Show temporary password"
+                                aria-controls="receiptTemporaryPassword"
+                                aria-pressed="false"
+                                hidden
+                            >
+                                <i
+                                    class="bi bi-eye"
+                                    aria-hidden="true"
+                                ></i>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary"
+                                data-copy-target="receiptTemporaryPassword"
+                                aria-label="Copy temporary password"
+                                hidden
+                            >
+                                <i
+                                    class="bi bi-copy"
+                                    aria-hidden="true"
+                                ></i>
+                            </button>
 
                         </div>
 
                     </div>
 
+
+                    <!-- Accessible feedback for credential interactions. -->
+                    <p
+                        id="receiptFeedback"
+                        class="small text-muted"
+                        role="status"
+                        aria-live="polite"
+                    ></p>
+
+
+                    <!-- Plaintext credentials cannot be retrieved later. -->
                     <div class="alert alert-warning mb-0" role="alert">
 
                         Record and securely deliver the temporary
@@ -116,14 +208,22 @@
                         The application does not retain a retrievable
                         plaintext copy.
 
+                        {% if reissued %}
+                            The previous temporary password is no longer valid.
+                            Existing account claim verification must be restarted.
+                        {% endif %}
+
                     </div>
 
                 </section>
 
+
+                <!-- Instructions for claiming the institutional account. -->
                 <section
                     class="dms-form-section"
                     aria-labelledby="claim-instructions-heading"
                 >
+
                     <div class="dms-form-section-heading">
 
                         <h2 id="claim-instructions-heading">
@@ -133,11 +233,17 @@
                     </div>
 
                     <ol class="small mb-3">
+
                         <li>Open the DMS account activation page.</li>
+
                         <li>Enter the institutional ID and temporary password.</li>
+
                         <li>Verify the registered date of birth.</li>
+
                         <li>Choose a permanent password.</li>
+
                         <li>Sign in to the institutional workspace.</li>
+
                     </ol>
 
                     {% url "accounts:verify-credentials" as claim_url %}
@@ -152,14 +258,22 @@
 
                 </section>
 
+
+                <!-- Reissued credentials belong to an existing identity.
+                     Return the administrator to that profile instead of
+                     encouraging another provisioning operation. -->
                 <div class="dms-form-actions flex-wrap">
 
-                    <a
-                        href="{{ provision_url }}"
-                        class="btn btn-outline-secondary"
-                    >
-                        Provision another
-                    </a>
+                    {% if not reissued %}
+
+                        <a
+                            href="{{ provision_url }}"
+                            class="btn btn-outline-secondary"
+                        >
+                            Provision another
+                        </a>
+
+                    {% endif %}
 
                     <a
                         href="{{ profile_url }}"

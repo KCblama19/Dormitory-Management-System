@@ -32,6 +32,10 @@ from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
 
+from apps.profiles.provisioning.views import (
+    credential_management_context,
+)
+
 
 ADMISSION_ACTIONS = {
     "accept": {
@@ -542,7 +546,13 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             )
 
             context["deletion_form"] = DeleteStudentIdentityForm()
-            
+        
+        context["credential_reissue"] = (
+            credential_management_context(
+                actor=self.request.user,
+                profile=self.object,
+            )
+        )    
         return context
 
 class StudentFormMixin:

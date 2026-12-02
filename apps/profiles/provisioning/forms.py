@@ -79,3 +79,12 @@ class InstitutionalProvisioningForm(OperationForm):
             )
 
         return value
+    
+class CredentialReissueForm(OperationForm):
+    """Confirm replacement of the currently issued credential."""
+
+    expected_token = forms.RegexField(
+        regex=r"\A[0-9a-f]{64}\Z",
+        max_length=64,
+        widget=forms.HiddenInput,
+    )

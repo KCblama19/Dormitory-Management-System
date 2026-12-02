@@ -31,6 +31,10 @@ from apps.profiles.staff.forms.staff_forms import (
     DeleteStaffIdentityForm,
 )
 from apps.profiles.staff.models.staff_models import Staff
+from apps.profiles.provisioning.views import (
+    credential_management_context,
+    render_credential_receipt,
+)
 
 from apps.profiles.staff.services.staff_service import (
     StaffService,
@@ -407,7 +411,13 @@ class StaffDetailView(StaffAccessMixin, DetailView):
             )
 
             context["deletion_form"] = DeleteStaffIdentityForm()
-            
+        
+        context["credential_reissue"] = (
+            credential_management_context(
+                actor=self.request.user,
+                profile=self.object,
+            )
+        )    
         return context
 
 class StaffFormView(StaffAccessMixin, FormView):
@@ -543,29 +553,10 @@ class StaffCreateView(StaffAccessMixin, FormView):
 
             return self.form_invalid(form)
 
-        response = render(
+        return render_credential_receipt(
             self.request,
-            "profiles/provisioning/receipt.html",
-            {
-                "title": "Staff provisioned successfully",
-                "profile_type": "Staff",
-                "full_name": result.profile.full_name,
-                "institutional_id": result.profile.staff_id,
-                "temporary_password": result.temporary_password,
-                "profile_url": reverse(
-                    "profiles:staff-detail",
-                    kwargs={"pk": result.profile.pk},
-                ),
-                "provision_url": reverse(
-                    "profiles:staff-create",
-                ),
-            },
+            result=result,
         )
-
-        response["Referrer-Policy"] = "no-referrer"
-        response["X-Robots-Tag"] = "noindex, nofollow"
-
-        return response
 
 
 class StaffTargetFormView(StaffFormView):

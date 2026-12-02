@@ -1,5 +1,6 @@
 """HTTP integration tests for individual student provisioning."""
 
+from django.utils import timezone
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -15,6 +16,11 @@ from apps.profiles.student.forms.student_profile_forms import (
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
+from apps.profiles.provisioning.credential_service import (
+    CredentialReissueService,
+)
+
+from apps.core.exceptions import ConflictError, PermissionDenied
 
 
 class StudentProvisioningViewTests(TestCase):
@@ -425,4 +431,415 @@ class StudentProvisioningViewTests(TestCase):
         )
 
         self.assertEqual(User.objects.count(), before + 1)
+        
+    # ---------------------------------------------------------
+    # TEMPORARY CREDENTIAL REISSUE
+    # ---------------------------------------------------------
+
+    def provision_test_student(self):
+        """Provision a student through the actual web interface."""
+
+        response = self.client.post(
+            self.url,
+            self.provisioning_data(),
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        student = Student.objects.get(
+            student_id="0000000001",
+        )
+
+        return student, response.context["temporary_password"]
+
+    def credential_reissue_url(self, student):
+        return reverse(
+            "profiles:student-reissue-credentials",
+            kwargs={"pk": student.pk},
+        )
+
+    def credential_confirmation(self, student):
+        student.refresh_from_db()
+
+        return CredentialReissueService.confirmation_token(
+            profile=student,
+            account=student.user,
+        )
+
+    def test_reissue_invalidates_previous_temporary_password(self):
+
+        student, old_password = self.provision_test_student()
+
+        original_account_id = student.user_id
+        original_count = User.objects.count()
+
+        response = self.client.post(
+            self.credential_reissue_url(student),
+            {
+                "expected_token": self.credential_confirmation(student),
+            },
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        new_password = response.context["temporary_password"]
+
+        student.refresh_from_db()
+        account = student.user
+
+        self.assertNotEqual(old_password, new_password)
+        self.assertFalse(account.check_password(old_password))
+        self.assertTrue(account.check_password(new_password))
+
+        self.assertFalse(account.is_claimed)
+        self.assertTrue(account.is_active)
+
+        self.assertEqual(student.user_id, original_account_id)
+        self.assertEqual(User.objects.count(), original_count)
+
+        self.assertEqual(
+            account.accountStatus,
+            User.AccountStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            student.admission_status,
+            Student.AdmissionStatus.PENDING,
+        )
+
+        self.assertEqual(
+            student.eligibility_status,
+            Student.EligibilityStatus.PENDING,
+        )
+
+        self.assertIn("no-store", response["Cache-Control"])
+
+        self.assertNotIn(
+            new_password,
+            repr(dict(self.client.session)),
+        )
+
+        self.assertNotContains(
+            response,
+            "bootstrap.bundle.min.js",
+        )
+
+        self.assertIn(
+            "script-src 'self'",
+            response["Content-Security-Policy"],
+        )
+
+    def test_reissue_confirmation_cannot_be_replayed(self):
+
+        student, _ = self.provision_test_student()
+
+        data = {
+            "expected_token": self.credential_confirmation(student),
+        }
+
+        url = self.credential_reissue_url(student)
+
+        response = self.client.post(url, data)
+        replacement = response.context["temporary_password"]
+
+        response = self.client.post(
+            url,
+            data,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The account has changed since you opened the confirmation",
+        )
+
+        student.refresh_from_db()
+
+        # The second submission must not replace the first credential.
+        self.assertTrue(
+            student.user.check_password(replacement)
+        )
+
+        self.assertNotContains(response, replacement)
+        
+    def test_reissue_rejects_claimed_or_restricted_accounts(self):
+
+        student, _ = self.provision_test_student()
+
+        account = student.user
+        original_password_hash = account.password
+
+        restricted_states = (
+            {
+                "is_claimed": True,
+                "accountStatus": User.AccountStatus.ACTIVE,
+                "is_active": True,
+                "last_login": None,
+            },
+            {
+                "is_claimed": False,
+                "accountStatus": User.AccountStatus.LOCKED,
+                "is_active": False,
+                "last_login": None,
+            },
+            {
+                "is_claimed": False,
+                "accountStatus": User.AccountStatus.SUSPENDED,
+                "is_active": False,
+                "last_login": None,
+            },
+            {
+                "is_claimed": False,
+                "accountStatus": User.AccountStatus.ACTIVE,
+                "is_active": True,
+                "last_login": timezone.now(),
+            },
+        )
+
+        for state in restricted_states:
+
+            with self.subTest(state=state):
+
+                User.objects.filter(pk=account.pk).update(**state)
+
+                token = self.credential_confirmation(student)
+
+                with self.assertRaises(ConflictError):
+                    CredentialReissueService.reissue(
+                        actor=self.admin,
+                        profile=student,
+                        expected_token=token,
+                    )
+
+                account.refresh_from_db()
+
+                self.assertEqual(
+                    account.password,
+                    original_password_hash,
+                )
+
+    def test_reissue_repairs_unusable_unclaimed_credential(self):
+
+        student, _ = self.provision_test_student()
+
+        account = student.user
+        account.set_unusable_password()
+        account.save(update_fields=["password"])
+
+        result = CredentialReissueService.reissue(
+            actor=self.admin,
+            profile=student,
+            expected_token=self.credential_confirmation(student),
+        )
+
+        account.refresh_from_db()
+
+        self.assertTrue(account.has_usable_password())
+
+        self.assertTrue(
+            account.check_password(result.temporary_password)
+        )
+
+        self.assertFalse(account.is_claimed)
+
+    def test_non_administrator_cannot_reissue_credentials(self):
+
+        student, old_password = self.provision_test_student()
+        token = self.credential_confirmation(student)
+
+        self.client.force_login(self.staff_account)
+
+        response = self.client.post(
+            self.credential_reissue_url(student),
+            {"expected_token": token},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        with self.assertRaises(PermissionDenied):
+            CredentialReissueService.reissue(
+                actor=self.staff_account,
+                profile=student,
+                expected_token=token,
+            )
+
+        student.refresh_from_db()
+
+        self.assertTrue(
+            student.user.check_password(old_password)
+        )
+        
+    def test_reissue_controls_are_hidden_after_claiming(self):
+
+        student, _ = self.provision_test_student()
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            args=[student.pk],
+        )
+
+        response = self.client.get(profile_url)
+
+        self.assertContains(
+            response,
+            'id="credentialReissueModal"',
+            count=1,
+        )
+
+        self.assertContains(
+            response,
+            'data-bs-target="#credentialReissueModal"',
+        )
+
+        User.objects.filter(pk=student.user_id).update(
+            is_claimed=True,
+        )
+
+        response = self.client.get(profile_url)
+
+        self.assertNotContains(
+            response,
+            'id="credentialReissueModal"',
+        )
+
+    def test_reissue_requires_post_csrf_and_confirmation(self):
+
+        student, old_password = self.provision_test_student()
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        url = self.credential_reissue_url(student)
+
+        response = client.get(url)
+        self.assertEqual(response.status_code, 405)
+
+        response = client.post(
+            url,
+            {
+                "expected_token": self.credential_confirmation(student),
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get(
+            reverse("profiles:student-detail", args=[student.pk])
+        )
+
+        csrf_token = str(response.context["csrf_token"])
+
+        response = client.post(
+            url,
+            {"csrfmiddlewaretoken": csrf_token},
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        student.refresh_from_db()
+
+        self.assertTrue(
+            student.user.check_password(old_password)
+        )
+
+        response = client.post(
+            url,
+            {
+                "csrfmiddlewaretoken": csrf_token,
+                "expected_token": self.credential_confirmation(student),
+            },
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+        
+    def test_reissue_invalidates_existing_verified_claim_session(self):
+
+        student, old_password = self.provision_test_student()
+
+        # The account holder uses a separate anonymous browser session.
+        claimant = Client()
+
+        response = claimant.post(
+            reverse("accounts:verify-credentials"),
+            {
+                "identifier": student.student_id,
+                "temp_password": old_password,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:verify-dob"),
+            fetch_redirect_response=False,
+        )
+
+        response = claimant.post(
+            reverse("accounts:verify-dob"),
+            {
+                "date_of_birth": "2003-04-08",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:update-password"),
+            fetch_redirect_response=False,
+        )
+
+        original_auth_hash = claimant.session["claim_auth_hash"]
+
+        # The administrator replaces the credential while the account
+        # holder is preparing to choose their permanent password.
+        result = CredentialReissueService.reissue(
+            actor=self.admin,
+            profile=student,
+            expected_token=self.credential_confirmation(student),
+        )
+
+        response = claimant.get(
+            reverse("accounts:update-password"),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:verify-credentials"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "claim_user_id",
+            claimant.session,
+        )
+
+        self.assertIsNone(
+            ClaimService.update_user_password(
+                user=student.user,
+                new_password="PermanentStudentPassword456!",
+                expected_auth_hash=original_auth_hash,
+            )
+        )
+
+        self.assertIsNone(
+            ClaimService.verify_user_credentials(
+                identifier=student.student_id,
+                temp_password=old_password,
+            )
+        )
+
+        self.assertIsNotNone(
+            ClaimService.verify_user_credentials(
+                identifier=student.student_id,
+                temp_password=result.temporary_password,
+            )
+        ) 
+        
         

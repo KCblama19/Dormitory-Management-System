@@ -132,6 +132,8 @@
 
         {% endwith %}
 
+        {% include "profiles/provisioning/includes/credential_management.html" with credential_reissue=credential_reissue only %}
+        
     </div>
 
 </section>

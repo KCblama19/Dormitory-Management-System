@@ -1,19 +1,16 @@
+
 {% extends "layouts/workspace.html" %}
 
 {% block title %}{{ staff_member.full_name }}{% endblock %}
 
+
 {% block workspace_breadcrumbs %}
 
     {% if is_own_staff_profile %}
-
         {% include "includes/breadcrumbs.html" with current_label="My profile" only %}
-
     {% else %}
-
         {% url "profiles:staff-list" as list_url %}
-
         {% include "includes/breadcrumbs.html" with parent_label="Staff" parent_url=list_url current_label=staff_member.full_name only %}
-
     {% endif %}
 
 {% endblock %}
@@ -23,8 +20,7 @@
 
     <div class="dms-profile-layout">
 
-        <!-- Reuse the secondary navigation from the student workspace. -->
-
+        <!-- Profile section navigation. -->
         <nav
             class="dms-panel dms-profile-navigation p-2"
             aria-label="Staff profile sections"
@@ -54,12 +50,13 @@
             </div>
         </nav>
 
+
         <div class="dms-profile-content">
 
             {% include "profiles/staff/includes/profile_header.html" with staff_member=staff_member can_browse_staff=can_browse_staff can_edit_staff=can_edit_staff only %}
 
-            <!-- Personal identity and registered contact details. -->
 
+            <!-- Personal identity and registered contact details. -->
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-7">
@@ -72,8 +69,8 @@
 
             </div>
 
-            <!-- Operational responsibility and authentication state. -->
 
+            <!-- Operational responsibility and authentication state. -->
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
@@ -81,17 +78,17 @@
                 </div>
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/staff/includes/account_information.html" with staff_member=staff_member can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions only %}
+                    {% include "profiles/staff/includes/account_information.html" with staff_member=staff_member can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions credential_reissue=credential_reissue only %}
                 </div>
 
             </div>
 
+
+            <!-- Keep permanent identity removal separate from routine operations. -->
             {% if can_delete_staff %}
 
                 <div class="mt-4">
-
                     {% include "profiles/staff/includes/identity_removal.html" with staff_member=staff_member deletion_blockers=deletion_blockers only %}
-
                 </div>
 
             {% endif %}
@@ -99,22 +96,30 @@
         </div>
     </div>
 
+
+    <!-- Building responsibility management dialogs. -->
     {% include "profiles/staff/includes/responsibility_modals.html" %}
 
+
+    <!-- Account status confirmation dialogs. -->
     {% if can_manage_staff_status %}
 
         {% for action in staff_status_actions %}
-
             {% include "profiles/staff/includes/status_modal.html" with staff_member=staff_member action=action csrf_token=csrf_token only %}
-
         {% endfor %}
 
     {% endif %}
 
+
+    <!-- Permanent identity removal confirmation dialog. -->
     {% if can_delete_staff %}
 
         {% include "profiles/staff/includes/delete_modal.html" with staff_member=staff_member deletion_blockers=deletion_blockers form=deletion_form csrf_token=csrf_token only %}
 
     {% endif %}
+
+
+    <!-- Shared credential reissue confirmation dialog. -->
+    {% include "profiles/provisioning/includes/credential_reissue_modal.html" with credential_reissue=credential_reissue csrf_token=csrf_token only %}
 
 {% endblock %}

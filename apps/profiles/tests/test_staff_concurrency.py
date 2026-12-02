@@ -31,6 +31,9 @@ from apps.profiles.staff.services.staff_service import (
     StaffStatusSnapshot,
 )
 from apps.university.models import University
+from apps.profiles.provisioning.credential_service import (
+    CredentialReissueService,
+)
 
 
 @skipUnless(
@@ -782,3 +785,82 @@ class StaffConcurrencyTests(TransactionTestCase):
         self.assertFalse(
             Staff.objects.filter(staff_id="EMAIL002").exists()
         )
+
+    # ---------------------------------------------------------
+    # CREDENTIAL REISSUE CONCURRENCY
+    # ---------------------------------------------------------
+
+    def test_credential_reissue_blocks_concurrent_account_claim(self):
+
+        claim_account = self.prepare_claim(self.staff)
+
+        self.staff.refresh_from_db()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=self.staff,
+            account=self.staff.user,
+        )
+
+        with transaction.atomic():
+
+            result = CredentialReissueService.reissue(
+                actor=self.admin,
+                profile=self.staff,
+                expected_token=token,
+            )
+
+            self.assert_lock_conflict(claim_account)
+
+        # The claim operation must reject its stale credential proof.
+        self.assertIsNone(claim_account())
+
+        self.staff.refresh_from_db()
+
+        self.assertFalse(self.staff.user.is_claimed)
+
+        self.assertTrue(
+            self.staff.user.check_password(
+                result.temporary_password,
+            )
+        )
+
+    def test_completed_claim_blocks_concurrent_credential_reissue(self):
+
+        claim_account = self.prepare_claim(self.staff)
+
+        self.staff.refresh_from_db()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=self.staff,
+            account=self.staff.user,
+        )
+
+        def reissue_credentials():
+            return CredentialReissueService.reissue(
+                actor=self.other_admin,
+                profile=self.staff,
+                expected_token=token,
+            )
+
+        with transaction.atomic():
+
+            claimed_account = claim_account()
+
+            self.assertIsNotNone(claimed_account)
+            self.assertTrue(claimed_account.is_claimed)
+
+            self.assert_lock_conflict(reissue_credentials)
+
+        with self.assertRaises(ConflictError):
+            reissue_credentials()
+
+        self.staff.refresh_from_db()
+
+        self.assertTrue(self.staff.user.is_claimed)
+
+        self.assertTrue(
+            self.staff.user.check_password(
+                "PermanentStaffPassword456!",
+            )
+        )
+        

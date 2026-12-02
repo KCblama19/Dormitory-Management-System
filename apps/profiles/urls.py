@@ -99,6 +99,12 @@ from apps.profiles.academic_catalog.program_views import (
     ProgramUpdateView,
 )
 
+# Provisioning views
+from apps.profiles.provisioning.views import (
+    StaffCredentialReissueView,
+    StudentCredentialReissueView,
+)
+
 
 app_name = "profiles"
 
@@ -351,6 +357,11 @@ urlpatterns = [
         StudentAdmissionConfirmationView.as_view(),
         name="student-admission-confirm",
     ),
+    path(
+        "<int:pk>/reissue-credentials/",
+        StudentCredentialReissueView.as_view(),
+        name="student-reissue-credentials",
+    ),
 
     # Student account operations
     path(
@@ -455,6 +466,11 @@ urlpatterns = [
         "staff/<int:pk>/delete/",
         StaffDeleteView.as_view(),
         name="staff-delete",
+    ),
+    path(
+        "staff/<int:pk>/reissue-credentials/",
+        StaffCredentialReissueView.as_view(),
+        name="staff-reissue-credentials",
     ),
 
     # =========================================================

@@ -18,6 +18,11 @@ from apps.core.models.gender_model import Gender
 from apps.profiles.staff.forms.staff_forms import StaffProvisioningForm
 from apps.profiles.staff.models.staff_models import Staff
 from apps.university.models import University
+from apps.core.exceptions import ConflictError
+from apps.profiles.provisioning.credential_service import (
+    CredentialReissueService,
+)
+from apps.profiles.staff.services.staff_service import StaffService
 
 
 class StaffProvisioningViewTests(TestCase):
@@ -718,3 +723,137 @@ class StaffProvisioningViewTests(TestCase):
         )
 
         self.assertEqual(User.objects.count(), before + 1)
+        
+    def provision_test_staff(self):
+
+        response = self.client.post(
+            self.url,
+            self.provisioning_data(),
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        staff = Staff.objects.get(staff_id="NEWSTF001")
+
+        return staff, response.context["temporary_password"]
+
+    def test_admin_can_reissue_staff_credentials(self):
+
+        staff, old_password = self.provision_test_staff()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=staff,
+            account=staff.user,
+        )
+
+        response = self.client.post(
+            reverse(
+                "profiles:staff-reissue-credentials",
+                args=[staff.pk],
+            ),
+            {"expected_token": token},
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        staff.refresh_from_db()
+
+        self.assertFalse(
+            staff.user.check_password(old_password)
+        )
+
+        self.assertTrue(
+            staff.user.check_password(
+                response.context["temporary_password"]
+            )
+        )
+
+        self.assertEqual(
+            staff.building_id,
+            self.building.pk,
+        )
+
+        self.assertEqual(
+            staff.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+        self.assertEqual(staff.status, Staff.Status.ACTIVE)
+        self.assertFalse(staff.user.is_claimed)
+
+    def test_manager_cannot_reissue_ordinary_staff_credentials(self):
+
+        staff, old_password = self.provision_test_staff()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=staff,
+            account=staff.user,
+        )
+
+        self.client.force_login(self.manager.user)
+
+        response = self.client.get(
+            reverse("profiles:staff-detail", args=[staff.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertNotContains(
+            response,
+            'id="credentialReissueModal"',
+        )
+
+        response = self.client.post(
+            reverse(
+                "profiles:staff-reissue-credentials",
+                args=[staff.pk],
+            ),
+            {"expected_token": token},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        staff.refresh_from_db()
+
+        self.assertTrue(
+            staff.user.check_password(old_password)
+        )
+
+    def test_staff_reissue_cannot_bypass_suspension(self):
+
+        staff, _ = self.provision_test_staff()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=staff,
+            account=staff.user,
+        )
+
+        StaffService.suspend_staff(
+            actor=self.admin,
+            staff=staff,
+        )
+
+        with self.assertRaises(ConflictError):
+            CredentialReissueService.reissue(
+                actor=self.admin,
+                profile=staff,
+                expected_token=token,
+            )
+
+        staff.refresh_from_db()
+
+        self.assertEqual(staff.status, Staff.Status.SUSPENDED)
+
+        self.assertEqual(
+            staff.user.accountStatus,
+            User.AccountStatus.SUSPENDED,
+        )
+
+        self.assertFalse(staff.user.is_active)  
+          

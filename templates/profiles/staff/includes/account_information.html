@@ -105,5 +105,6 @@
 
         {% include "profiles/staff/includes/status_management.html" with can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions only %}
 
+        {% include "profiles/provisioning/includes/credential_management.html" with credential_reissue=credential_reissue only %}
     </div>
 </section>
