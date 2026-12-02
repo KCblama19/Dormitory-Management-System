@@ -7,6 +7,8 @@ from typing import Literal
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from apps.accounts.utils.credentials import generate_temporary_password
+from apps.core.db.identity_locks import lock_institutional_identifier
+from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.accounts.models import User
 from apps.core.exceptions import DomainError, PermissionDenied, ValidationError
@@ -116,97 +118,263 @@ class ProfilesImportService:
                 transaction.set_rollback(True)
         return results
 
-    @staticmethod
-    def _create_student_row(actor: User, data: dict) -> _RowOutcome:
-        """Create account, profile, enrollment, and campus assignment as one unit."""
-        user, temporary_password, _ = _resolve_student_user(data)
-        existing = Student.objects.filter(user=user).first()
-        if existing is not None:
-            if existing.student_id != data["student_id"]:
-                raise ValidationError({"student_id": ["Account belongs to a different student profile."]})
-            return _RowOutcome("updated" if temporary_password else "skipped", temporary_password)
 
-        student = StudentService.create_student(
-            actor=actor, user=user, student_id=data["student_id"],
-            first_name=data["first_name"], middle_name=data["middle_name"],
-            last_name=data["last_name"], gender=data["gender_id"],
-            nationality=data["nationality"], bio=data["bio"],
-            admission_status=data["admission_status"] or Student.AdmissionStatus.PENDING,
-            eligibility_status=data["eligibility_status"] or Student.EligibilityStatus.PENDING,
-        )
-        if data["program_code"]:
-            EnrollmentService.create_enrollment(
-                actor=actor, student=student, program=data["program_code"],
-                academic_year=data["academic_year"], start_date=data["enrollment_start_date"],
-                year_of_study=data["year_of_study"],
-                expected_graduation_date=data["expected_graduation_date"],
+    @staticmethod
+    @transaction.atomic
+    def _create_student_row(
+        actor: User,
+        data: dict,
+    ) -> _RowOutcome:
+        """Provision a student and optional academic records atomically."""
+
+        identifier = data["student_id"]
+
+        # Lock before resolving an existing account or profile.
+        # All new and legacy creation paths use this same lock.
+        lock_institutional_identifier(identifier)
+
+        user, temporary_password = _resolve_student_user(data)
+
+        if user is not None:
+
+            existing = Student.objects.filter(
+                user=user,
+            ).first()
+
+            if existing is not None:
+
+                if existing.student_id != identifier:
+                    raise ValidationError({
+                        "student_id": [
+                            "Account belongs to a different student profile."
+                        ],
+                    })
+
+                return _RowOutcome(
+                    "updated" if temporary_password else "skipped",
+                    temporary_password,
+                )
+
+        profile_data = {
+            "actor": actor,
+            "student_id": identifier,
+            "first_name": data["first_name"],
+            "middle_name": data["middle_name"],
+            "last_name": data["last_name"],
+            "gender": data["gender_id"],
+            "nationality": data["nationality"],
+            "bio": data["bio"],
+            "admission_status": (
+                data["admission_status"]
+                or Student.AdmissionStatus.PENDING
+            ),
+            "eligibility_status": (
+                data["eligibility_status"]
+                or Student.EligibilityStatus.PENDING
+            ),
+        }
+
+        if user is None:
+
+            result = IdentityProvisioningService.provision_student(
+                **profile_data,
+                email=data["account_email"] or None,
+                date_of_birth=data["date_of_birth"],
             )
+
+            student = result.profile
+            temporary_password = result.temporary_password
+
+        else:
+            # Preserve the supported legacy orphan-account workflow.
+            student = StudentService.create_student(
+                **profile_data,
+                user=user,
+            )
+
+        if data["program_code"]:
+
+            EnrollmentService.create_enrollment(
+                actor=actor,
+                student=student,
+                program=data["program_code"],
+                academic_year=data["academic_year"],
+                start_date=data["enrollment_start_date"],
+                year_of_study=data["year_of_study"],
+                expected_graduation_date=(
+                    data["expected_graduation_date"]
+                ),
+            )
+
         if data["campus_id"]:
+
             CampusAssignmentService.assign_student(
-                actor=actor, student=student, campus=data["campus_id"],
-                academic_year=data["academic_year"], start_date=data["campus_start_date"],
+                actor=actor,
+                student=student,
+                campus=data["campus_id"],
+                academic_year=data["academic_year"],
+                start_date=data["campus_start_date"],
                 campus_arrival_date=data["campus_arrival_date"],
             )
-        return _RowOutcome("created", temporary_password)
+
+        return _RowOutcome(
+            "created",
+            temporary_password,
+        )
 
     @staticmethod
-    def _create_staff_row(actor: User, data: dict) -> _RowOutcome:
-        """Create a claimable staff account and its building profile together."""
-        user, temporary_password, _ = _resolve_staff_user(data)
-        existing = Staff.objects.filter(user=user).first()
-        if existing is not None:
-            if existing.staff_id != data["staff_id"]:
-                raise ValidationError({"staff_id": ["Account belongs to a different staff profile."]})
-            return _RowOutcome("updated" if temporary_password else "skipped", temporary_password)
+    @transaction.atomic
+    def _create_staff_row(
+        actor: User,
+        data: dict,
+    ) -> _RowOutcome:
+        """Provision a staff identity and its building responsibility."""
 
-        StaffService.create_staff(
-            actor=actor, user=user, staff_id=data["staff_id"],
-            first_name=data["first_name"], middle_name=data["middle_name"],
-            last_name=data["last_name"], gender=data["gender_id"],
-            building=data["building_id"], role=data["role"] or Staff.Role.BUILDING_STAFF,
+        identifier = data["staff_id"]
+
+        lock_institutional_identifier(identifier)
+
+        user, temporary_password = _resolve_staff_user(data)
+
+        if user is not None:
+
+            existing = Staff.objects.filter(
+                user=user,
+            ).first()
+
+            if existing is not None:
+
+                if existing.staff_id != identifier:
+                    raise ValidationError({
+                        "staff_id": [
+                            "Account belongs to a different staff profile."
+                        ],
+                    })
+
+                return _RowOutcome(
+                    "updated" if temporary_password else "skipped",
+                    temporary_password,
+                )
+
+        profile_data = {
+            "actor": actor,
+            "staff_id": identifier,
+            "first_name": data["first_name"],
+            "middle_name": data["middle_name"],
+            "last_name": data["last_name"],
+            "gender": data["gender_id"],
+            "building": data["building_id"],
+            "role": (
+                data["role"]
+                or Staff.Role.BUILDING_STAFF
+            ),
+        }
+
+        if user is None:
+
+            result = IdentityProvisioningService.provision_staff(
+                **profile_data,
+                email=data["account_email"] or None,
+                date_of_birth=data["date_of_birth"],
+            )
+
+            temporary_password = result.temporary_password
+
+        else:
+
+            StaffService.create_staff(
+                **profile_data,
+                user=user,
+            )
+
+        return _RowOutcome(
+            "created",
+            temporary_password,
         )
-        return _RowOutcome("created", temporary_password)
 
+def _resolve_student_user(
+    data: dict,
+) -> tuple[User | None, str]:
+    """Resolve an existing student identity without creating an account."""
 
-def _resolve_student_user(data: dict) -> tuple[User, str, bool]:
-    """Find the account through Student, or a matching unlinked email."""
     identifier = data["student_id"]
+
     if Staff.objects.filter(staff_id=identifier).exists():
-        raise ValidationError({"student_id": ["This ID is already used by a staff member."]})
+        raise ValidationError({
+            "student_id": [
+                "This ID is already used by a staff member."
+            ],
+        })
 
-    profile = Student.objects.select_related("user").filter(student_id=identifier).first()
-    user = profile.user if profile else _find_unlinked_account_by_email(data, User.AccountType.STUDENT)
-    if user is None:
-        password = generate_temporary_password()
-        user = User.objects.create_student(
-            email=data["account_email"] or None,
-            date_of_birth=data["date_of_birth"], password=password,
+    profile = (
+        Student.objects.select_related("user")
+        .filter(student_id=identifier)
+        .first()
+    )
+
+    user = (
+        profile.user
+        if profile is not None
+        else _find_unlinked_account_by_email(
+            data,
+            User.AccountType.STUDENT,
         )
-        return user, password, True
+    )
+
+    if user is None:
+        # New accounts are created by IdentityProvisioningService.
+        return None, ""
+
     if user.account_type != User.AccountType.STUDENT:
-        raise ValidationError({"student_id": ["Account type does not match the profile."]})
-    return (*_reconcile_claim_account(user, data), False)
+        raise ValidationError({
+            "student_id": [
+                "Account type does not match the profile."
+            ],
+        })
+
+    return _reconcile_claim_account(user, data)
 
 
-def _resolve_staff_user(data: dict) -> tuple[User, str, bool]:
-    """Find the account through Staff, or a matching unlinked email."""
+def _resolve_staff_user(
+    data: dict,
+) -> tuple[User | None, str]:
+    """Resolve an existing staff identity without creating an account."""
+
     identifier = data["staff_id"]
+
     if Student.objects.filter(student_id=identifier).exists():
-        raise ValidationError({"staff_id": ["This ID is already used by a student."]})
+        raise ValidationError({
+            "staff_id": [
+                "This ID is already used by a student."
+            ],
+        })
 
-    profile = Staff.objects.select_related("user").filter(staff_id=identifier).first()
-    user = profile.user if profile else _find_unlinked_account_by_email(data, User.AccountType.STAFF)
-    if user is None:
-        password = generate_temporary_password()
-        user = User.objects.create_staff(
-            email=data["account_email"] or None,
-            date_of_birth=data["date_of_birth"], password=password,
+    profile = (
+        Staff.objects.select_related("user")
+        .filter(staff_id=identifier)
+        .first()
+    )
+
+    user = (
+        profile.user
+        if profile is not None
+        else _find_unlinked_account_by_email(
+            data,
+            User.AccountType.STAFF,
         )
-        return user, password, True
-    if user.account_type != User.AccountType.STAFF:
-        raise ValidationError({"staff_id": ["Account type does not match the profile."]})
-    return (*_reconcile_claim_account(user, data), False)
+    )
 
+    if user is None:
+        return None, ""
+
+    if user.account_type != User.AccountType.STAFF:
+        raise ValidationError({
+            "staff_id": [
+                "Account type does not match the profile."
+            ],
+        })
+
+    return _reconcile_claim_account(user, data)
 
 def _find_unlinked_account_by_email(data: dict, role: str) -> User | None:
     """Only reuse an orphan account when its unique email identifies it."""

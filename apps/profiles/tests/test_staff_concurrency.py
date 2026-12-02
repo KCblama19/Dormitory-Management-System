@@ -1,4 +1,3 @@
-
 """PostgreSQL concurrency tests for staff management workflows."""
 
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +9,8 @@ from django.db.utils import OperationalError
 from django.test import TransactionTestCase
 
 from apps.accounts.models import User
+from apps.profiles.student.models.student_models import Student
+from apps.profiles.provisioning.service import IdentityProvisioningService
 from apps.accounts.services.claim_service import ClaimService
 from apps.accommodations.models import (
     BedConfiguration,
@@ -21,6 +22,7 @@ from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
     PermissionDenied,
+    ValidationError,
 )
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
@@ -678,3 +680,105 @@ class StaffConcurrencyTests(TransactionTestCase):
             Staff.objects.filter(user=account).exists()
         )
 
+
+    # ---------------------------------------------------------
+    # INSTITUTIONAL PROVISIONING CONCURRENCY
+    # ---------------------------------------------------------
+
+    def test_provisioning_serializes_cross_role_identifier_creation(self):
+
+        identifier = "SHARED001"
+
+        # The legacy profile-creation path must participate in
+        # the same lock protocol as complete provisioning.
+        legacy_account = User.objects.create_staff(
+            date_of_birth=date(1990, 1, 1),
+        )
+
+        def create_staff_profile():
+            return StaffService.create_staff(
+                actor=self.other_admin,
+                user=legacy_account,
+                staff_id=identifier,
+                first_name="Test",
+                middle_name="",
+                last_name="Staff",
+                gender=self.gender,
+                building=self.destination,
+            )
+
+        with transaction.atomic():
+
+            result = IdentityProvisioningService.provision_student(
+                actor=self.admin,
+                student_id=identifier,
+                first_name="Test",
+                last_name="Student",
+                gender=self.gender,
+                nationality="LR",
+                date_of_birth=date(2003, 4, 8),
+            )
+
+            self.assert_lock_conflict(create_staff_profile)
+
+        # After the first transaction commits, the retry must
+        # discover the identifier in the opposite profile table.
+        with self.assertRaises(ConflictError):
+            create_staff_profile()
+
+        self.assertTrue(
+            Student.objects.filter(pk=result.profile.pk).exists()
+        )
+
+        self.assertFalse(
+            Staff.objects.filter(staff_id=identifier).exists()
+        )
+
+        self.assertFalse(
+            Staff.objects.filter(user=legacy_account).exists()
+        )
+
+    def test_concurrent_provisioning_cannot_duplicate_email(self):
+
+        email = "Concurrent@example.com"
+
+        def provision_staff():
+            return IdentityProvisioningService.provision_staff(
+                actor=self.other_admin,
+                staff_id="EMAIL002",
+                first_name="Test",
+                last_name="Staff",
+                gender=self.gender,
+                building=self.destination,
+                date_of_birth=date(1990, 1, 1),
+                email="concurrent@example.com",
+            )
+
+        with transaction.atomic():
+
+            IdentityProvisioningService.provision_student(
+                actor=self.admin,
+                student_id="EMAIL001",
+                first_name="Test",
+                last_name="Student",
+                gender=self.gender,
+                nationality="LR",
+                date_of_birth=date(2003, 4, 8),
+                email=email,
+            )
+
+            self.assert_lock_conflict(provision_staff)
+
+        with self.assertRaises(ValidationError):
+            provision_staff()
+
+        self.assertEqual(
+            User.objects.filter(
+                email__iexact=email,
+            ).count(),
+            1,
+        )
+
+        self.assertFalse(
+            Staff.objects.filter(staff_id="EMAIL002").exists()
+        )

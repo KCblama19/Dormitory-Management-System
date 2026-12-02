@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.admin.models import LogEntry
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
+from apps.core.db.identity_locks import lock_institutional_identifier
 
 # MODELS
 from apps.accounts.models import User
@@ -204,6 +205,8 @@ class StudentService:
             raise NotFoundError("The selected student account no longer exists.") from exc
 
         student_id = str(student_id).strip()
+        lock_institutional_identifier(student_id)
+        
         # Claim/login identifiers must resolve to exactly one profile across roles.
         from apps.profiles.staff.models.staff_models import Staff
         if Staff.objects.filter(staff_id=student_id).exists():

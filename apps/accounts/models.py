@@ -1,6 +1,7 @@
 """Authentication identities. Institutional identifiers belong to Profiles."""
 
 import uuid
+from django.db.models.functions import Upper
 
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
@@ -37,6 +38,14 @@ class User(AbstractUser):
     USERNAME_FIELD = "username"
     REQUIRED_FIELDS = ["email", "date_of_birth"]
     objects = UserManager()
+    
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                Upper("email"),
+                name="unique_user_email_case_insensitive",
+            ),
+        ]
 
     def clean(self) -> None:
         """Normalize optional email addresses and validate account identity."""

@@ -5,6 +5,7 @@ from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
 
 from apps.core.db.identity_references import get_identity_references
+from apps.core.db.identity_locks import lock_institutional_identifier
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -126,7 +127,9 @@ class StaffService:
                 "Your staff creation authority has changed."
             )
 
-        staff_id = staff_id.strip()
+        staff_id = str(staff_id).strip()
+
+        lock_institutional_identifier(staff_id)
 
         # Reject an already assigned account before acquiring its lock.
         StaffService._check_duplicate_profile(user, staff_id)
@@ -538,6 +541,14 @@ class StaffService:
             raise ConflictError("This account already has a staff profile.")
         if Staff.objects.filter(staff_id=staff_id).exists():
             raise ConflictError(f"Staff ID '{staff_id}' already exists.")
+        
+        from apps.profiles.student.models.student_models import Student
+
+        if Student.objects.filter(student_id=staff_id).exists():
+            raise ConflictError(
+                "This institutional ID is already assigned "
+                "to a student."
+            )
 
     @staticmethod
     def _set_placement(

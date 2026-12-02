@@ -11,6 +11,7 @@ from django.test import (
     SimpleTestCase,
 )
 
+from apps.core.models.gender_model import Gender
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied, ValidationError
 from apps.profiles.academic_catalog.admin import register_academic_catalog
@@ -136,9 +137,15 @@ class UserProvisioningTests(TestCase):
 
 
 class BulkImportTests(TestCase):
+   
     def setUp(self):
         self.admin = actor(User.AccountType.ADMIN)
 
+        self.gender, _ = Gender.objects.get_or_create(
+            code="M",
+            defaults={"name": "Male"},
+        )
+    
     @staticmethod
     def fake_form(values):
         return SimpleNamespace(is_valid=lambda: True, cleaned_data=values)
@@ -191,7 +198,7 @@ class BulkImportTests(TestCase):
     def test_student_row_creates_identity_without_id_on_user(self):
         data = dict(
             student_id="0000000003", date_of_birth=date(2003, 4, 8), account_email="",
-            first_name="Amara", middle_name="", last_name="Example", gender_id=object(),
+            first_name="Amara", middle_name="", last_name="Example", gender_id=self.gender,
             nationality="LR", bio="", admission_status="", eligibility_status="",
             program_code=None, academic_year=None, enrollment_start_date=None,
             year_of_study=None, expected_graduation_date=None,
@@ -212,7 +219,7 @@ class BulkImportTests(TestCase):
     def test_profile_failure_rolls_back_new_user(self):
         data = dict(
             student_id="0000000004", date_of_birth=date(2003, 4, 8), account_email="",
-            first_name="Amara", middle_name="", last_name="Example", gender_id=object(),
+            first_name="Amara", middle_name="", last_name="Example", gender_id=self.gender,
             nationality="LR", bio="", admission_status="", eligibility_status="",
             program_code=None, academic_year=None, enrollment_start_date=None,
             year_of_study=None, expected_graduation_date=None,
