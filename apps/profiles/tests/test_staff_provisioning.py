@@ -23,9 +23,12 @@ from apps.profiles.provisioning.credential_service import (
     CredentialReissueService,
 )
 from apps.profiles.staff.services.staff_service import StaffService
+from apps.profiles.tests.onboarding_helpers import (
+    OnboardingJourneyMixin,
+)
 
 
-class StaffProvisioningViewTests(TestCase):
+class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
     """Verify complete staff onboarding and delegated provisioning scope."""
 
     @classmethod
@@ -856,4 +859,263 @@ class StaffProvisioningViewTests(TestCase):
         )
 
         self.assertFalse(staff.user.is_active)  
-          
+
+    # ---------------------------------------------------------
+    # COMPLETE STAFF ONBOARDING
+    # ---------------------------------------------------------
+
+    def test_complete_delegated_staff_onboarding_journey(self):
+        """
+        A manager provisions ordinary staff, who subsequently
+        claims the account and receives limited staff authority.
+        """
+
+        self.client.force_login(self.manager.user)
+
+        staff, temporary_password = self.provision_test_staff()
+
+        claimant = self.complete_onboarding(
+            profile=staff,
+            identifier=staff.staff_id,
+            temporary_password=temporary_password,
+        )
+
+        profile_url = reverse(
+            "profiles:staff-detail",
+            args=[staff.pk],
+        )
+
+        response = claimant.get(
+            reverse("profiles:staff-self"),
+        )
+
+        self.assertRedirects(
+            response,
+            profile_url,
+        )
+
+        response = claimant.get(profile_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.context["is_own_staff_profile"]
+        )
+
+        self.assertFalse(
+            response.context["can_edit_staff"]
+        )
+
+        self.assertFalse(
+            response.context["can_browse_staff"]
+        )
+
+        self.assertNotContains(
+            response,
+            'id="credentialReissueModal"',
+        )
+
+        self.assert_workspace_denied(
+            claimant,
+            "profiles:student-list",
+            "profiles:student-create",
+            "profiles:staff-list",
+            "profiles:staff-create",
+        )
+
+        # The newly activated ordinary staff member cannot
+        # inspect the manager's institutional identity.
+        response = claimant.get(
+            reverse(
+                "profiles:staff-detail",
+                args=[self.manager.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        staff.refresh_from_db()
+
+        self.assertEqual(
+            staff.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+        self.assertEqual(
+            staff.building_id,
+            self.building.pk,
+        )
+        
+    def test_complete_building_manager_onboarding_journey(self):
+        """
+        A newly claimed manager receives building-scoped
+        management authority, not system-wide administration.
+        """
+
+        response = self.client.post(
+            self.url,
+            self.provisioning_data(
+                building=self.other_building.pk,
+                role=Staff.Role.BUILDING_MANAGER,
+            ),
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        manager = Staff.objects.get(
+            staff_id="NEWSTF001",
+        )
+
+        claimant = self.complete_onboarding(
+            profile=manager,
+            identifier=manager.staff_id,
+            temporary_password=(
+                response.context["temporary_password"]
+            ),
+        )
+
+        response = claimant.get(
+            reverse("profiles:staff-self"),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "profiles:staff-detail",
+                args=[manager.pk],
+            ),
+        )
+
+        # Directory results must remain restricted to the
+        # building assigned during provisioning.
+        response = claimant.get(
+            reverse("profiles:staff-list"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            {member.pk for member in response.context["staff_members"]},
+            {manager.pk},
+        )
+
+        response = claimant.get(
+            reverse("profiles:staff-create"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        form = response.context["form"]
+
+        self.assertEqual(
+            list(
+                form.fields["building"].queryset.values_list(
+                    "pk",
+                    flat=True,
+                )
+            ),
+            [self.other_building.pk],
+        )
+
+        self.assertEqual(
+            [
+                value
+                for value, _ in form.fields["role"].choices
+            ],
+            [Staff.Role.BUILDING_STAFF],
+        )
+
+        self.assert_workspace_denied(
+            claimant,
+            "profiles:student-list",
+            "profiles:student-create",
+        )
+
+        response = claimant.get(
+            reverse(
+                "profiles:staff-detail",
+                args=[self.ordinary_staff.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        # Claiming must not grant permission to change one's
+        # own manager role or institutional identity.
+        response = claimant.get(
+            reverse(
+                "profiles:staff-update",
+                args=[manager.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+        
+    def test_staff_can_complete_onboarding_after_credential_reissue(self):
+
+        staff, original_password = self.provision_test_staff()
+
+        token = CredentialReissueService.confirmation_token(
+            profile=staff,
+            account=staff.user,
+        )
+
+        response = self.client.post(
+            reverse(
+                "profiles:staff-reissue-credentials",
+                args=[staff.pk],
+            ),
+            {"expected_token": token},
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        replacement_password = response.context[
+            "temporary_password"
+        ]
+
+        self.assertIsNone(
+            ClaimService.verify_user_credentials(
+                identifier=staff.staff_id,
+                temp_password=original_password,
+            )
+        )
+
+        claimant = self.complete_onboarding(
+            profile=staff,
+            identifier=staff.staff_id,
+            temporary_password=replacement_password,
+        )
+
+        response = claimant.get(
+            reverse("profiles:staff-self"),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "profiles:staff-detail",
+                args=[staff.pk],
+            ),
+        )
+
+        staff.refresh_from_db()
+
+        self.assertEqual(staff.status, Staff.Status.ACTIVE)
+
+        self.assertEqual(
+            staff.role,
+            Staff.Role.BUILDING_STAFF,
+        )
+
+        self.assertEqual(
+            staff.building_id,
+            self.building.pk,
+        )
+        

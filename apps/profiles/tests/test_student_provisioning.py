@@ -3,6 +3,8 @@
 from django.utils import timezone
 from datetime import date, timedelta
 from unittest.mock import patch
+from django.contrib.auth.hashers import make_password
+from django.test import override_settings
 
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -22,8 +24,11 @@ from apps.profiles.provisioning.credential_service import (
 
 from apps.core.exceptions import ConflictError, PermissionDenied
 
+from apps.profiles.tests.onboarding_helpers import (
+    OnboardingJourneyMixin,
+)
 
-class StudentProvisioningViewTests(TestCase):
+class StudentProvisioningViewTests(OnboardingJourneyMixin, TestCase):
     """Verify secure, authorized student onboarding through the workspace."""
 
     @classmethod
@@ -842,4 +847,237 @@ class StudentProvisioningViewTests(TestCase):
             )
         ) 
         
+    # ---------------------------------------------------------
+    # COMPLETE STUDENT ONBOARDING
+    # ---------------------------------------------------------
+
+    def test_complete_student_onboarding_journey(self):
+        """Provision, claim and authenticate a real student identity."""
+
+        student, temporary_password = self.provision_test_student()
+
+        claimant = self.complete_onboarding(
+            profile=student,
+            identifier=student.student_id,
+            temporary_password=temporary_password,
+        )
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            args=[student.pk],
+        )
+
+        response = claimant.get(
+            reverse("profiles:student-self"),
+        )
+
+        self.assertRedirects(
+            response,
+            profile_url,
+        )
+
+        response = claimant.get(profile_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertContains(
+            response,
+            student.full_name,
+        )
+
+        self.assertFalse(
+            response.context["can_manage_student"]
+        )
+
+        self.assertTrue(
+            response.context["can_edit_student"]
+        )
+
+        self.assertNotContains(
+            response,
+            'id="credentialReissueModal"',
+        )
+
+        self.assert_workspace_denied(
+            claimant,
+            "profiles:student-list",
+            "profiles:student-create",
+            "profiles:staff-list",
+            "profiles:staff-create",
+        )
+
+        # Authentication does not automatically grant admission
+        # or accommodation eligibility.
+        student.refresh_from_db()
+
+        self.assertEqual(
+            student.admission_status,
+            Student.AdmissionStatus.PENDING,
+        )
+
+        self.assertEqual(
+            student.eligibility_status,
+            Student.EligibilityStatus.PENDING,
+        )
+
+        self.assertIsNone(student.current_enrollment)
+        self.assertIsNone(student.current_campus_assignment)
+
+        # Establish another institutional identity and verify
+        # that the newly authenticated student cannot inspect it.
+        response = self.client.post(
+            self.url,
+            self.provisioning_data(
+                student_id="0000000002",
+                first_name="Another",
+            ),
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        other_student = Student.objects.get(
+            student_id="0000000002",
+        )
+
+        response = claimant.get(
+            reverse(
+                "profiles:student-detail",
+                args=[other_student.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+        
+    def test_student_can_complete_onboarding_after_credential_reissue(self):
+        """The replacement credential supports the full claim journey."""
+
+        student, original_password = self.provision_test_student()
+
+        response = self.client.post(
+            self.credential_reissue_url(student),
+            {
+                "expected_token": (
+                    self.credential_confirmation(student)
+                ),
+            },
+        )
+
+        self.assertTemplateUsed(
+            response,
+            "profiles/provisioning/receipt.html",
+        )
+
+        replacement_password = response.context[
+            "temporary_password"
+        ]
+
+        self.assertIsNone(
+            ClaimService.verify_user_credentials(
+                identifier=student.student_id,
+                temp_password=original_password,
+            )
+        )
+
+        claimant = self.complete_onboarding(
+            profile=student,
+            identifier=student.student_id,
+            temporary_password=replacement_password,
+        )
+
+        response = claimant.get(
+            reverse("profiles:student-self"),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "profiles:student-detail",
+                args=[student.pk],
+            ),
+        )    
+        
+    @override_settings(
+        PASSWORD_HASHERS=[
+            "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+            "django.contrib.auth.hashers.MD5PasswordHasher",
+        ],
+    )
+    def test_temporary_credential_verification_does_not_upgrade_hash(self):
+        """
+        An older temporary password hash must not change during
+        credential verification or an unsuccessful login attempt.
+        """
+
+        student, temporary_password = self.provision_test_student()
+
+        # Simulate a credential created using an older password hasher.
+        # MD5 is used only to exercise the upgrade path in this test.
+        legacy_hash = make_password(
+            temporary_password,
+            hasher="md5",
+        )
+
+        User.objects.filter(pk=student.user_id).update(
+            password=legacy_hash,
+        )
+
+        claimant = Client(enforce_csrf_checks=True)
+
+        response = self.post_secure_form(
+            claimant,
+            "accounts:verify-credentials",
+            {
+                "identifier": student.student_id,
+                "temp_password": temporary_password,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:verify-dob"),
+            fetch_redirect_response=False,
+        )
+
+        account = User.objects.get(pk=student.user_id)
+
+        self.assertEqual(account.password, legacy_hash)
+
+        original_auth_hash = claimant.session[
+            "claim_auth_hash"
+        ]
+
+        # A different browser attempts ordinary login using the
+        # temporary password while the claim session is in progress.
+        login_client = Client(enforce_csrf_checks=True)
+
+        response = self.post_secure_form(
+            login_client,
+            "accounts:login",
+            {
+                "identifier": student.student_id,
+                "password": temporary_password,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        account.refresh_from_db()
+
+        self.assertEqual(account.password, legacy_hash)
+
+        self.assertEqual(
+            account.get_session_auth_hash(),
+            original_auth_hash,
+        )
+
+        # The claim session remains valid because verification
+        # did not modify the underlying temporary credential.
+        response = claimant.get(
+            reverse("accounts:verify-dob"),
+        )
+
+        self.assertEqual(response.status_code, 200)
         
