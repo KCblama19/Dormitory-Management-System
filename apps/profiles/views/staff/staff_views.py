@@ -10,13 +10,19 @@ from django.views import View
 from django.views.generic import DetailView, FormView, ListView
 from django.urls import reverse
 from dataclasses import asdict
+from django.shortcuts import render
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_variables
+
+from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import StaffPolicy
 from apps.profiles.staff.forms.staff_forms import (
-    CreateStaffForm,
+    StaffProvisioningForm,
     StaffDetailsForm,
     StaffDirectoryFilterForm,
     ConfirmedStaffRoleForm,
@@ -446,32 +452,120 @@ class StaffSelfView(LoginRequiredMixin, View):
 
         return redirect("profiles:staff-detail", pk=staff.pk)
 
-class StaffCreateView(StaffFormView):
-    """Create a profile for a provisioned staff account."""
 
-    form_class = CreateStaffForm
-    extra_context = {"title": "Add staff profile"}
-    
-    def get_form(self, form_class=None):
-        form = super().get_form(form_class)
+@method_decorator(never_cache, name="dispatch")
+class StaffCreateView(StaffAccessMixin, FormView):
+    """Provision a complete staff identity within the actor's authority."""
 
-        if not StaffPolicy.is_global_admin(self.request.user):
-            form.fields["role"].choices = [
-                (
-                    Staff.Role.BUILDING_STAFF,
-                    Staff.Role.BUILDING_STAFF.label,
-                ),
-            ]
+    template_name = "profiles/staff/provision.html"
+    form_class = StaffProvisioningForm
 
-        return form
+    extra_context = {
+        "title": "Provision staff",
+    }
+
+    def get_initial(self) -> dict:
+        initial = super().get_initial()
+        actor = self.request.user
+
+        # Managers have one authorized building. Preselect it
+        # rather than requiring an unnecessary selection.
+        if not StaffPolicy.is_global_admin(actor):
+            building = StaffPolicy.managed_building(actor)
+
+            if building is not None and building.is_active:
+                initial["building"] = building.pk
+
+        return initial
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()
+
         kwargs["buildings"] = self.building_options()
+
+        kwargs["allow_manager_role"] = (
+            StaffPolicy.is_global_admin(self.request.user)
+        )
+
         return kwargs
 
-    def save_staff(self, form: BaseForm) -> Staff:
-        return StaffService.create_staff(actor=self.request.user, **form.cleaned_data)
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        actor = self.request.user
+
+        context["managed_building"] = (
+            None
+            if StaffPolicy.is_global_admin(actor)
+            else StaffPolicy.managed_building(actor)
+        )
+
+        context["has_available_buildings"] = (
+            context["form"]
+            .fields["building"]
+            .queryset.exists()
+        )
+
+        return context
+
+    @sensitive_variables()
+    def form_valid(self, form: BaseForm) -> HttpResponse:
+        """
+        Provision the account and profile, then display the credential.
+
+        Never persist the plaintext credential in session data,
+        messages or redirect parameters.
+        """
+
+        try:
+            result = IdentityProvisioningService.provision_staff(
+                actor=self.request.user,
+                **form.cleaned_data,
+            )
+
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+
+        except (ConflictError, ValidationError) as exc:
+
+            if isinstance(exc.message, dict):
+
+                for field, errors in exc.message.items():
+                    form.add_error(
+                        field if field in form.fields else None,
+                        errors,
+                    )
+
+            else:
+                form.add_error(None, exc.message)
+
+            return self.form_invalid(form)
+
+        response = render(
+            self.request,
+            "profiles/provisioning/receipt.html",
+            {
+                "title": "Staff provisioned successfully",
+                "profile_type": "Staff",
+                "full_name": result.profile.full_name,
+                "institutional_id": result.profile.staff_id,
+                "temporary_password": result.temporary_password,
+                "profile_url": reverse(
+                    "profiles:staff-detail",
+                    kwargs={"pk": result.profile.pk},
+                ),
+                "provision_url": reverse(
+                    "profiles:staff-create",
+                ),
+            },
+        )
+
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Robots-Tag"] = "noindex, nofollow"
+
+        return response
 
 
 class StaffTargetFormView(StaffFormView):

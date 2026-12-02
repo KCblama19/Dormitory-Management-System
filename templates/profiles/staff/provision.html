@@ -1,0 +1,225 @@
+
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "profiles:staff-list" as list_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Staff" parent_url=list_url current_label="Provision staff" only %}
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:staff-list" as list_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">{{ title }}</h1>
+
+            <p class="dms-page-description">
+                Create an institutional staff profile and its
+                claimable authentication account.
+            </p>
+
+        </div>
+
+    </header>
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+            <!-- Institutional identity and verification information. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="identity-heading"
+            >
+                <div class="dms-form-section-heading">
+
+                    <h2 id="identity-heading">
+                        Institutional identity
+                    </h2>
+
+                    <p>
+                        Use verified institutional personnel records.
+                    </p>
+
+                </div>
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.staff_id only %}
+
+                    {% include "includes/form_field.html" with field=form.date_of_birth only %}
+
+                    {% include "includes/form_field.html" with field=form.first_name only %}
+
+                    {% include "includes/form_field.html" with field=form.last_name only %}
+
+                    {% include "includes/form_field.html" with field=form.middle_name only %}
+
+                    {% include "includes/form_field.html" with field=form.gender only %}
+
+                    {% include "includes/form_field.html" with field=form.email full_width=True only %}
+
+                </div>
+
+            </section>
+
+            <!-- Building scope and operational authorization. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="responsibility-heading"
+            >
+                <div class="dms-form-section-heading">
+
+                    <h2 id="responsibility-heading">
+                        Building responsibility
+                    </h2>
+
+                    <p>
+                        Establish the staff member's initial
+                        accommodation responsibility.
+                    </p>
+
+                </div>
+
+                {% if managed_building %}
+
+                    <div class="alert alert-info">
+
+                        Your provisioning authority is limited to
+                        {{ managed_building.name }}
+                        ({{ managed_building.campus.name }}).
+
+                    </div>
+
+                {% endif %}
+
+                {% if not has_available_buildings %}
+
+                    <div class="alert alert-warning" role="alert">
+
+                        No active buildings are available within
+                        your provisioning scope.
+
+                    </div>
+
+                {% endif %}
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.building only %}
+
+                    {% include "includes/form_field.html" with field=form.role only %}
+
+                </div>
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+
+                        Each building can have only one active
+                        building manager. The staff member's
+                        operational permissions depend on their
+                        assigned role and active profile status.
+
+                    </p>
+
+                </div>
+
+            </section>
+
+            <!-- Authentication credentials are generated automatically. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="account-security-heading"
+            >
+                <div class="dms-form-section-heading">
+
+                    <h2 id="account-security-heading">
+                        Account security
+                    </h2>
+
+                </div>
+
+                <div class="d-flex align-items-start gap-3">
+
+                    <i
+                        class="bi bi-shield-check fs-4 text-success"
+                        aria-hidden="true"
+                    ></i>
+
+                    <div>
+
+                        <p class="fw-medium mb-1">
+                            Automatically generated temporary password
+                        </p>
+
+                        <p class="small text-muted mb-0">
+
+                            The staff profile and authentication
+                            account will be created together.
+
+                            The staff member must verify their
+                            identity and choose a permanent password
+                            before signing in.
+
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ list_url }}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                    {% if not has_available_buildings %}disabled{% endif %}
+                >
+
+                    <i
+                        class="bi bi-person-plus me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Provision staff
+
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

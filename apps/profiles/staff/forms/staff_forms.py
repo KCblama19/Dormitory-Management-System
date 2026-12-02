@@ -1,5 +1,5 @@
 from django import forms
-
+from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
@@ -243,4 +243,71 @@ class DeleteStaffIdentityForm(OperationForm):
             },
         ),
     )  
-    
+  
+class StaffProvisioningForm(InstitutionalProvisioningForm):
+    """Collect the information needed to provision a complete staff identity."""
+
+    staff_id = forms.CharField(
+        label="Staff ID",
+        max_length=10,
+        help_text="Enter the exact institutional staff identifier.",
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "spellcheck": "false",
+            },
+        ),
+    )
+
+    building = StaffDirectoryBuildingChoiceField(
+        label="Assigned building",
+        queryset=Building.objects.none(),
+        empty_label="Select a building",
+        help_text="Only authorized, active buildings are available.",
+    )
+
+    role = forms.ChoiceField(
+        label="Operational role",
+        choices=Staff.Role.choices,
+        initial=Staff.Role.BUILDING_STAFF,
+    )
+
+    field_order = (
+        "staff_id",
+        "date_of_birth",
+        "first_name",
+        "last_name",
+        "middle_name",
+        "gender",
+        "email",
+        "building",
+        "role",
+    )
+
+    def __init__(
+        self,
+        *args,
+        buildings,
+        allow_manager_role: bool = False,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        # The view supplies the actor's authorized building scope.
+        # Inactive buildings must not receive new staff placements.
+        self.fields["building"].queryset = buildings.filter(
+            is_active=True,
+        )
+
+        if not allow_manager_role:
+            self.fields["role"].choices = [
+                (
+                    Staff.Role.BUILDING_STAFF,
+                    Staff.Role.BUILDING_STAFF.label,
+                ),
+            ]
+
+            self.fields["role"].help_text = (
+                "Only global administrators can appoint building managers."
+            )
+              
