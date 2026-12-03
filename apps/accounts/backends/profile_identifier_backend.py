@@ -3,7 +3,7 @@
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
-from django.contrib.auth.hashers import make_password
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 
@@ -59,7 +59,17 @@ class ProfileIdentifierBackend(ModelBackend):
         # Verify the password before revealing any information about
         # account restrictions. An incorrect password always receives
         # the same generic authentication failure.
-        if not user.check_password(password):
+                # Temporary credentials must not modify password state,
+        # including during an unsuccessful ordinary login attempt.
+        if user.is_claimed:
+            password_matches = user.check_password(password)
+        else:
+            password_matches = check_password(
+                password,
+                user.password,
+            )
+
+        if not password_matches:
             return None
 
         restriction = self._get_login_restriction(user)

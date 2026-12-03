@@ -2,6 +2,7 @@
 
 from django import forms
 
+from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
 from apps.accounts.models import User
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
@@ -202,3 +203,61 @@ class DeleteStudentIdentityForm(OperationForm):
             },
         ),
     )  
+    
+class StudentProvisioningForm(InstitutionalProvisioningForm):
+    """Collect everything required to provision a new student identity."""
+
+    student_id = forms.CharField(
+        label="Student ID",
+        max_length=10,
+        help_text="Enter the exact institutional ID, including leading zeros.",
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "spellcheck": "false",
+            },
+        ),
+    )
+
+    nationality = Student._meta.get_field(
+        "nationality",
+    ).formfield()
+
+    admission_status = forms.ChoiceField(
+        label="Admission status",
+        choices=Student.AdmissionStatus.choices,
+        initial=Student.AdmissionStatus.PENDING,
+    )
+
+    eligibility_status = forms.ChoiceField(
+        label="Housing eligibility",
+        choices=Student.EligibilityStatus.choices,
+        initial=Student.EligibilityStatus.PENDING,
+    )
+
+    bio = forms.CharField(
+        label="Student biography",
+        required=False,
+        max_length=300,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": "Optional student introduction.",
+            },
+        ),
+    )
+
+    field_order = (
+        "student_id",
+        "date_of_birth",
+        "first_name",
+        "last_name",
+        "middle_name",
+        "gender",
+        "nationality",
+        "email",
+        "admission_status",
+        "eligibility_status",
+        "bio",
+    )
+    

@@ -81,6 +81,22 @@
             </a>
         {% endif %}
 
+        {% if workspace_nav.show_my_staff_profile %}
+
+            <a
+                href="{% url 'profiles:staff-self' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.my_staff_profile_current %}
+                    aria-current="page"
+                {% elif workspace_nav.my_staff_profile_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi bi-person-circle" aria-hidden="true"></i>
+                <span>My profile</span>
+            </a>
+
+        {% endif %}
     </div>
 
 {% endif %}

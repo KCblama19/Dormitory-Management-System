@@ -1,25 +1,125 @@
+
 {% extends "layouts/workspace.html" %}
 
 {% block title %}{{ staff_member.full_name }}{% endblock %}
 
+
 {% block workspace_breadcrumbs %}
-    {% url "profiles:staff-list" as list_url %}
-    {% include "includes/breadcrumbs.html" with parent_label="Staff" parent_url=list_url current_label=staff_member.full_name only %}
+
+    {% if is_own_staff_profile %}
+        {% include "includes/breadcrumbs.html" with current_label="My profile" only %}
+    {% else %}
+        {% url "profiles:staff-list" as list_url %}
+        {% include "includes/breadcrumbs.html" with parent_label="Staff" parent_url=list_url current_label=staff_member.full_name only %}
+    {% endif %}
+
 {% endblock %}
 
-{% block content %}
-    <section class="dms-panel p-3 p-lg-4">
-        <header class="mb-4">
-            <h1 class="dms-page-title">{{ staff_member.full_name }}</h1>
-            <p class="text-muted mb-0">{{ staff_member.staff_id }}</p>
-        </header>
 
-        <dl class="row g-3 mb-0">
-            {% include "includes/detail_field.html" with label="Role" value=staff_member.get_role_display only %}
-            {% include "includes/detail_field.html" with label="Building" value=staff_member.building.name only %}
-            {% include "includes/detail_field.html" with label="Campus" value=staff_member.building.campus.name only %}
-            {% include "includes/detail_field.html" with label="Profile status" value=staff_member.get_status_display only %}
-            {% include "includes/detail_field.html" with label="Account status" value=staff_member.user.get_accountStatus_display only %}
-        </dl>
-    </section>
+{% block content %}
+
+    <div class="dms-profile-layout">
+
+        <!-- Profile section navigation. -->
+        <nav
+            class="dms-panel dms-profile-navigation p-2"
+            aria-label="Staff profile sections"
+        >
+            <div class="nav flex-wrap flex-xl-column gap-1">
+
+                <a href="#personal-information" class="nav-link small text-body">
+                    <i class="bi bi-person me-1" aria-hidden="true"></i>
+                    Personal information
+                </a>
+
+                <a href="#contact-information" class="nav-link small text-body">
+                    <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
+                    Contact information
+                </a>
+
+                <a href="#building-responsibility" class="nav-link small text-body">
+                    <i class="bi bi-buildings me-1" aria-hidden="true"></i>
+                    Building responsibility
+                </a>
+
+                <a href="#account-information" class="nav-link small text-body">
+                    <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                    Account information
+                </a>
+
+            </div>
+        </nav>
+
+
+        <div class="dms-profile-content">
+
+            {% include "profiles/staff/includes/profile_header.html" with staff_member=staff_member can_browse_staff=can_browse_staff can_edit_staff=can_edit_staff only %}
+
+
+            <!-- Personal identity and registered contact details. -->
+            <div class="row g-3 mb-3">
+
+                <div class="col-12 col-xl-7">
+                    {% include "profiles/staff/includes/personal_information.html" with staff_member=staff_member only %}
+                </div>
+
+                <div class="col-12 col-xl-5">
+                    {% include "profiles/staff/includes/contact_information.html" with staff_member=staff_member only %}
+                </div>
+
+            </div>
+
+
+            <!-- Operational responsibility and authentication state. -->
+            <div class="row g-3 mb-3">
+
+                <div class="col-12 col-xl-6">
+                    {% include "profiles/staff/includes/building_responsibility.html" with staff_member=staff_member can_manage_staff_responsibility=can_manage_staff_responsibility only %}
+                </div>
+
+                <div class="col-12 col-xl-6">
+                    {% include "profiles/staff/includes/account_information.html" with staff_member=staff_member can_manage_staff_status=can_manage_staff_status staff_status_consistent=staff_status_consistent staff_status_actions=staff_status_actions credential_reissue=credential_reissue only %}
+                </div>
+
+            </div>
+
+
+            <!-- Keep permanent identity removal separate from routine operations. -->
+            {% if can_delete_staff %}
+
+                <div class="mt-4">
+                    {% include "profiles/staff/includes/identity_removal.html" with staff_member=staff_member deletion_blockers=deletion_blockers only %}
+                </div>
+
+            {% endif %}
+
+        </div>
+    </div>
+
+
+    <!-- Building responsibility management dialogs. -->
+    {% include "profiles/staff/includes/responsibility_modals.html" %}
+
+
+    <!-- Account status confirmation dialogs. -->
+    {% if can_manage_staff_status %}
+
+        {% for action in staff_status_actions %}
+            {% include "profiles/staff/includes/status_modal.html" with staff_member=staff_member action=action csrf_token=csrf_token only %}
+        {% endfor %}
+
+    {% endif %}
+
+
+    <!-- Permanent identity removal confirmation dialog. -->
+    {% if can_delete_staff %}
+
+        {% include "profiles/staff/includes/delete_modal.html" with staff_member=staff_member deletion_blockers=deletion_blockers form=deletion_form csrf_token=csrf_token only %}
+
+    {% endif %}
+
+
+    <!-- Shared credential reissue confirmation dialog. -->
+    {% include "profiles/provisioning/includes/credential_reissue_modal.html" with credential_reissue=credential_reissue csrf_token=csrf_token only %}
+
 {% endblock %}

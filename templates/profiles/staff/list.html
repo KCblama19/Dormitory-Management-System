@@ -22,6 +22,13 @@
                 {% endif %}
             </p>
         </div>
+        <a
+            href="{% url 'profiles:staff-create' %}"
+            class="btn btn-primary"
+        >
+            <i class="bi bi-person-plus me-1" aria-hidden="true"></i>
+            Provision staff
+        </a>
     </header>
 
     <!-- Summary metrics respect the actor's authorized building scope. -->
@@ -219,11 +226,25 @@
                                 </td>
 
                                 <td>
-                                    {% url "profiles:staff-detail" staff_member.pk as detail_url %}
+                                    <div class="d-flex align-items-center gap-2">
 
-                                    {% with action_label="View profile for "|add:staff_member.full_name %}
-                                        {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
-                                    {% endwith %}
+                                        {% url "profiles:staff-detail" staff_member.pk as detail_url %}
+
+                                        {% with action_label="View profile for "|add:staff_member.full_name %}
+                                            {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+                                        {% endwith %}
+
+                                        {% if staff_member.can_edit_identity %}
+
+                                            {% url "profiles:staff-update" staff_member.pk as edit_url %}
+
+                                            {% with action_label="Edit profile for "|add:staff_member.full_name %}
+                                                {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil-square" label=action_label only %}
+                                            {% endwith %}
+
+                                        {% endif %}
+
+                                    </div>
                                 </td>
                             </tr>
                         {% endfor %}

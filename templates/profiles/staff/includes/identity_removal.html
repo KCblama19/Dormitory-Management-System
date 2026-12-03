@@ -1,0 +1,60 @@
+<section
+    class="dms-panel"
+    id="identity-removal"
+    aria-labelledby="identity-removal-heading"
+>
+    <div class="dms-panel-header">
+
+        <div>
+            <h2
+                class="dms-panel-title"
+                id="identity-removal-heading"
+            >
+                Identity removal
+            </h2>
+
+            <p class="dms-panel-description">
+                Permanently remove an unused provisioned staff identity.
+            </p>
+        </div>
+
+        {% include "includes/record_action.html" with modal_id="staffDeleteModal" icon="bi-trash3" label="Delete staff identity" button_class="btn-outline-danger" only %}
+
+    </div>
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% if deletion_blockers %}
+
+            <div class="d-flex align-items-start gap-2">
+
+                <i
+                    class="bi bi-lock text-muted"
+                    aria-hidden="true"
+                ></i>
+
+                <div>
+                    <p class="fw-medium mb-1">
+                        Protected identity
+                    </p>
+
+                    <p class="small text-muted mb-0">
+                        Permanent deletion is unavailable.
+                        Select the removal icon to review
+                        the restrictions.
+                    </p>
+                </div>
+
+            </div>
+
+        {% else %}
+
+            <p class="mb-0">
+                This identity currently satisfies the
+                protected deletion requirements.
+            </p>
+
+        {% endif %}
+
+    </div>
+</section>

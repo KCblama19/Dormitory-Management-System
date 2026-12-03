@@ -1,0 +1,273 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% if selected_student %}
+
+        {% include "includes/breadcrumbs.html" with parent_label=selected_student.full_name parent_url=cancel_url current_label=title only %}
+
+    {% else %}
+
+        {% include "includes/breadcrumbs.html" with parent_label="Students" parent_url=cancel_url current_label=title only %}
+
+    {% endif %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Register a student's academic program and enrollment
+                information for the selected academic year.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <!-- Identify the student receiving the academic record. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="student-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="student-heading">
+                        Student information
+                    </h2>
+
+                    <p>
+                        The enrollment will be associated with this
+                        institutional student profile.
+                    </p>
+
+                </div>
+
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+
+                {% if selected_student %}
+
+                    <div class="d-flex align-items-start gap-3">
+
+                        <i
+                            class="bi bi-person-circle fs-2 text-secondary"
+                            aria-hidden="true"
+                        ></i>
+
+                        <div class="min-w-0">
+
+                            <p class="fw-semibold mb-1 text-break">
+                                {{ selected_student.full_name }}
+                            </p>
+
+                            <p class="small text-muted mb-0">
+                                Student ID:
+                                {{ selected_student.student_id }}
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                {% else %}
+
+                    <div class="dms-form-grid">
+
+                        {% include "includes/form_field.html" with field=form.student full_width=True only %}
+
+                    </div>
+
+                {% endif %}
+
+            </section>
+
+
+            <!-- Academic catalog and program information. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="academic-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="academic-heading">
+                        Academic information
+                    </h2>
+
+                    <p>
+                        Select an available academic year and program.
+                    </p>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.academic_year only %}
+
+                    {% include "includes/form_field.html" with field=form.year_of_study only %}
+
+                    {% include "includes/form_field.html" with field=form.program full_width=True only %}
+
+                </div>
+
+            </section>
+
+
+            <!-- Enrollment dates are independent of housing dates. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="timeline-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="timeline-heading">
+                        Enrollment timeline
+                    </h2>
+
+                    <p>
+                        Record the effective start date and anticipated
+                        completion date, where applicable.
+                    </p>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.start_date only %}
+
+                    {% include "includes/form_field.html" with field=form.expected_graduation_date only %}
+
+                </div>
+
+            </section>
+
+
+            <!-- New enrollments begin active; lifecycle changes are separate. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="status-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="status-heading">
+                        Enrollment designation
+                    </h2>
+
+                    <p>
+                        Determine whether this is the student's
+                        primary academic enrollment.
+                    </p>
+
+                </div>
+
+
+                <div class="d-flex align-items-center gap-2 mb-3">
+
+                    <span class="small text-muted">
+                        Initial status:
+                    </span>
+
+                    <span class="small fw-semibold text-success">
+
+                        <i
+                            class="bi bi-check-circle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        Active
+
+                    </span>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.is_primary full_width=True only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Creating an academic enrollment does not change
+                        the student's admission status, account status,
+                        housing eligibility or campus placement.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ cancel_url }}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+
+                    <i
+                        class="bi bi-plus-circle me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Create enrollment
+
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

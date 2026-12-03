@@ -7,6 +7,7 @@ from django.db import transaction
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.crypto import constant_time_compare
+from django.contrib.auth.hashers import check_password
 
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied
@@ -36,14 +37,35 @@ class ClaimService:
         return student.user if student is not None else staff.user
 
     @staticmethod
-    def verify_user_credentials(*, identifier: str, temp_password: str) -> User | None:
-        user = ClaimService.find_claim_user(identifier)
-        if not user or user.is_claimed or not user.is_active:
-            return None
-        if user.accountStatus != User.AccountStatus.ACTIVE:
-            return None
-        return user if user.check_password(temp_password) else None
+    def verify_user_credentials(
+        *,
+        identifier: str,
+        temp_password: str,
+    ) -> User | None:
+        """
+        Verify a temporary credential without modifying its stored hash.
 
+        Claim verification must remain read-only. The final activation
+        operation replaces the password under a database row lock.
+        """
+
+        user = ClaimService.find_claim_user(identifier)
+
+        if (
+            user is None
+            or user.is_claimed
+            or not user.is_active
+            or user.accountStatus != User.AccountStatus.ACTIVE
+        ):
+            return None
+
+        # Calling the standalone hasher without a setter prevents
+        # automatic password-hash upgrades during verification.
+        if not check_password(temp_password, user.password):
+            return None
+
+        return user
+    
     @staticmethod
     def verify_user_DOB(*, user: User, date_of_birth: date) -> bool:
         return bool(

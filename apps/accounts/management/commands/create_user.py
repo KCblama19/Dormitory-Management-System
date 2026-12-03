@@ -1,23 +1,20 @@
-
 """Interactively provision complete student and building staff accounts."""
 
 from datetime import date
 from getpass import getpass
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.db import IntegrityError, transaction
 
 from apps.accommodations.models import Building
 from apps.core.exceptions import DomainError
 from apps.core.models.gender_model import Gender
 from apps.profiles.management.commands.import_profiles import _get_actor
 from apps.profiles.staff.models.staff_models import Staff
-from apps.profiles.staff.services.staff_service import StaffService
 from apps.profiles.student.models.student_models import Student
-from apps.profiles.student.services.student_service import StudentService
+
+from apps.profiles.provisioning.service import IdentityProvisioningService
 
 
 class Command(BaseCommand):
@@ -107,53 +104,34 @@ class Command(BaseCommand):
 
         password = self._get_password()
 
-        User = get_user_model()
-
         try:
-            # The account and profile must succeed together.
-            # If profile creation fails, the account is rolled back.
-            with transaction.atomic():
+            identity_data = {
+                "actor": actor,
+                "first_name": first_name,
+                "middle_name": middle_name,
+                "last_name": last_name,
+                "gender": gender,
+                "email": email,
+                "date_of_birth": date_of_birth,
+                "temporary_password": password,
+            }
 
-                self._ensure_identifier_available(identifier)
+            if kind == "student":
 
-                if kind == "student":
+                IdentityProvisioningService.provision_student(
+                    **identity_data,
+                    student_id=identifier,
+                    nationality=nationality,
+                )
 
-                    user = User.objects.create_student(
-                        email=email,
-                        date_of_birth=date_of_birth,
-                        password=password,
-                    )
+            else:
 
-                    StudentService.create_student(
-                        actor=actor,
-                        user=user,
-                        student_id=identifier,
-                        first_name=first_name,
-                        middle_name=middle_name,
-                        last_name=last_name,
-                        gender=gender,
-                        nationality=nationality,
-                    )
-
-                else:
-
-                    user = User.objects.create_staff(
-                        email=email,
-                        date_of_birth=date_of_birth,
-                        password=password,
-                    )
-
-                    StaffService.create_staff(
-                        actor=actor,
-                        user=user,
-                        staff_id=identifier,
-                        first_name=first_name,
-                        middle_name=middle_name,
-                        last_name=last_name,
-                        gender=gender,
-                        building=building,
-                        role=role,
-                    )
+                IdentityProvisioningService.provision_staff(
+                    **identity_data,
+                    staff_id=identifier,
+                    building=building,
+                    role=role,
+                )
 
         except DjangoValidationError as exc:
             raise CommandError(
@@ -162,13 +140,6 @@ class Command(BaseCommand):
 
         except (ValueError, DomainError) as exc:
             raise CommandError(str(exc)) from exc
-
-        except IntegrityError as exc:
-            raise CommandError(
-                "Account creation failed because a database "
-                "constraint was violated. Check for duplicate "
-                "identifiers, email addresses or conflicting records."
-            ) from exc
 
         self.stdout.write(
             self.style.SUCCESS(

@@ -44,6 +44,18 @@ def get_workspace_navigation(context: Context) -> dict:
     current_view = (
         resolver_match.view_name if resolver_match else ""
     )
+    
+    staff_profile = StaffPolicy.staff_profile(actor)
+
+    own_staff_detail = (
+        staff_profile is not None
+        and current_view == "profiles:staff-detail"
+        and resolver_match is not None
+        and resolver_match.kwargs.get("pk")
+        == getattr(staff_profile, "pk", None)
+    )
+
+    staff_self_route = current_view == "profiles:staff-self"
 
     navigation = {
         "role_label": "Limited workspace",
@@ -103,7 +115,7 @@ def get_workspace_navigation(context: Context) -> dict:
         "programs_current": (
             current_view == "profiles:program-list"
         ),
-                "show_students": BasePolicy.is_global_admin(actor),
+        "show_students": BasePolicy.is_global_admin(actor),
 
         "students_active": current_view.startswith(
             "profiles:student-"
@@ -112,7 +124,7 @@ def get_workspace_navigation(context: Context) -> dict:
         "students_current": (
             current_view == "profiles:student-list"
         ),
-                "show_my_profile": (
+        "show_my_profile": (
             BasePolicy.is_student_account(actor)
             and getattr(actor, "student", None) is not None
         ),
@@ -126,15 +138,21 @@ def get_workspace_navigation(context: Context) -> dict:
             "profiles:student-detail",
             "profiles:student-update",
         },
-                "show_staff": StaffPolicy.can_view_staff(actor),
+        "show_staff": StaffPolicy.can_view_staff(actor),
 
-        "staff_active": current_view.startswith(
-            "profiles:staff-"
+        "staff_active": (
+            current_view.startswith("profiles:staff-")
+            and not own_staff_detail
+            and not staff_self_route
         ),
-
         "staff_current": (
             current_view == "profiles:staff-list"
         ),
+        "show_my_staff_profile": staff_profile is not None,
+
+        "my_staff_profile_current": own_staff_detail,
+
+        "my_staff_profile_active": staff_self_route or own_staff_detail,
     }
 
     # I use the existing policies rather than checking Django's

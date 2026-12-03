@@ -5,8 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.admin import AdminSite
-from django.test import RequestFactory, TestCase
+from django.test import (
+    RequestFactory, 
+    TestCase,
+    SimpleTestCase,
+)
 
+from apps.core.models.gender_model import Gender
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied, ValidationError
 from apps.profiles.academic_catalog.admin import register_academic_catalog
@@ -16,6 +21,7 @@ from apps.profiles.student.models.degree import Degree
 from apps.profiles.student.models.department import Department
 from apps.profiles.student.models.major import Major
 from apps.profiles.student.models.program import Program
+from apps.profiles.bulk_import.service import ImportResult
 
 
 def actor(role):
@@ -131,9 +137,15 @@ class UserProvisioningTests(TestCase):
 
 
 class BulkImportTests(TestCase):
+   
     def setUp(self):
         self.admin = actor(User.AccountType.ADMIN)
 
+        self.gender, _ = Gender.objects.get_or_create(
+            code="M",
+            defaults={"name": "Male"},
+        )
+    
     @staticmethod
     def fake_form(values):
         return SimpleNamespace(is_valid=lambda: True, cleaned_data=values)
@@ -186,7 +198,7 @@ class BulkImportTests(TestCase):
     def test_student_row_creates_identity_without_id_on_user(self):
         data = dict(
             student_id="0000000003", date_of_birth=date(2003, 4, 8), account_email="",
-            first_name="Amara", middle_name="", last_name="Example", gender_id=object(),
+            first_name="Amara", middle_name="", last_name="Example", gender_id=self.gender,
             nationality="LR", bio="", admission_status="", eligibility_status="",
             program_code=None, academic_year=None, enrollment_start_date=None,
             year_of_study=None, expected_graduation_date=None,
@@ -207,7 +219,7 @@ class BulkImportTests(TestCase):
     def test_profile_failure_rolls_back_new_user(self):
         data = dict(
             student_id="0000000004", date_of_birth=date(2003, 4, 8), account_email="",
-            first_name="Amara", middle_name="", last_name="Example", gender_id=object(),
+            first_name="Amara", middle_name="", last_name="Example", gender_id=self.gender,
             nationality="LR", bio="", admission_status="", eligibility_status="",
             program_code=None, academic_year=None, enrollment_start_date=None,
             year_of_study=None, expected_graduation_date=None,
@@ -223,3 +235,27 @@ class BulkImportTests(TestCase):
             )
         self.assertEqual(results[0].status, "failed")
         self.assertEqual(User.objects.count(), before)
+
+class ImportCredentialDisclosureTests(SimpleTestCase):
+    """Protect sensitive credentials from ordinary result inspection."""
+
+    def test_import_result_representation_excludes_password(self):
+
+        password = "SensitiveTemporaryPassword123!"
+
+        result = ImportResult(
+            row=1,
+            status="created",
+            identifier="STU001",
+            temporary_password=password,
+        )
+
+        self.assertNotIn(password, repr(result))
+        self.assertNotIn(password, str(result))
+
+        # Authorized credential export must remain possible.
+        self.assertEqual(
+            result.temporary_password,
+            password,
+        )
+        

@@ -1,0 +1,95 @@
+
+{% comment %}
+    Shared confirmation dialog for staff role and building changes.
+
+    Each operation supplies its own form, endpoint and modal ID.
+{% endcomment %}
+
+<div
+    class="modal fade"
+    id="{{ modal_id }}"
+    tabindex="-1"
+    aria-labelledby="{{ modal_id }}Title"
+    aria-describedby="{{ modal_id }}Description"
+    aria-hidden="true"
+>
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+
+        <form
+            method="post"
+            action="{{ action_url }}"
+            class="modal-content"
+        >
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+            <div class="modal-header">
+
+                <h2
+                    class="modal-title fs-5"
+                    id="{{ modal_id }}Title"
+                >
+                    {{ modal_title }}
+                </h2>
+
+                <button
+                    type="button"
+                    class="btn-close"
+                    data-bs-dismiss="modal"
+                    aria-label="Close"
+                ></button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <dl class="row g-3 mb-4">
+
+                    {% include "includes/detail_field.html" with label="Staff member" value=staff_member.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Staff ID" value=staff_member.staff_id only %}
+
+                    {% include "includes/detail_field.html" with label="Current role" value=staff_member.get_role_display only %}
+
+                    {% include "includes/detail_field.html" with label="Current building" value=staff_member.building.name only %}
+
+                </dl>
+
+                {% for field in form.visible_fields %}
+
+                    {% include "includes/form_field.html" with field=field full_width=True only %}
+
+                {% endfor %}
+
+                <div
+                    class="alert alert-warning mt-3 mb-0"
+                    id="{{ modal_id }}Description"
+                >
+                    {{ description }}
+                </div>
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-outline-secondary"
+                    data-bs-dismiss="modal"
+                >
+                    Cancel
+                </button>
+
+                <button type="submit" class="btn btn-primary">
+                    {{ submit_label }}
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+</div>

@@ -1,4 +1,5 @@
 from django import forms
+from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
@@ -162,3 +163,151 @@ class StaffDirectoryFilterForm(StyledFormMixin, forms.Form):
         # A submitted building ID must belong to this queryset.
         # Managers cannot select buildings outside their authority.
         self.fields["building"].queryset = buildings
+        
+class StaffResponsibilityConfirmationForm(OperationForm):
+    """Capture the responsibility state displayed before confirmation."""
+
+    expected_role = forms.ChoiceField(
+        choices=Staff.Role.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_building_id = forms.IntegerField(
+        min_value=1,
+        widget=forms.HiddenInput,
+    )
+
+
+class ConfirmedStaffRoleForm(StaffResponsibilityConfirmationForm):
+    """Validate a confirmed change of operational role."""
+
+    role = forms.ChoiceField(
+        label="New operational role",
+        choices=Staff.Role.choices,
+    )
+
+
+class ConfirmedStaffTransferForm(StaffResponsibilityConfirmationForm):
+    """Validate a confirmed transfer to an available building."""
+
+    building = StaffDirectoryBuildingChoiceField(
+        label="Destination building",
+        queryset=Building.objects.none(),
+        empty_label="Select a destination building",
+    )
+
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["building"].queryset = buildings
+        
+class StaffLifecycleConfirmationForm(
+    StaffResponsibilityConfirmationForm
+):
+    """Validate the complete staff state displayed before confirmation."""
+
+    expected_profile_status = forms.ChoiceField(
+        choices=Staff.Status.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_account_status = forms.ChoiceField(
+        choices=User.AccountStatus.choices,
+        widget=forms.HiddenInput,
+    )
+
+    expected_is_active = forms.TypedChoiceField(
+        choices=[
+            ("1", "Enabled"),
+            ("0", "Disabled"),
+        ],
+        coerce=lambda value: value == "1",
+        widget=forms.HiddenInput,
+    )
+    
+class DeleteStaffIdentityForm(OperationForm):
+    """Require explicit confirmation of the institutional staff ID."""
+
+    confirmation_staff_id = forms.CharField(
+        label="Confirm staff ID",
+        max_length=10,
+        strip=True,
+        help_text=(
+            "Enter the staff ID exactly as displayed "
+            "to confirm permanent deletion."
+        ),
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Enter staff ID",
+                "spellcheck": "false",
+            },
+        ),
+    )  
+  
+class StaffProvisioningForm(InstitutionalProvisioningForm):
+    """Collect the information needed to provision a complete staff identity."""
+
+    staff_id = forms.CharField(
+        label="Staff ID",
+        max_length=10,
+        help_text="Enter the exact institutional staff identifier.",
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "spellcheck": "false",
+            },
+        ),
+    )
+
+    building = StaffDirectoryBuildingChoiceField(
+        label="Assigned building",
+        queryset=Building.objects.none(),
+        empty_label="Select a building",
+        help_text="Only authorized, active buildings are available.",
+    )
+
+    role = forms.ChoiceField(
+        label="Operational role",
+        choices=Staff.Role.choices,
+        initial=Staff.Role.BUILDING_STAFF,
+    )
+
+    field_order = (
+        "staff_id",
+        "date_of_birth",
+        "first_name",
+        "last_name",
+        "middle_name",
+        "gender",
+        "email",
+        "building",
+        "role",
+    )
+
+    def __init__(
+        self,
+        *args,
+        buildings,
+        allow_manager_role: bool = False,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        # The view supplies the actor's authorized building scope.
+        # Inactive buildings must not receive new staff placements.
+        self.fields["building"].queryset = buildings.filter(
+            is_active=True,
+        )
+
+        if not allow_manager_role:
+            self.fields["role"].choices = [
+                (
+                    Staff.Role.BUILDING_STAFF,
+                    Staff.Role.BUILDING_STAFF.label,
+                ),
+            ]
+
+            self.fields["role"].help_text = (
+                "Only global administrators can appoint building managers."
+            )
+              

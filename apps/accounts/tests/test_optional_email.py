@@ -3,6 +3,7 @@
 
 from datetime import date
 
+from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
@@ -87,3 +88,49 @@ class OptionalAccountEmailTests(TestCase):
             )
 
         self.assertIn("email", error.exception.message_dict)
+
+    def test_case_insensitive_duplicate_email_is_rejected(self):
+
+        User.objects.create_student(
+            email="Institution@example.com",
+            date_of_birth=date(2003, 6, 15),
+            password=self.PASSWORD,
+        )
+
+        with self.assertRaises(ValidationError):
+
+            User.objects.create_staff(
+                email="institution@example.com",
+                date_of_birth=date(1995, 5, 10),
+                password=self.PASSWORD,
+            )
+
+    def test_database_rejects_email_duplicates_without_model_validation(self):
+
+        User.objects.create_student(
+            email="Identity@example.com",
+            date_of_birth=date(2003, 6, 15),
+            password=self.PASSWORD,
+        )
+
+        staff_account = User.objects.create_staff(
+            date_of_birth=date(1995, 5, 10),
+            password=self.PASSWORD,
+        )
+
+        # QuerySet.update() bypasses User.save() and full_clean().
+        # The database constraint must independently reject the write.
+        with self.assertRaises(IntegrityError):
+
+            with transaction.atomic():
+
+                User.objects.filter(
+                    pk=staff_account.pk,
+                ).update(
+                    email="identity@example.com",
+                )
+
+        staff_account.refresh_from_db()
+
+        self.assertIsNone(staff_account.email)
+        

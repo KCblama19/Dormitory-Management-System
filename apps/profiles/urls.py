@@ -35,6 +35,7 @@ from apps.profiles.views.student.student_views import (
 
 # Staff views
 from apps.profiles.views.staff.staff_views import (
+    StaffSelfView,
     StaffCreateView,
     StaffDetailView,
     StaffListView,
@@ -42,6 +43,7 @@ from apps.profiles.views.staff.staff_views import (
     StaffRoleView,
     StaffStatusView,
     StaffUpdateView,
+    StaffDeleteView,
 )
 
 # Enrollment views
@@ -95,6 +97,12 @@ from apps.profiles.academic_catalog.program_views import (
     ProgramListView,
     ProgramStatusView,
     ProgramUpdateView,
+)
+
+# Provisioning views
+from apps.profiles.provisioning.views import (
+    StaffCredentialReissueView,
+    StudentCredentialReissueView,
 )
 
 
@@ -349,6 +357,11 @@ urlpatterns = [
         StudentAdmissionConfirmationView.as_view(),
         name="student-admission-confirm",
     ),
+    path(
+        "<int:pk>/reissue-credentials/",
+        StudentCredentialReissueView.as_view(),
+        name="student-reissue-credentials",
+    ),
 
     # Student account operations
     path(
@@ -383,6 +396,11 @@ urlpatterns = [
         "staff/",
         StaffListView.as_view(),
         name="staff-list",
+    ),
+    path(
+        "staff/me/",
+        StaffSelfView.as_view(),
+        name="staff-self",
     ),
     path(
         "staff/new/",
@@ -434,6 +452,26 @@ urlpatterns = [
         StaffStatusView.as_view(action="deactivate"),
         name="staff-deactivate",
     ),
+        path(
+        "staff/<int:pk>/suspend/",
+        StaffStatusView.as_view(action="suspend"),
+        name="staff-suspend",
+    ),
+    path(
+        "staff/<int:pk>/restore/",
+        StaffStatusView.as_view(action="restore"),
+        name="staff-restore",
+    ),
+    path(
+        "staff/<int:pk>/delete/",
+        StaffDeleteView.as_view(),
+        name="staff-delete",
+    ),
+    path(
+        "staff/<int:pk>/reissue-credentials/",
+        StaffCredentialReissueView.as_view(),
+        name="staff-reissue-credentials",
+    ),
 
     # =========================================================
     # ENROLLMENT MANAGEMENT
@@ -451,6 +489,11 @@ urlpatterns = [
         "enrollments/new/",
         EnrollmentCreateView.as_view(),
         name="enrollment-create",
+    ),
+    path(
+    "students/<int:student_pk>/enrollments/new/",
+    EnrollmentCreateView.as_view(),
+    name="student-enrollment-create",
     ),
     path(
         "enrollments/<int:pk>/",

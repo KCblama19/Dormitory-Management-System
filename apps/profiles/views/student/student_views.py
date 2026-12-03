@@ -10,21 +10,31 @@ from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
 from django.core.paginator import Paginator
 from django.urls import reverse
+from django.shortcuts import render
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_variables
+
+from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
-from apps.core.policies import StudentPolicy
+from apps.core.policies import AcademicPolicy, StudentPolicy
 from apps.profiles.student.forms.student_profile_forms import (
     AdminEditStudentProfileForm,
     ChangeStudentEligibilityForm,
-    CreateStudentProfileForm,
     EditStudentProfileForm,
     StudentDirectoryFilterForm,
     ChangeStudentAccountStatusForm,
     DeleteStudentIdentityForm,
+    StudentProvisioningForm,
 )
 from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
+
+from apps.profiles.provisioning.views import (
+    credential_management_context,
+)
 
 
 ADMISSION_ACTIONS = {
@@ -412,6 +422,10 @@ class StudentDetailView(StudentObjectMixin, DetailView):
         context = super().get_context_data(**kwargs)
 
         actor = self.request.user
+        
+        context["can_create_enrollment"] = (
+            AcademicPolicy.can_create_enrollment(actor)
+        )
 
         context["can_manage_student"] = (
             StudentPolicy.can_manage_student(
@@ -536,7 +550,13 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             )
 
             context["deletion_form"] = DeleteStudentIdentityForm()
-            
+        
+        context["credential_reissue"] = (
+            credential_management_context(
+                actor=self.request.user,
+                profile=self.object,
+            )
+        )    
         return context
 
 class StudentFormMixin:
@@ -566,22 +586,83 @@ class StudentFormMixin:
         raise NotImplementedError
 
 
-class StudentCreateView(StudentAdminMixin, StudentFormMixin, FormView):
-    """Link a new student profile to an account that already exists."""
+@method_decorator(never_cache, name="dispatch")
+class StudentCreateView(StudentAdminMixin, FormView):
+    """Provision a complete student identity through one web form."""
 
-    form_class = CreateStudentProfileForm
-    extra_context = {"title": "Add student profile"}
+    template_name = "profiles/students/provision.html"
+    form_class = StudentProvisioningForm
+
+    extra_context = {
+        "title": "Provision student",
+    }
 
     def test_func(self) -> bool:
-        return StudentPolicy.can_create_student(self.request.user)
-
-    def save_student(self, form: BaseForm) -> Student:
-        user = form.cleaned_data["user"]
-        return StudentService.create_student(
-            actor=self.request.user,
-            **form.cleaned_data,
+        return StudentPolicy.can_create_student(
+            self.request.user,
         )
 
+    @sensitive_variables()
+    def form_valid(self, form: BaseForm) -> HttpResponse:
+        """
+        Create the identity and display its temporary credential.
+
+        The plaintext password exists only in this response workflow.
+        It is not stored in the session, messages or redirect URL.
+        """
+
+        try:
+            result = IdentityProvisioningService.provision_student(
+                actor=self.request.user,
+                **form.cleaned_data,
+            )
+
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied(exc.message) from exc
+
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
+
+        except (ConflictError, ValidationError) as exc:
+
+            if isinstance(exc.message, dict):
+
+                for field, errors in exc.message.items():
+                    form.add_error(
+                        field if field in form.fields else None,
+                        errors,
+                    )
+
+            else:
+                form.add_error(None, exc.message)
+
+            return self.form_invalid(form)
+
+        response = render(
+            self.request,
+            "profiles/provisioning/receipt.html",
+            {
+                "title": "Student provisioned successfully",
+                "profile_type": "Student",
+                "full_name": result.profile.full_name,
+                "institutional_id": result.profile.student_id,
+                "temporary_password": result.temporary_password,
+                "profile_url": reverse(
+                    "profiles:student-detail",
+                    kwargs={"pk": result.profile.pk},
+                ),
+                "provision_url": reverse(
+                    "profiles:student-create",
+                ),
+            },
+        )
+
+        # A credential-bearing response must not be cached or indexed.
+        # The never_cache decorator also applies to the entire view.
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Robots-Tag"] = "noindex, nofollow"
+
+        return response
 
 class StudentUpdateView(StudentObjectMixin,StudentFormMixin,
     UpdateView,

@@ -7,15 +7,10 @@
 {% block workspace_breadcrumbs %}
 
     {% if can_manage_student %}
-
         {% url "profiles:student-list" as students_url %}
-
         {% include "includes/breadcrumbs.html" with parent_label="Students" parent_url=students_url current_label=student.full_name only %}
-
     {% else %}
-
         {% include "includes/breadcrumbs.html" with current_label="My profile" only %}
-
     {% endif %}
 
 {% endblock %}
@@ -25,8 +20,7 @@
 
     <div class="dms-profile-layout">
 
-        <!-- Profile section navigation -->
-
+        <!-- Profile section navigation. -->
         <nav
             class="dms-panel dms-profile-navigation p-2"
             aria-label="Student profile sections"
@@ -93,8 +87,7 @@
             {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
 
 
-            <!-- Administrative operations -->
-
+            <!-- Administrative operations. -->
             {% if can_manage_student or can_set_eligibility %}
 
                 {% include "profiles/students/includes/lifecycle_management.html" with student=student can_manage_student=can_manage_student can_set_eligibility=can_set_eligibility admission_actions=admission_actions account_actions=account_actions only %}
@@ -102,87 +95,64 @@
             {% endif %}
 
 
-            <!-- Personal and contact information -->
-
+            <!-- Personal and contact information. -->
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-8">
-
                     {% include "profiles/students/includes/personal_information.html" with student=student only %}
-
                 </div>
 
                 <div class="col-12 col-xl-4">
-
                     {% include "profiles/students/includes/contact_information.html" with student=student only %}
-
                 </div>
 
             </div>
 
 
-            <!-- Authentication and profile readiness -->
-
+            <!-- Authentication and profile readiness. -->
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
-
-                    {% include "profiles/students/includes/account_information.html" with student=student only %}
-
+                    {% include "profiles/students/includes/account_information.html" with student=student credential_reissue=credential_reissue only %}
                 </div>
 
                 <div class="col-12 col-xl-6">
-
                     {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
-
                 </div>
 
             </div>
 
 
-            <!-- Current academic and campus placement -->
-
+            <!-- Current academic and campus placement. -->
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
-
-                    {% include "profiles/students/includes/current_enrollment.html" with current_enrollment=current_enrollment only %}
-
+                    {% include "profiles/students/includes/current_enrollment.html" with student=student current_enrollment=current_enrollment can_create_enrollment=can_create_enrollment only %}
                 </div>
 
                 <div class="col-12 col-xl-6">
-
                     {% include "profiles/students/includes/current_campus.html" with current_campus_assignment=current_campus_assignment only %}
-
                 </div>
 
             </div>
 
 
-            <!-- Historical academic and campus records -->
-
+            <!-- Historical academic and campus records. -->
             <div class="mb-3">
-
                 {% include "profiles/students/includes/enrollment_history.html" with enrollment_page=enrollment_page current_enrollment=current_enrollment %}
-
             </div>
 
             <div class="mb-3">
-
                 {% include "profiles/students/includes/campus_history.html" with campus_page=campus_page current_campus_assignment=current_campus_assignment %}
-
             </div>
 
 
             <!-- Permanent identity removal is deliberately separated
                  from routine administrative operations. -->
-
             {% if can_delete_student %}
 
                 <div class="mt-4">
-
                     {% include "profiles/students/includes/identity_removal.html" with student=student deletion_blockers=deletion_blockers only %}
-
                 </div>
 
             {% endif %}
@@ -193,7 +163,10 @@
 
 
     <!-- Keep confirmation dialogs outside the profile layout. -->
-
     {% include "profiles/students/includes/lifecycle_modals.html" %}
+
+
+    <!-- Shared credential reissue confirmation dialog. -->
+    {% include "profiles/provisioning/includes/credential_reissue_modal.html" with credential_reissue=credential_reissue csrf_token=csrf_token only %}
 
 {% endblock %}
