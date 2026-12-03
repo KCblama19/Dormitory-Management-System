@@ -3,6 +3,7 @@
 from datetime import date
 
 from django.test import Client, TestCase
+from unittest.mock import patch
 from django.urls import reverse
 from django.db import IntegrityError, transaction
 
@@ -859,5 +860,362 @@ class EnrollmentLifecycleTests(TestCase):
             enrollment.enrollment_status,
             StudentEnrollment.EnrollmentStatus.SUSPENDED,
         )
-        
+  
+    # ---------------------------------------------------------
+    # PRIMARY ENROLLMENT MANAGEMENT
+    # ---------------------------------------------------------
+
+    def primary_confirmation(self, enrollment):
+        """Capture the target and existing primary record versions."""
+        enrollment.refresh_from_db()
+
+        current_primary = (
+            StudentEnrollment.objects
+            .for_student(enrollment.student_id)
+            .for_academic_year(enrollment.academic_year_id)
+            .primary_active()
+            .first()
+        )
+
+        return {
+            "expected_updated_at": (
+                enrollment.updated_at.isoformat()
+            ),
+            "expected_primary_id": (
+                current_primary.pk if current_primary else 0
+            ),
+            "expected_primary_updated_at": (
+                current_primary.updated_at.isoformat()
+                if current_primary
+                else ""
+            ),
+        }
+
+    def test_non_primary_enrollment_displays_primary_action(self):
+        primary = self.create_enrollment()
+        target = self.create_enrollment(is_primary=False)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url(target),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["can_set_primary"])
+
+        self.assertEqual(
+            response.context["current_primary"],
+            primary,
+        )
+
+        self.assertContains(
+            response,
+            'id="setPrimaryEnrollmentModal"',
+            count=1,
+        )
+
+    def test_existing_primary_does_not_display_primary_action(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertFalse(response.context["can_set_primary"])
+
+        self.assertNotContains(
+            response,
+            'id="setPrimaryEnrollmentModal"',
+        )
+
+    def test_primary_enrollment_can_be_designated(self):
+        enrollment = self.create_enrollment(is_primary=False)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "set-primary"),
+            self.primary_confirmation(enrollment),
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(enrollment),
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertTrue(enrollment.is_primary)
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_primary_replacement_preserves_both_enrollments(self):
+        original = self.create_enrollment()
+        replacement = self.create_enrollment(is_primary=False)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(replacement, "set-primary"),
+            self.primary_confirmation(replacement),
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(replacement),
+        )
+
+        original.refresh_from_db()
+        replacement.refresh_from_db()
+
+        self.assertFalse(original.is_primary)
+        self.assertTrue(replacement.is_primary)
+
+        for enrollment in (original, replacement):
+            self.assertEqual(
+                enrollment.enrollment_status,
+                StudentEnrollment.EnrollmentStatus.ACTIVE,
+            )
+
+            self.assertIsNone(enrollment.end_date)
+
+        self.assertEqual(
+            StudentEnrollment.objects
+            .for_student(self.student)
+            .for_academic_year(self.academic_year)
+            .primary_active()
+            .count(),
+            1,
+        )
+
+    def test_primary_replacement_does_not_affect_other_years(self):
+        original = self.create_enrollment()
+        replacement = self.create_enrollment(is_primary=False)
+
+        later_year = AcademicYear.objects.create(
+            name="2027/2028",
+            start_date=date(2027, 9, 1),
+            end_date=date(2028, 8, 31),
+            is_active=True,
+            is_current=False,
+        )
+
+        later_enrollment = EnrollmentService.create_enrollment(
+            actor=self.admin,
+            student=self.student,
+            program=self.program,
+            academic_year=later_year,
+            start_date=date(2027, 9, 1),
+            year_of_study=2,
+        )
+
+        EnrollmentService.set_primary_enrollment(
+            actor=self.admin,
+            enrollment=replacement,
+        )
+
+        original.refresh_from_db()
+        replacement.refresh_from_db()
+        later_enrollment.refresh_from_db()
+
+        self.assertFalse(original.is_primary)
+        self.assertTrue(replacement.is_primary)
+        self.assertTrue(later_enrollment.is_primary)
+
+    def test_non_active_enrollment_cannot_become_primary(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        with self.assertRaises(ValidationError):
+            EnrollmentService.set_primary_enrollment(
+                actor=self.admin,
+                enrollment=enrollment,
+            )
+
+        enrollment.refresh_from_db()
+        self.assertFalse(enrollment.is_primary)
+
+    def test_primary_replacement_requires_confirmation(self):
+        enrollment = self.create_enrollment(is_primary=False)
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "set-primary"),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The enrollment confirmation is missing or invalid",
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertFalse(enrollment.is_primary)
+
+    def test_primary_confirmation_rejects_changed_target(self):
+        target = self.create_enrollment(is_primary=False)
+
+        confirmation = self.primary_confirmation(target)
+
+        EnrollmentService.update_enrollment(
+            actor=self.admin,
+            enrollment=target,
+            program=self.program,
+            start_date=target.start_date,
+            expected_graduation_date=None,
+            year_of_study=2,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(target, "set-primary"),
+            confirmation,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The selected enrollment has changed.",
+        )
+
+        target.refresh_from_db()
+
+        self.assertFalse(target.is_primary)
+        self.assertEqual(target.year_of_study, 2)
+
+    def test_primary_confirmation_rejects_changed_existing_primary(self):
+        original = self.create_enrollment()
+        target = self.create_enrollment(is_primary=False)
+        competing = self.create_enrollment(is_primary=False)
+
+        confirmation = self.primary_confirmation(target)
+
+        # Another administrator changes the primary enrollment
+        # without modifying the original confirmation's target.
+        EnrollmentService.set_primary_enrollment(
+            actor=self.admin,
+            enrollment=competing,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(target, "set-primary"),
+            confirmation,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The primary enrollment has changed",
+        )
+
+        original.refresh_from_db()
+        target.refresh_from_db()
+        competing.refresh_from_db()
+
+        self.assertFalse(original.is_primary)
+        self.assertFalse(target.is_primary)
+        self.assertTrue(competing.is_primary)
+
+    def test_primary_confirmation_rejects_newly_created_primary(self):
+        target = self.create_enrollment(is_primary=False)
+
+        confirmation = self.primary_confirmation(target)
+
+        self.assertEqual(
+            confirmation["expected_primary_id"],
+            0,
+        )
+
+        new_primary = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(target, "set-primary"),
+            confirmation,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The primary enrollment has changed",
+        )
+
+        target.refresh_from_db()
+        new_primary.refresh_from_db()
+
+        self.assertFalse(target.is_primary)
+        self.assertTrue(new_primary.is_primary)
+
+    def test_primary_replacement_rolls_back_on_failure(self):
+        original = self.create_enrollment()
+        replacement = self.create_enrollment(is_primary=False)
+
+        # Simulate validation failure after releasing the original
+        # primary but before successfully promoting its replacement.
+        with patch.object(
+            EnrollmentService,
+            "_save",
+            side_effect=ValidationError(
+                "Simulated enrollment validation failure.",
+            ),
+        ):
+            with self.assertRaises(ValidationError):
+                EnrollmentService.set_primary_enrollment(
+                    actor=self.admin,
+                    enrollment=replacement,
+                )
+
+        original.refresh_from_db()
+        replacement.refresh_from_db()
+
+        self.assertTrue(original.is_primary)
+        self.assertFalse(replacement.is_primary)
+
+    def test_student_cannot_designate_primary_enrollment(self):
+        enrollment = self.create_enrollment(is_primary=False)
+
+        user = self.student.user
+        user.is_claimed = True
+        user.save(update_fields=["is_claimed"])
+
+        self.client.force_login(user)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertFalse(response.context["can_set_primary"])
+
+        self.assertNotContains(
+            response,
+            'id="setPrimaryEnrollmentModal"',
+        )
+
+        response = self.client.post(
+            self.operation_url(enrollment, "set-primary"),
+            self.primary_confirmation(enrollment),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        enrollment.refresh_from_db()
+        self.assertFalse(enrollment.is_primary)
+              
                         

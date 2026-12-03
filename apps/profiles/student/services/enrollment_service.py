@@ -89,6 +89,76 @@ class EnrollmentService:
 
         return EnrollmentService._save(enrollment)
     
+    
+    @staticmethod
+    @transaction.atomic
+    def create_progression(
+        *,
+        actor: User,
+        source_enrollment: StudentEnrollment,
+        program: Program,
+        academic_year: AcademicYear,
+        start_date: date,
+        expected_graduation_date: date | None = None,
+        year_of_study: int | None = None,
+        is_primary: bool = True,
+    ) -> StudentEnrollment:
+        """
+        Register an enrollment for a later academic year.
+
+        The source enrollment identifies the student and earlier
+        academic period. It is not modified or automatically closed.
+        """
+        if not AcademicPolicy.can_create_enrollment(actor):
+            raise PermissionDenied(
+                "You do not have permission to create academic enrollments."
+            )
+
+        source = EnrollmentService._lock_enrollment(
+            source_enrollment,
+        )
+
+        # Historical source years may be inactive, while the
+        # destination year must be available for new enrollments.
+        source_year = AcademicYearService.lock_for_reference(
+            source.academic_year,
+        )
+
+        target_year = AcademicYearService.lock_for_reference(
+            academic_year,
+            require_active=True,
+        )
+
+        if target_year.start_date <= source_year.start_date:
+            raise ValidationError({
+                "academic_year": [
+                    "Select an academic year after the source enrollment's "
+                    "academic year.",
+                ],
+            })
+
+        if start_date <= source.start_date:
+            raise ValidationError({
+                "start_date": [
+                    "The new enrollment must start after the "
+                    "source enrollment's start date.",
+                ],
+            })
+
+        # Reuse the normal creation operation so catalog validation,
+        # authorization and primary uniqueness remain centralized.
+        return EnrollmentService.create_enrollment(
+            actor=actor,
+            student=source.student,
+            program=program,
+            academic_year=target_year,
+            start_date=start_date,
+            expected_graduation_date=expected_graduation_date,
+            year_of_study=year_of_study,
+            is_primary=is_primary,
+            require_active_year=True,
+        )
+        
     @staticmethod
     @transaction.atomic
     def update_enrollment(
@@ -320,29 +390,117 @@ class EnrollmentService:
         
     @staticmethod
     @transaction.atomic
-    def set_primary_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
-        """Replace the active primary enrollment for a student's academic year."""
-        if not AcademicPolicy.can_set_primary_enrollment(actor, enrollment):
-            raise PermissionDenied("You do not have permission to set the primary enrollment.")
+    def set_primary_enrollment(
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        expected_updated_at: datetime | None = None,
+        expected_primary_id: int | None = None,
+        expected_primary_updated_at: datetime | None = None,
+    ) -> StudentEnrollment:
+        """
+        Designate an active enrollment as primary for its academic year.
 
+        Confirm both the target enrollment and the primary enrollment
+        that the administrator expects to replace.
+
+        An expected_primary_id of zero explicitly means that the
+        administrator reviewed a record with no existing primary.
+        """
+        if not AcademicPolicy.can_set_primary_enrollment(
+            actor,
+            enrollment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to set the primary enrollment."
+            )
+
+        # All enrollment mutations for a student acquire the student
+        # lock before locking individual enrollment records.
         enrollment = EnrollmentService._lock_enrollment(enrollment)
-        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
-            raise ValidationError("Only active enrollments can be primary.")
+
+        if (
+            enrollment.enrollment_status
+            != StudentEnrollment.EnrollmentStatus.ACTIVE
+        ):
+            raise ValidationError(
+                "Only active enrollments can be primary."
+            )
+
+        current_primary = (
+            StudentEnrollment.objects
+            .for_student(enrollment.student_id)
+            .for_academic_year(enrollment.academic_year_id)
+            .primary_active()
+            .select_for_update()
+            .first()
+        )
+
+        confirmation_supplied = any(
+            value is not None
+            for value in (
+                expected_updated_at,
+                expected_primary_id,
+                expected_primary_updated_at,
+            )
+        )
+
+        if confirmation_supplied:
+            if (
+                expected_updated_at is None
+                or expected_primary_id is None
+            ):
+                raise ValidationError(
+                    "A complete primary enrollment confirmation is required."
+                )
+
+            if enrollment.updated_at != expected_updated_at:
+                raise ConflictError(
+                    "The selected enrollment has changed. "
+                    "Review its current information before continuing."
+                )
+
+            current_primary_id = (
+                current_primary.pk if current_primary else 0
+            )
+
+            current_primary_version = (
+                current_primary.updated_at
+                if current_primary
+                else None
+            )
+
+            if (
+                current_primary_id != expected_primary_id
+                or current_primary_version
+                != expected_primary_updated_at
+            ):
+                raise ConflictError(
+                    "The primary enrollment has changed since "
+                    "you opened the confirmation. Review the "
+                    "current primary enrollment before continuing."
+                )
+
         if enrollment.is_primary:
             return enrollment
 
-        primary_enrollments = (
-            StudentEnrollment.objects.for_student(enrollment.student_id)
-            .for_academic_year(enrollment.academic_year_id)
-            .primary_active()
-        )
-        primary_enrollments.exclude(pk=enrollment.pk).update(
-            is_primary=False, updated_at=timezone.now(),
-        )
+        # Release the old primary designation before promoting the
+        # target, preserving the conditional unique constraint.
+        if current_primary is not None:
+            current_primary.is_primary = False
+
+            current_primary.save(
+                update_fields=["is_primary", "updated_at"],
+            )
 
         enrollment.is_primary = True
-        return EnrollmentService._save(enrollment, ("is_primary",))
 
+        return EnrollmentService._save(
+            enrollment,
+            ("is_primary",),
+        )
+        
+        
     @staticmethod
     def _check_program_available(program: Program) -> Program:
         """Lock the academic catalog until enrollment is persisted."""

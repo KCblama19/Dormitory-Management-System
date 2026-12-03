@@ -129,6 +129,57 @@ class CreateEnrollmentForm(EnrollmentForm):
         self.initial["student"] = student.pk
 
 
+class EnrollmentProgressionForm(CreateEnrollmentForm):
+    """
+    Register a later academic enrollment using an existing record
+    as the student's academic reference.
+    """
+
+    def __init__(
+        self,
+        *args,
+        source_enrollment: StudentEnrollment,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        self.source_enrollment = source_enrollment
+
+        self.fields["academic_year"].queryset = (
+            AcademicYear.objects.active()
+            .filter(
+                start_date__gt=(
+                    source_enrollment.academic_year.start_date
+                ),
+            )
+            .order_by("start_date")
+        )
+
+        self.fields["academic_year"].help_text = (
+            "Select an active academic year after the source "
+            "enrollment's academic year."
+        )
+
+        self.fields["year_of_study"].help_text = (
+            "Enter the student's actual year of study. "
+            "Progression does not automatically increment this value."
+        )
+
+        if not self.is_bound:
+            self.initial["academic_year"] = (
+                self.fields["academic_year"].queryset
+                .values_list("pk", flat=True)
+                .first()
+            )
+
+            if self.fields["program"].queryset.filter(
+                pk=source_enrollment.program_id,
+            ).exists():
+                self.initial["program"] = (
+                    source_enrollment.program_id
+                )
+                
+                
 class UpdateEnrollmentForm(OperationForm):
     """Edit program and timeline details after enrollment creation."""
 
@@ -239,6 +290,51 @@ class EnrollmentStatusConfirmationForm(OperationForm):
         required=True,
     )
 
+
+class PrimaryEnrollmentConfirmationForm(
+    EnrollmentStatusConfirmationForm,
+):
+    """
+    Capture the target enrollment and the current primary record
+    reviewed by the administrator.
+    """
+
+    expected_primary_id = forms.IntegerField(
+        min_value=0,
+        required=True,
+        widget=forms.HiddenInput(),
+    )
+
+    expected_primary_updated_at = forms.DateTimeField(
+        required=False,
+        widget=forms.HiddenInput(),
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        primary_id = cleaned_data.get("expected_primary_id")
+        primary_version = cleaned_data.get(
+            "expected_primary_updated_at",
+        )
+
+        if primary_id is None:
+            return cleaned_data
+
+        if primary_id > 0 and primary_version is None:
+            self.add_error(
+                "expected_primary_updated_at",
+                "The existing primary enrollment confirmation is required.",
+            )
+
+        elif primary_id == 0 and primary_version is not None:
+            self.add_error(
+                "expected_primary_updated_at",
+                "The primary enrollment confirmation is inconsistent.",
+            )
+
+        return cleaned_data
+    
 
 class EnrollmentClosureConfirmationForm(EnrollmentEndForm):
     """Confirm completion or withdrawal with an effective end date."""

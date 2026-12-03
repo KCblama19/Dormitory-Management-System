@@ -21,6 +21,8 @@ from apps.profiles.student.forms.enrollment_forms import (
     EnrollmentClosureConfirmationForm,
     EnrollmentStatusConfirmationForm,
     UpdateEnrollmentForm,
+    PrimaryEnrollmentConfirmationForm,
+    EnrollmentProgressionForm,
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.services.enrollment_service import EnrollmentService
@@ -226,6 +228,45 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
                 ENROLLMENT_LIFECYCLE_ACTIONS[key]
                 for key in action_keys
             ]
+            
+        context["can_set_primary"] = (
+            AcademicPolicy.can_set_primary_enrollment(
+                actor,
+                enrollment,
+            )
+            and enrollment.enrollment_status
+            == StudentEnrollment.EnrollmentStatus.ACTIVE
+            and not enrollment.is_primary
+        )
+
+        context["current_primary"] = None
+        context["expected_primary_id"] = 0
+        context["expected_primary_updated_at"] = ""
+
+        if context["can_set_primary"]:
+            current_primary = (
+                StudentEnrollment.objects
+                .for_student(enrollment.student_id)
+                .for_academic_year(enrollment.academic_year_id)
+                .primary_active()
+                .select_related("program")
+                .first()
+            )
+
+            context["current_primary"] = current_primary
+
+            if current_primary is not None:
+                context["expected_primary_id"] = (
+                    current_primary.pk
+                )
+
+                context["expected_primary_updated_at"] = (
+                    current_primary.updated_at.isoformat()
+                )
+                
+        context["can_create_progression"] = (
+            AcademicPolicy.can_create_enrollment(actor)
+        )
 
         return context
     
@@ -376,6 +417,87 @@ class EnrollmentCreateView(EnrollmentFormView):
             f"{profile_url}#academic-information",
         )
 
+
+class EnrollmentProgressionView(EnrollmentCreateView):
+    """
+    Create a later academic enrollment without modifying
+    the student's previous academic record.
+    """
+
+    form_class = EnrollmentProgressionForm
+
+    extra_context = {
+        "title": "Add next academic enrollment",
+    }
+
+    @cached_property
+    def source_enrollment(self) -> StudentEnrollment:
+        """Resolve the source record after administrative authorization."""
+        return get_object_or_404(
+            StudentEnrollment.objects.select_related(
+                "student",
+                "program",
+                "academic_year",
+            ),
+            pk=self.kwargs["pk"],
+        )
+
+    @cached_property
+    def student(self) -> Student:
+        """Keep progression bound to the source record's student."""
+        return self.source_enrollment.student
+
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+
+        kwargs["source_enrollment"] = self.source_enrollment
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["source_enrollment"] = self.source_enrollment
+
+        context["cancel_url"] = reverse(
+            "profiles:enrollment-detail",
+            kwargs={"pk": self.source_enrollment.pk},
+        )
+
+        return context
+
+    def save_enrollment(
+        self,
+        form: BaseForm,
+    ) -> StudentEnrollment:
+        data = form.cleaned_data.copy()
+
+        # Ownership is determined by the source enrollment,
+        # never by a submitted student identifier.
+        data.pop("student", None)
+
+        return EnrollmentService.create_progression(
+            actor=self.request.user,
+            source_enrollment=self.source_enrollment,
+            **data,
+        )
+
+    def enrollment_saved(
+        self,
+        enrollment: StudentEnrollment,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "The next academic enrollment has been created. "
+            "The previous enrollment remains unchanged.",
+        )
+
+        return redirect(
+            "profiles:enrollment-detail",
+            pk=enrollment.pk,
+        )
+        
+
 class EnrollmentTargetMixin:
     """Resolve the enrollment identified by the URL after authorization."""
 
@@ -510,17 +632,19 @@ class EnrollmentStatusView(EnrollmentAdminMixin, View):
 
         # Primary enrollment confirmation is implemented separately
         # during the next milestone. Preserve its existing contract.
-        if self.action == "set-primary":
-            data = {}
+        form_class = (
+            PrimaryEnrollmentConfirmationForm
+            if self.action == "set-primary"
+            else self.form_class
+        )
 
-        else:
-            form = self.form_class(request.POST)
+        form = form_class(request.POST)
 
-            if not form.is_valid():
-                self.add_form_errors(request, form)
-                return self.redirect_to_enrollment(enrollment)
+        if not form.is_valid():
+            self.add_form_errors(request, form)
+            return self.redirect_to_enrollment(enrollment)
 
-            data = form.cleaned_data
+        data = form.cleaned_data
 
         try:
             operation(
@@ -566,7 +690,11 @@ class EnrollmentStatusView(EnrollmentAdminMixin, View):
     ) -> None:
         """Display readable validation feedback after redirecting."""
         for field_name, errors in form.errors.items():
-            if field_name == "expected_updated_at":
+            if field_name in {
+                "expected_updated_at",
+                "expected_primary_id",
+                "expected_primary_updated_at",
+            }:
                 messages.error(
                     request,
                     "The enrollment confirmation is missing or invalid. "

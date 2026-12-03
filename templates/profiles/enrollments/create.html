@@ -37,6 +37,55 @@
 
     </header>
 
+    {% if source_enrollment %}
+
+        <section class="dms-panel dms-form-shell mb-3">
+
+            <div class="dms-panel-header">
+
+                <div>
+                    <h2 class="dms-panel-title">
+                        Previous enrollment
+                    </h2>
+
+                    <p class="dms-panel-description">
+                        This record will remain unchanged.
+                    </p>
+                </div>
+
+            </div>
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                <dl class="row g-3 mb-3">
+
+                    {% include "includes/detail_field.html" with label="Academic year" value=source_enrollment.academic_year.name only %}
+
+                    {% include "includes/detail_field.html" with label="Program" value=source_enrollment.program.name only %}
+
+                    {% include "includes/detail_field.html" with label="Year of study" value=source_enrollment.year_of_study|default:"Not specified" only %}
+
+                    {% include "includes/detail_field.html" with label="Enrollment status" value=source_enrollment.get_enrollment_status_display only %}
+
+                </dl>
+
+                <div class="d-flex align-items-start gap-2 small text-muted">
+
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+                    <p class="mb-0">
+                        A separate academic record will be created for
+                        the selected later academic year. The previous
+                        record will not be automatically completed.
+                    </p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    {% endif %}
 
     <div class="dms-form-shell">
 

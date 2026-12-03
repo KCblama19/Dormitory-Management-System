@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import AnonymousUser
@@ -84,13 +84,32 @@ class EnrollmentViewTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 405)
 
-    def test_admin_post_passes_actor_and_enrollment_to_the_service(self) -> None:
-        url = reverse("profiles:enrollment-set-primary", args=[1])
-        request = self.factory.post(url)
+    def test_admin_post_passes_actor_and_enrollment_to_the_service(self):
+        url = reverse(
+            "profiles:enrollment-set-primary",
+            args=[1],
+        )
+
+        version = datetime(
+            2026, 12, 1, 10, 0,
+            tzinfo=timezone.utc,
+        )
+
+        request = self.factory.post(
+            url,
+            {
+                "expected_updated_at": version.isoformat(),
+                "expected_primary_id": "0",
+                "expected_primary_updated_at": "",
+            },
+        )
+
         request.user = account(User.AccountType.ADMIN)
         request._messages = CookieStorage(request)
+
         enrollment = StudentEnrollment(pk=1)
         operation = Mock(return_value=enrollment)
+
         with (
             patch(
                 "apps.profiles.views.student.enrollment_views.get_object_or_404",
@@ -98,16 +117,36 @@ class EnrollmentViewTests(SimpleTestCase):
             ),
             patch.dict(
                 EnrollmentStatusView.operations,
-                {"set-primary": (operation, "Primary enrollment updated.")},
+                {
+                    "set-primary": (
+                        operation,
+                        "Primary enrollment updated.",
+                    ),
+                },
             ),
         ):
-            response = resolve(url).func(request, pk=1)
+            response = resolve(url).func(
+                request,
+                pk=1,
+            )
 
-        operation.assert_called_once_with(actor=request.user, enrollment=enrollment)
-        self.assertRedirects(
-            response, reverse("profiles:enrollment-detail", args=[1]), fetch_redirect_response=False
+        operation.assert_called_once_with(
+            actor=request.user,
+            enrollment=enrollment,
+            expected_updated_at=version,
+            expected_primary_id=0,
+            expected_primary_updated_at=None,
         )
 
+        self.assertRedirects(
+            response,
+            reverse(
+                "profiles:enrollment-detail",
+                args=[1],
+            ),
+            fetch_redirect_response=False,
+        )
+        
     def test_update_form_excludes_ownership_and_lifecycle_fields(self) -> None:
         self.assertEqual(
             set(UpdateEnrollmentForm.base_fields),

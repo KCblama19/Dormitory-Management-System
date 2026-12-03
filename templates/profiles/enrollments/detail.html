@@ -33,7 +33,11 @@
                 href="{{ profile_url }}"
                 class="btn btn-outline-secondary"
             >
-                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>
+                <i
+                    class="bi bi-arrow-left me-1"
+                    aria-hidden="true"
+                ></i>
+
                 Student profile
             </a>
 
@@ -43,8 +47,28 @@
                     href="{% url 'profiles:enrollment-update' enrollment.pk %}"
                     class="btn btn-primary"
                 >
-                    <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>
+                    <i
+                        class="bi bi-pencil-square me-1"
+                        aria-hidden="true"
+                    ></i>
+
                     Correct enrollment
+                </a>
+
+            {% endif %}
+
+            {% if can_create_progression %}
+
+                <a
+                    href="{% url 'profiles:enrollment-progress' enrollment.pk %}"
+                    class="btn btn-outline-primary"
+                >
+                    <i
+                        class="bi bi-arrow-right-circle me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Add next academic enrollment
                 </a>
 
             {% endif %}
@@ -101,7 +125,10 @@
 
                 <div class="alert alert-warning mt-4 mb-0">
 
-                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                    <i
+                        class="bi bi-info-circle me-1"
+                        aria-hidden="true"
+                    ></i>
 
                     This program is no longer available for new
                     enrollments. The existing academic record is
@@ -231,6 +258,18 @@
         </div>
 
     </section>
+
+
+    <!-- Primary enrollment management. -->
+
+    {% if can_set_primary %}
+
+        {% include "profiles/enrollments/includes/primary_management.html" with enrollment=enrollment current_primary=current_primary expected_updated_at=expected_updated_at expected_primary_id=expected_primary_id expected_primary_updated_at=expected_primary_updated_at csrf_token=csrf_token only %}
+
+    {% endif %}
+
+
+    <!-- Enrollment lifecycle management. -->
 
     {% if can_manage_lifecycle %}
 
