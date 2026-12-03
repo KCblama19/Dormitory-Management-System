@@ -491,6 +491,11 @@ urlpatterns = [
         name="enrollment-create",
     ),
     path(
+    "students/<int:student_pk>/enrollments/new/",
+    EnrollmentCreateView.as_view(),
+    name="student-enrollment-create",
+    ),
+    path(
         "enrollments/<int:pk>/",
         EnrollmentDetailView.as_view(),
         name="enrollment-detail",

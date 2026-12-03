@@ -18,7 +18,7 @@ from django.views.decorators.debug import sensitive_variables
 from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
-from apps.core.policies import StudentPolicy
+from apps.core.policies import AcademicPolicy, StudentPolicy
 from apps.profiles.student.forms.student_profile_forms import (
     AdminEditStudentProfileForm,
     ChangeStudentEligibilityForm,
@@ -422,6 +422,10 @@ class StudentDetailView(StudentObjectMixin, DetailView):
         context = super().get_context_data(**kwargs)
 
         actor = self.request.user
+        
+        context["can_create_enrollment"] = (
+            AcademicPolicy.can_create_enrollment(actor)
+        )
 
         context["can_manage_student"] = (
             StudentPolicy.can_manage_student(

@@ -127,7 +127,7 @@
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/students/includes/current_enrollment.html" with current_enrollment=current_enrollment only %}
+                    {% include "profiles/students/includes/current_enrollment.html" with student=student current_enrollment=current_enrollment can_create_enrollment=can_create_enrollment only %}
                 </div>
 
                 <div class="col-12 col-xl-6">

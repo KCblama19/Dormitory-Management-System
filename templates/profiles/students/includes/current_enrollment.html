@@ -8,18 +8,43 @@
     <div class="dms-panel-header">
 
         <div>
+
             <h2
                 class="dms-panel-title"
                 id="academic-information-heading"
             >
-                <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>
+                <i
+                    class="bi bi-mortarboard me-2"
+                    aria-hidden="true"
+                ></i>
+
                 Current enrollment
             </h2>
 
             <p class="dms-panel-description">
                 Primary active enrollment for the current academic year.
             </p>
+
         </div>
+
+
+        {% if can_create_enrollment %}
+
+            <a
+                href="{% url 'profiles:student-enrollment-create' student.pk %}"
+                class="btn btn-sm btn-outline-primary flex-shrink-0"
+            >
+
+                <i
+                    class="bi bi-plus-lg me-1"
+                    aria-hidden="true"
+                ></i>
+
+                Add enrollment
+
+            </a>
+
+        {% endif %}
 
     </div>
 

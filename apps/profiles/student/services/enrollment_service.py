@@ -34,28 +34,46 @@ class EnrollmentService:
         year_of_study: int | None = None,
         is_primary: bool = True,
         enrollment_status: str = StudentEnrollment.EnrollmentStatus.ACTIVE,
+        require_active_year: bool = False,
     ) -> StudentEnrollment:
-        """Create an enrollment using the supplied initial academic state."""
+        """
+        Create an academic enrollment for an existing student.
+
+        Ordinary enrollment workflows may require an active academic
+        year. Historical record operations retain the ability to
+        reference an inactive year.
+
+        The student and academic references remain locked until the
+        enrollment is persisted.
+        """
         if not AcademicPolicy.can_create_enrollment(actor):
-            raise PermissionDenied("You do not have permission to create enrollments.")
+            raise PermissionDenied(
+                "You do not have permission to create enrollments."
+            )
 
         EnrollmentService._lock_student(student.pk)
 
         academic_year = AcademicYearService.lock_for_reference(
             academic_year,
+            require_active=require_active_year,
         )
 
         program = EnrollmentService._check_program_available(program)
 
         if (
             is_primary
-            and enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE
-            and StudentEnrollment.objects.for_student(student)
+            and enrollment_status
+            == StudentEnrollment.EnrollmentStatus.ACTIVE
+            and StudentEnrollment.objects
+            .for_student(student)
             .for_academic_year(academic_year)
             .primary_active()
             .exists()
         ):
-            raise ConflictError("The student already has a primary active enrollment for this year.")
+            raise ConflictError(
+                "The student already has a primary active "
+                "enrollment for this year."
+            )
 
         enrollment = StudentEnrollment(
             student=student,
@@ -68,8 +86,9 @@ class EnrollmentService:
             is_primary=is_primary,
             enrollment_status=enrollment_status,
         )
-        return EnrollmentService._save(enrollment)
 
+        return EnrollmentService._save(enrollment)
+    
     @staticmethod
     @transaction.atomic
     def update_enrollment(

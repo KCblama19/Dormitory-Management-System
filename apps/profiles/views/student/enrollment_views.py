@@ -8,7 +8,9 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView
+from django.urls import reverse
 
+from apps.profiles.student.models.student_models import Student
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.enrollment_forms import (
@@ -87,25 +89,124 @@ class EnrollmentFormView(EnrollmentAdminMixin, FormView):
                 form.add_error(None, exc.message)
             return self.form_invalid(form)
 
-        return redirect("profiles:enrollment-detail", pk=enrollment.pk)
-
+        return self.enrollment_saved(enrollment)
+    
+    def enrollment_saved(
+        self,
+        enrollment: StudentEnrollment,
+    ) -> HttpResponse:
+        """Choose the destination after a successful enrollment write."""
+        return redirect(
+            "profiles:enrollment-detail",
+            pk=enrollment.pk,
+        )
+        
     def save_enrollment(self, form: BaseForm) -> StudentEnrollment:
         """Run the service operation implemented by the concrete view."""
         raise NotImplementedError
 
 
 class EnrollmentCreateView(EnrollmentFormView):
-    """Create an enrollment from its academic details and initial status."""
+    """
+    Register an active academic enrollment.
 
+    The same view supports both global enrollment creation and
+    creation directly from an existing student's profile.
+    """
+
+    template_name = "profiles/enrollments/create.html"
     form_class = CreateEnrollmentForm
-    extra_context = {"title": "Add enrollment"}
+
+    extra_context = {
+        "title": "Add enrollment",
+    }
 
     def test_func(self) -> bool:
-        return AcademicPolicy.can_create_enrollment(self.request.user)
+        return AcademicPolicy.can_create_enrollment(
+            self.request.user,
+        )
 
-    def save_enrollment(self, form: BaseForm) -> StudentEnrollment:
-        return EnrollmentService.create_enrollment(actor=self.request.user, **form.cleaned_data)
+    @cached_property
+    def student(self) -> Student | None:
+        """
+        Resolve the student identified by the profile-scoped route.
 
+        This property is accessed after the view's authorization check.
+        """
+        student_pk = self.kwargs.get("student_pk")
+
+        if student_pk is None:
+            return None
+
+        return get_object_or_404(
+            Student,
+            pk=student_pk,
+        )
+
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+        kwargs["student"] = self.student
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["selected_student"] = self.student
+
+        if self.student is not None:
+            context["cancel_url"] = (
+                reverse(
+                    "profiles:student-detail",
+                    kwargs={"pk": self.student.pk},
+                )
+                + "#academic-information"
+            )
+        else:
+            context["cancel_url"] = reverse(
+                "profiles:student-list",
+            )
+
+        return context
+
+    def save_enrollment(
+        self,
+        form: BaseForm,
+    ) -> StudentEnrollment:
+        """Create the enrollment through the shared domain service."""
+        data = form.cleaned_data.copy()
+
+        if self.student is not None:
+            # The route, rather than the submitted form, determines
+            # ownership of a profile-scoped enrollment.
+            data["student"] = self.student
+
+        return EnrollmentService.create_enrollment(
+            actor=self.request.user,
+            enrollment_status=(
+                StudentEnrollment.EnrollmentStatus.ACTIVE
+            ),
+            require_active_year=True,
+            **data,
+        )
+
+    def enrollment_saved(
+        self,
+        enrollment: StudentEnrollment,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Academic enrollment created successfully.",
+        )
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": enrollment.student_id},
+        )
+
+        return redirect(
+            f"{profile_url}#academic-information",
+        )
 
 class EnrollmentTargetMixin:
     """Resolve the enrollment identified by the URL after authorization."""
