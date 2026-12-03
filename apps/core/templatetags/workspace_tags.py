@@ -117,8 +117,9 @@ def get_workspace_navigation(context: Context) -> dict:
         ),
         "show_students": BasePolicy.is_global_admin(actor),
 
-        "students_active": current_view.startswith(
-            "profiles:student-"
+        "students_active": (
+            current_view.startswith("profiles:student-")
+            and current_view != "profiles:student-enrollment-create"
         ),
 
         "students_current": (
@@ -153,6 +154,20 @@ def get_workspace_navigation(context: Context) -> dict:
         "my_staff_profile_current": own_staff_detail,
 
         "my_staff_profile_active": staff_self_route or own_staff_detail,
+        
+        "show_enrollments": (
+            AcademicPolicy.can_view_enrollment(actor)
+        ),
+
+        "enrollments_current": (
+            current_view == "profiles:enrollment-list"
+        ),
+
+        "enrollments_active": (
+            current_view.startswith("profiles:enrollment-")
+            or current_view == "profiles:student-enrollment-create"
+        ),
+        
     }
 
     # I use the existing policies rather than checking Django's

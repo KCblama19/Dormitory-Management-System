@@ -1,10 +1,13 @@
 {% comment %}
-    Navigation is render using the context prepared by the
+    Render navigation using the context prepared by the
     workspace template tag.
 
     Only integrated destinations are included here.
-    Visibility does not replace server-side authorization.
+    Navigation visibility does not replace server-side authorization.
 {% endcomment %}
+
+
+<!-- Personal workspace navigation. -->
 
 <div class="dms-nav-group">
 
@@ -20,8 +23,10 @@
         {% endif %}
     >
         <i class="bi bi-grid" aria-hidden="true"></i>
+
         <span>Overview</span>
     </a>
+
 
     {% if workspace_nav.show_my_profile %}
 
@@ -35,7 +40,10 @@
             {% endif %}
         >
 
-            <i class="bi bi-person-circle" aria-hidden="true"></i>
+            <i
+                class="bi bi-person-circle"
+                aria-hidden="true"
+            ></i>
 
             <span>My profile</span>
 
@@ -43,15 +51,52 @@
 
     {% endif %}
 
+
+    {% comment %}
+        Students can access their own academic enrollment records.
+        Administrators receive a separate enrollment directory link
+        within the People navigation group.
+    {% endcomment %}
+
+    {% if workspace_nav.show_enrollments and not workspace_nav.show_students %}
+
+        <a
+            href="{% url 'profiles:enrollment-list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.enrollments_current %}
+                aria-current="page"
+            {% elif workspace_nav.enrollments_active %}
+                aria-current="location"
+            {% endif %}
+        >
+
+            <i
+                class="bi bi-mortarboard"
+                aria-hidden="true"
+            ></i>
+
+            <span>My enrollments</span>
+
+        </a>
+
+    {% endif %}
+
 </div>
 
-{% if workspace_nav.show_students or workspace_nav.show_staff %}
+
+<!-- Student and staff administration. -->
+
+{% if workspace_nav.show_students or workspace_nav.show_staff or workspace_nav.show_my_staff_profile %}
 
     <div class="dms-nav-group">
 
-        <p class="dms-nav-heading">People</p>
+        <p class="dms-nav-heading">
+            People
+        </p>
+
 
         {% if workspace_nav.show_students %}
+
             <a
                 href="{% url 'profiles:student-list' %}"
                 class="dms-nav-link"
@@ -61,12 +106,45 @@
                     aria-current="location"
                 {% endif %}
             >
-                <i class="bi bi-people" aria-hidden="true"></i>
+
+                <i
+                    class="bi bi-people"
+                    aria-hidden="true"
+                ></i>
+
                 <span>Students</span>
+
             </a>
+
         {% endif %}
 
+
+        {% if workspace_nav.show_students and workspace_nav.show_enrollments %}
+
+            <a
+                href="{% url 'profiles:enrollment-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.enrollments_current %}
+                    aria-current="page"
+                {% elif workspace_nav.enrollments_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i
+                    class="bi bi-journal-text"
+                    aria-hidden="true"
+                ></i>
+
+                <span>Enrollments</span>
+
+            </a>
+
+        {% endif %}
+
+
         {% if workspace_nav.show_staff %}
+
             <a
                 href="{% url 'profiles:staff-list' %}"
                 class="dms-nav-link"
@@ -76,10 +154,18 @@
                     aria-current="location"
                 {% endif %}
             >
-                <i class="bi bi-person-badge" aria-hidden="true"></i>
+
+                <i
+                    class="bi bi-person-badge"
+                    aria-hidden="true"
+                ></i>
+
                 <span>Staff</span>
+
             </a>
+
         {% endif %}
+
 
         {% if workspace_nav.show_my_staff_profile %}
 
@@ -92,14 +178,24 @@
                     aria-current="location"
                 {% endif %}
             >
-                <i class="bi bi-person-circle" aria-hidden="true"></i>
+
+                <i
+                    class="bi bi-person-circle"
+                    aria-hidden="true"
+                ></i>
+
                 <span>My profile</span>
+
             </a>
 
         {% endif %}
+
     </div>
 
 {% endif %}
+
+
+<!-- Institutional configuration. -->
 
 {% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
 
@@ -108,6 +204,7 @@
         <p class="dms-nav-heading">
             Institution
         </p>
+
 
         {% if workspace_nav.show_universities %}
 
@@ -121,7 +218,10 @@
                 {% endif %}
             >
 
-                <i class="bi bi-buildings" aria-hidden="true"></i>
+                <i
+                    class="bi bi-buildings"
+                    aria-hidden="true"
+                ></i>
 
                 <span>Universities</span>
 
@@ -129,7 +229,9 @@
 
         {% endif %}
 
+
         {% if workspace_nav.show_academic_years %}
+
             <a
                 href="{% url 'profiles:academic-year-list' %}"
                 class="dms-nav-link"
@@ -139,19 +241,24 @@
                     aria-current="location"
                 {% endif %}
             >
+
                 <i
                     class="bi bi-calendar-range"
                     aria-hidden="true"
                 ></i>
 
                 <span>Academic years</span>
+
             </a>
 
         {% endif %}
+
     </div>
 
 {% endif %}
 
+
+<!-- Academic catalog administration. -->
 
 {% if workspace_nav.show_degrees or workspace_nav.show_departments or workspace_nav.show_majors or workspace_nav.show_programs %}
 
@@ -160,6 +267,8 @@
         <p class="dms-nav-heading">
             Academic catalog
         </p>
+
+
         {% if workspace_nav.show_degrees %}
 
             <a
@@ -172,13 +281,17 @@
                 {% endif %}
             >
 
-                <i class="bi bi-mortarboard" aria-hidden="true"></i>
+                <i
+                    class="bi bi-mortarboard"
+                    aria-hidden="true"
+                ></i>
 
                 <span>Degrees</span>
 
             </a>
 
         {% endif %}
+
 
         {% if workspace_nav.show_departments %}
 
@@ -192,13 +305,17 @@
                 {% endif %}
             >
 
-                <i class="bi bi-diagram-3" aria-hidden="true"></i>
+                <i
+                    class="bi bi-diagram-3"
+                    aria-hidden="true"
+                ></i>
 
                 <span>Departments</span>
 
             </a>
 
         {% endif %}
+
 
         {% if workspace_nav.show_majors %}
 
@@ -212,13 +329,17 @@
                 {% endif %}
             >
 
-                <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+                <i
+                    class="bi bi-journal-bookmark"
+                    aria-hidden="true"
+                ></i>
 
                 <span>Majors</span>
 
             </a>
 
         {% endif %}
+
 
         {% if workspace_nav.show_programs %}
 
@@ -232,7 +353,10 @@
                 {% endif %}
             >
 
-                <i class="bi bi-book" aria-hidden="true"></i>
+                <i
+                    class="bi bi-book"
+                    aria-hidden="true"
+                ></i>
 
                 <span>Programs</span>
 

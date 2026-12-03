@@ -37,3 +37,25 @@ class EnrollmentQuerySet(models.QuerySet):
     def for_program(self, program):
         program_id = getattr(program, "pk", program)
         return self.filter(program_id=program_id)
+
+    def search(self, term: str):
+        """
+        Search academic records by student identity or program.
+
+        Every search word must match at least one searchable field.
+        This supports full names and multi-word program names without
+        requiring the complete phrase to exist in one database column.
+        """
+        enrollments = self
+
+        for word in term.split():
+            enrollments = enrollments.filter(
+                models.Q(student__student_id__icontains=word)
+                | models.Q(student__first_name__icontains=word)
+                | models.Q(student__middle_name__icontains=word)
+                | models.Q(student__last_name__icontains=word)
+                | models.Q(program__name__icontains=word)
+                | models.Q(program__code__icontains=word)
+            )
+
+        return enrollments
