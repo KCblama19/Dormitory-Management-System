@@ -2,12 +2,16 @@
 """Integration tests between student lifecycle and accommodation assignments."""
 
 from datetime import date, timedelta
+from django.urls import reverse
 
 from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.profiles.student.models.academic_year import AcademicYear
+from apps.profiles.student.models.enrollment import StudentEnrollment
+from apps.profiles.student.models.program import Program
 from apps.accommodations.models import (
     Bed,
     BedConfiguration,
@@ -26,6 +30,12 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
 from apps.university.models import University
 
+from apps.profiles.student.services.campus_assignment_service import (
+    CampusAssignmentService,
+)
+from apps.profiles.student.services.enrollment_service import (
+    EnrollmentService,
+)
 
 class StudentAssignmentIntegrationTests(TestCase):
     """Verify lifecycle changes against real accommodation records."""
@@ -381,3 +391,305 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.reservation.review_status,
             Assignment.ReviewStatus.NOT_REQUIRED,
         )
+
+    # ---------------------------------------------------------
+    # ACADEMIC ENROLLMENT AND ACCOMMODATION INDEPENDENCE
+    # ---------------------------------------------------------
+
+    def prepare_student_academic_context(self):
+        """
+        Register academic records for the student who already
+        has an accommodation reservation.
+        """
+        academic_year = AcademicYear.objects.create(
+            name="2026/2027",
+            start_date=date(2026, 9, 1),
+            end_date=date(2027, 8, 31),
+            is_active=True,
+            is_current=True,
+        )
+
+        program = Program.objects.create(
+            code="LANG-ZH",
+            name="Chinese Language",
+            program_type=Program.ProgramType.LANGUAGE,
+            instruction_language=Program.InstructionLanguage.CHINESE,
+        )
+
+        enrollment = EnrollmentService.create_enrollment(
+            actor=self.admin,
+            student=self.student,
+            program=program,
+            academic_year=academic_year,
+            start_date=academic_year.start_date,
+            is_primary=True,
+        )
+
+        placement = CampusAssignmentService.assign_student(
+            actor=self.admin,
+            student=self.student,
+            campus=self.building.campus,
+            academic_year=academic_year,
+            start_date=academic_year.start_date,
+        )
+
+        return enrollment, placement
+
+    def get_student_readiness_checks(self):
+        """Read the actual student profile readiness presentation."""
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse(
+                "profiles:student-detail",
+                args=[self.student.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        return {
+            check["key"]: check["passed"]
+            for check in response.context[
+                "profile_readiness"
+            ]["checks"]
+        }
+
+    def get_student_accommodation_snapshot(self):
+        """
+        Capture accommodation records before an academic operation.
+
+        Comparing the complete persisted records also detects accidental
+        changes to review flags, timestamps and assignment metadata.
+        """
+        return list(
+            Assignment.objects.filter(
+                student=self.student,
+            )
+            .order_by("pk")
+            .values()
+        )
+
+    def test_academic_lifecycle_does_not_modify_accommodation(self):
+        enrollment, placement = (
+            self.prepare_student_academic_context()
+        )
+
+        original_assignments = (
+            self.get_student_accommodation_snapshot()
+        )
+
+        original_admission = self.student.admission_status
+        original_eligibility = self.student.eligibility_status
+        original_booking_eligibility = self.student.can_book()
+
+        original_account_status = self.student.user.accountStatus
+        original_account_active = self.student.user.is_active
+
+        original_placement_version = placement.updated_at
+
+        original_readiness = (
+            self.get_student_readiness_checks()
+        )
+
+        self.assertTrue(
+            original_readiness["enrollment"],
+        )
+
+        self.assertTrue(
+            original_readiness["campus"],
+        )
+
+        # Suspending the primary enrollment removes the current
+        # academic record from the student's readiness checks.
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertIsNone(
+            self.student.current_enrollment,
+        )
+
+        suspended_readiness = (
+            self.get_student_readiness_checks()
+        )
+
+        expected_readiness = original_readiness.copy()
+        expected_readiness["enrollment"] = False
+
+        self.assertEqual(
+            suspended_readiness,
+            expected_readiness,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            original_assignments,
+        )
+
+        # Resumption does not automatically restore the primary
+        # designation.
+        EnrollmentService.activate_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertFalse(enrollment.is_primary)
+
+        self.assertIsNone(
+            self.student.current_enrollment,
+        )
+
+        self.assertEqual(
+            self.get_student_readiness_checks(),
+            expected_readiness,
+        )
+
+        # An explicit primary designation restores the student's
+        # current academic enrollment.
+        EnrollmentService.set_primary_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        self.assertEqual(
+            self.student.current_enrollment,
+            enrollment,
+        )
+
+        self.assertEqual(
+            self.get_student_readiness_checks(),
+            original_readiness,
+        )
+
+        # Academic completion removes the current enrollment,
+        # without changing admission or accommodation decisions.
+        EnrollmentService.complete_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            end_date=date(2027, 6, 30),
+        )
+
+        enrollment.refresh_from_db()
+        placement.refresh_from_db()
+        self.student.refresh_from_db()
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.COMPLETED,
+        )
+
+        self.assertIsNone(
+            self.student.current_enrollment,
+        )
+
+        self.assertEqual(
+            self.get_student_readiness_checks(),
+            expected_readiness,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            original_admission,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            original_eligibility,
+        )
+
+        self.assertEqual(
+            self.student.can_book(),
+            original_booking_eligibility,
+        )
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            original_account_status,
+        )
+
+        self.assertEqual(
+            self.student.user.is_active,
+            original_account_active,
+        )
+
+        self.assertEqual(
+            self.student.current_campus_assignment,
+            placement,
+        )
+
+        self.assertEqual(
+            placement.updated_at,
+            original_placement_version,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            original_assignments,
+        )
+
+    def test_academic_withdrawal_is_not_university_withdrawal(self):
+        """
+        Withdrawing from one academic enrollment must not be confused
+        with withdrawing the student's institutional admission.
+        """
+        enrollment, placement = (
+            self.prepare_student_academic_context()
+        )
+
+        original_assignments = (
+            self.get_student_accommodation_snapshot()
+        )
+
+        EnrollmentService.withdraw_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            end_date=date(2027, 1, 1),
+        )
+
+        enrollment.refresh_from_db()
+        self.student.refresh_from_db()
+        self.reservation.refresh_from_db()
+        placement.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            Student.AdmissionStatus.ACCEPTED,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.ELIGIBLE,
+        )
+
+        self.assertIsNone(
+            self.student.current_enrollment,
+        )
+
+        self.assertEqual(
+            self.student.current_campus_assignment,
+            placement,
+        )
+
+        self.assertEqual(
+            self.reservation.status,
+            Assignment.Status.RESERVED,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            original_assignments,
+        )
+        
+        
