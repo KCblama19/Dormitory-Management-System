@@ -75,12 +75,73 @@ class StudentEnrollment(TimeStampModel):
                 condition=models.Q(year_of_study__gte=1),
                 name="year_of_study_must_be_positive",
             ),
+                        models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        enrollment_status__in=[
+                            "ACTIVE",
+                            "SUSPENDED",
+                            "DEFERRED",
+                        ],
+                        end_date__isnull=True,
+                    )
+                    | models.Q(
+                        enrollment_status__in=[
+                            "COMPLETED",
+                            "WITHDRAWN",
+                        ],
+                        end_date__isnull=False,
+                    )
+                ),
+                name="enrollment_status_end_date_consistency",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(is_primary=False)
+                    | models.Q(enrollment_status="ACTIVE")
+                ),
+                name="enrollment_primary_requires_active",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(end_date__isnull=True)
+                    | models.Q(end_date__gt=models.F("start_date"))
+                ),
+                name="enrollment_valid_end_date",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(expected_graduation_date__isnull=True)
+                    | models.Q(
+                        expected_graduation_date__gt=models.F("start_date"),
+                    )
+                ),
+                name="enrollment_valid_graduation_date",
+            ),
         ]
 
     def clean(self) -> None:
         """Validate dates and academic rules after field validation."""
         super().clean()
         errors = {}
+        
+        closed_statuses = {
+            self.EnrollmentStatus.COMPLETED,
+            self.EnrollmentStatus.WITHDRAWN,
+        }
+
+        if self.enrollment_status in closed_statuses:
+            if self.end_date is None:
+                errors["end_date"] = _(
+                    "Completed and withdrawn enrollments require "
+                    "an actual end date."
+                )
+
+        elif self.end_date is not None:
+            errors["end_date"] = _(
+                "Only completed or withdrawn enrollments may "
+                "have an actual end date."
+            )
 
         if self.start_date and self.end_date and self.end_date <= self.start_date:
             errors["end_date"] = _("Enrollment end date must be after the enrollment start date.")

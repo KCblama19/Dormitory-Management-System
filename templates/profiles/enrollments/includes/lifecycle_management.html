@@ -1,0 +1,270 @@
+<section
+    class="dms-panel mb-3"
+    id="enrollment-lifecycle"
+    aria-labelledby="enrollment-lifecycle-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+
+            <h2
+                class="dms-panel-title"
+                id="enrollment-lifecycle-heading"
+            >
+                <i
+                    class="bi bi-sliders me-2"
+                    aria-hidden="true"
+                ></i>
+
+                Lifecycle management
+            </h2>
+
+            <p class="dms-panel-description">
+                Manage the academic status of this enrollment.
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+
+            <span class="small text-muted">
+                Current status:
+            </span>
+
+            {% include "profiles/students/includes/enrollment_status.html" with enrollment=enrollment only %}
+
+        </div>
+
+
+        {% if resume_blocked_reason %}
+
+            <div class="alert alert-warning" role="alert">
+
+                <i
+                    class="bi bi-exclamation-triangle me-1"
+                    aria-hidden="true"
+                ></i>
+
+                {{ resume_blocked_reason }}
+
+            </div>
+
+        {% endif %}
+
+
+        {% if lifecycle_actions %}
+
+            <div class="d-flex flex-wrap gap-2">
+
+                {% for action in lifecycle_actions %}
+
+                    <button
+                        type="button"
+                        class="btn {{ action.button_class }}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#enrollment-{{ action.key }}-modal"
+                    >
+
+                        <i
+                            class="bi {{ action.icon }} me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        {{ action.label }}
+
+                    </button>
+
+                {% endfor %}
+
+            </div>
+
+            <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                <i
+                    class="bi bi-info-circle"
+                    aria-hidden="true"
+                ></i>
+
+                <p class="mb-0">
+                    Academic lifecycle changes do not automatically
+                    change admission, authentication, campus placement
+                    or accommodation eligibility.
+                </p>
+
+            </div>
+
+        {% else %}
+
+            <div class="d-flex align-items-start gap-2 small text-muted">
+
+                <i
+                    class="bi bi-lock"
+                    aria-hidden="true"
+                ></i>
+
+                <p class="mb-0">
+                    This academic enrollment is closed.
+                    Its historical record will be retained.
+                </p>
+
+            </div>
+
+        {% endif %}
+
+    </div>
+
+</section>
+
+
+<!-- Lifecycle confirmation dialogs. -->
+
+{% for action in lifecycle_actions %}
+
+    <div
+        class="modal fade"
+        id="enrollment-{{ action.key }}-modal"
+        tabindex="-1"
+        aria-labelledby="enrollment-{{ action.key }}-title"
+        aria-hidden="true"
+    >
+
+        <div class="modal-dialog modal-dialog-centered">
+
+            <div class="modal-content">
+
+                <form
+                    method="post"
+                    action="{% url action.url_name enrollment.pk %}"
+                >
+
+                    {% csrf_token %}
+
+                    <input
+                        type="hidden"
+                        name="expected_updated_at"
+                        value="{{ expected_updated_at }}"
+                    >
+
+
+                    <div class="modal-header">
+
+                        <h2
+                            class="modal-title fs-5"
+                            id="enrollment-{{ action.key }}-title"
+                        >
+                            {{ action.label }}
+                        </h2>
+
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"
+                        ></button>
+
+                    </div>
+
+
+                    <div class="modal-body">
+
+                        <p class="mb-3">
+                            {{ action.description }}
+                        </p>
+
+
+                        <dl class="row g-3 mb-3">
+
+                            {% include "includes/detail_field.html" with label="Student" value=enrollment.student.full_name only %}
+
+                            {% include "includes/detail_field.html" with label="Student ID" value=enrollment.student.student_id only %}
+
+                            {% include "includes/detail_field.html" with label="Program" value=enrollment.program.name only %}
+
+                            {% include "includes/detail_field.html" with label="Academic year" value=enrollment.academic_year.name only %}
+
+                        </dl>
+
+
+                        {% if action.requires_end_date %}
+
+                            <div class="mb-3">
+
+                                <label
+                                    class="form-label"
+                                    for="enrollment-{{ action.key }}-end-date"
+                                >
+                                    Actual end date
+                                </label>
+
+                                <input
+                                    type="date"
+                                    name="end_date"
+                                    id="enrollment-{{ action.key }}-end-date"
+                                    class="form-control"
+                                    required
+                                >
+
+                                <div class="form-text">
+                                    The end date must be after the
+                                    recorded start date of
+                                    {{ enrollment.start_date|date:"j F Y" }}.
+                                </div>
+
+                            </div>
+
+                        {% endif %}
+
+
+                        {% if enrollment.is_primary %}
+
+                            <div class="alert alert-warning small mb-0">
+
+                                <i
+                                    class="bi bi-exclamation-triangle me-1"
+                                    aria-hidden="true"
+                                ></i>
+
+                                This operation will remove the
+                                enrollment's primary designation.
+
+                            </div>
+
+                        {% endif %}
+
+                    </div>
+
+
+                    <div class="modal-footer">
+
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary"
+                            data-bs-dismiss="modal"
+                        >
+                            Cancel
+                        </button>
+
+                        <button
+                            type="submit"
+                            class="btn {{ action.confirm_class }}"
+                        >
+                            {{ action.label }}
+                        </button>
+
+                    </div>
+
+                </form>
+
+            </div>
+
+        </div>
+
+    </div>
+
+{% endfor %}

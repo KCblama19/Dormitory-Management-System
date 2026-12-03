@@ -16,13 +16,83 @@ from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied,
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.enrollment_forms import (
     CreateEnrollmentForm,
+    EnrollmentCorrectionForm,
     EnrollmentEndForm,
+    EnrollmentClosureConfirmationForm,
+    EnrollmentStatusConfirmationForm,
     UpdateEnrollmentForm,
-    EnrollmentCorrectionForm
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.services.enrollment_service import EnrollmentService
 
+
+ENROLLMENT_LIFECYCLE_ACTIONS = {
+    "suspend": {
+        "key": "suspend",
+        "label": "Suspend enrollment",
+        "url_name": "profiles:enrollment-suspend",
+        "icon": "bi-pause-circle",
+        "button_class": "btn-outline-warning",
+        "confirm_class": "btn-warning",
+        "description": (
+            "Temporarily suspend academic study. The enrollment "
+            "will no longer be active or primary."
+        ),
+        "requires_end_date": False,
+    },
+    "defer": {
+        "key": "defer",
+        "label": "Defer enrollment",
+        "url_name": "profiles:enrollment-defer",
+        "icon": "bi-calendar-event",
+        "button_class": "btn-outline-secondary",
+        "confirm_class": "btn-primary",
+        "description": (
+            "Defer academic study without permanently closing "
+            "the enrollment. Its primary designation will be removed."
+        ),
+        "requires_end_date": False,
+    },
+    "activate": {
+        "key": "activate",
+        "label": "Resume enrollment",
+        "url_name": "profiles:enrollment-activate",
+        "icon": "bi-play-circle",
+        "button_class": "btn-outline-success",
+        "confirm_class": "btn-success",
+        "description": (
+            "Resume academic study. The enrollment will become "
+            "active but will not automatically become primary."
+        ),
+        "requires_end_date": False,
+    },
+    "complete": {
+        "key": "complete",
+        "label": "Complete enrollment",
+        "url_name": "profiles:enrollment-complete",
+        "icon": "bi-check-circle",
+        "button_class": "btn-outline-primary",
+        "confirm_class": "btn-primary",
+        "description": (
+            "Record successful academic completion and permanently "
+            "close this enrollment. Its history will be retained."
+        ),
+        "requires_end_date": True,
+    },
+    "withdraw": {
+        "key": "withdraw",
+        "label": "Withdraw enrollment",
+        "url_name": "profiles:enrollment-withdraw",
+        "icon": "bi-x-circle",
+        "button_class": "btn-outline-danger",
+        "confirm_class": "btn-danger",
+        "description": (
+            "Withdraw the student from this academic enrollment. "
+            "The record will be closed and its history retained."
+        ),
+        "requires_end_date": True,
+    },
+}
 
 class EnrollmentReadMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Limit enrollment reads to admins and to the owner of each record."""
@@ -106,6 +176,56 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
             )
             + "#enrollment-history"
         )
+        
+        context["can_manage_lifecycle"] = (
+            AcademicPolicy.can_change_enrollment_status(
+                actor,
+                enrollment,
+            )
+        )
+
+        context["lifecycle_actions"] = []
+        context["resume_blocked_reason"] = ""
+
+        context["expected_updated_at"] = (
+            enrollment.updated_at.isoformat()
+        )
+
+        if context["can_manage_lifecycle"]:
+            status = StudentEnrollment.EnrollmentStatus
+
+            action_keys = []
+
+            if enrollment.enrollment_status == status.ACTIVE:
+                action_keys = [
+                    "suspend",
+                    "defer",
+                    "complete",
+                    "withdraw",
+                ]
+
+            elif enrollment.enrollment_status in {
+                status.SUSPENDED,
+                status.DEFERRED,
+            }:
+                if (
+                    enrollment.academic_year.is_active
+                    and context["program_available"]
+                ):
+                    action_keys.append("activate")
+
+                else:
+                    context["resume_blocked_reason"] = (
+                        "This enrollment cannot be resumed while "
+                        "its academic year or program is unavailable."
+                    )
+
+                action_keys.append("withdraw")
+
+            context["lifecycle_actions"] = [
+                ENROLLMENT_LIFECYCLE_ACTIONS[key]
+                for key in action_keys
+            ]
 
         return context
     
@@ -345,60 +465,158 @@ class EnrollmentUpdateView(
         return super().enrollment_saved(enrollment)
     
 
-class EnrollmentEndView(EnrollmentTargetMixin, EnrollmentFormView):
-    """Complete or withdraw the enrollment with an explicit end date."""
-
-    form_class = EnrollmentEndForm
-    action: str = ""
-    operations = {
-        "complete": EnrollmentService.complete_enrollment,
-        "withdraw": EnrollmentService.withdraw_enrollment,
-    }
-
-    def test_func(self) -> bool:
-        return super().test_func() and AcademicPolicy.can_change_enrollment_status(
-            self.request.user, self.enrollment
-        )
-
-    def get_context_data(self, **kwargs) -> dict:
-        context = super().get_context_data(**kwargs)
-        context["title"] = {
-            "complete": "Complete enrollment",
-            "withdraw": "Withdraw enrollment",
-        }[self.action]
-        return context
-
-    def save_enrollment(self, form: BaseForm) -> StudentEnrollment:
-        operation = self.operations[self.action]
-        return operation(
-            actor=self.request.user, enrollment=self.enrollment, **form.cleaned_data
-        )
-
-
 class EnrollmentStatusView(EnrollmentAdminMixin, View):
-    """Perform a status or primary-enrollment change without additional input."""
+    """
+    Execute confirmed academic enrollment operations.
+
+    All mutations use POST. The URL determines the operation,
+    while the service validates the locked enrollment record.
+    """
 
     action: str = ""
+
+    form_class = EnrollmentStatusConfirmationForm
+
     operations = {
-        "activate": (EnrollmentService.activate_enrollment, "Enrollment activated."),
-        "suspend": (EnrollmentService.suspend_enrollment, "Enrollment suspended."),
-        "defer": (EnrollmentService.defer_enrollment, "Enrollment deferred."),
-        "set-primary": (EnrollmentService.set_primary_enrollment, "Primary enrollment updated."),
+        "activate": (
+            EnrollmentService.activate_enrollment,
+            "Enrollment resumed successfully.",
+        ),
+        "suspend": (
+            EnrollmentService.suspend_enrollment,
+            "Enrollment suspended successfully.",
+        ),
+        "defer": (
+            EnrollmentService.defer_enrollment,
+            "Enrollment deferred successfully.",
+        ),
+        "set-primary": (
+            EnrollmentService.set_primary_enrollment,
+            "Primary enrollment updated.",
+        ),
     }
 
-    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
-        enrollment = get_object_or_404(StudentEnrollment, pk=pk)
+    def post(
+        self,
+        request: HttpRequest,
+        pk: int,
+    ) -> HttpResponse:
+        enrollment = get_object_or_404(
+            StudentEnrollment,
+            pk=pk,
+        )
+
         operation, success_message = self.operations[self.action]
 
+        # Primary enrollment confirmation is implemented separately
+        # during the next milestone. Preserve its existing contract.
+        if self.action == "set-primary":
+            data = {}
+
+        else:
+            form = self.form_class(request.POST)
+
+            if not form.is_valid():
+                self.add_form_errors(request, form)
+                return self.redirect_to_enrollment(enrollment)
+
+            data = form.cleaned_data
+
         try:
-            operation(actor=request.user, enrollment=enrollment)
+            operation(
+                actor=request.user,
+                enrollment=enrollment,
+                **data,
+            )
+
         except PermissionDenied as exc:
             raise HttpPermissionDenied(exc.message) from exc
+
         except NotFoundError as exc:
             raise Http404(exc.message) from exc
-        except (ConflictError, ValidationError) as exc:
-            messages.error(request, str(exc.message))
-        else:
-            messages.success(request, success_message)
 
-        return redirect("profiles:enrollment-detail", pk=enrollment.pk)
+        except (ConflictError, ValidationError) as exc:
+            self.add_domain_errors(
+                request,
+                exc.message,
+            )
+
+        else:
+            messages.success(
+                request,
+                success_message,
+            )
+
+        return self.redirect_to_enrollment(enrollment)
+
+    @staticmethod
+    def redirect_to_enrollment(
+        enrollment: StudentEnrollment,
+    ) -> HttpResponse:
+        """Return to the authoritative enrollment detail page."""
+        return redirect(
+            "profiles:enrollment-detail",
+            pk=enrollment.pk,
+        )
+
+    @staticmethod
+    def add_form_errors(
+        request: HttpRequest,
+        form: BaseForm,
+    ) -> None:
+        """Display readable validation feedback after redirecting."""
+        for field_name, errors in form.errors.items():
+            if field_name == "expected_updated_at":
+                messages.error(
+                    request,
+                    "The enrollment confirmation is missing or invalid. "
+                    "Review the record and try again.",
+                )
+                continue
+
+            field = form.fields.get(field_name)
+            label = field.label if field else None
+
+            for error in errors:
+                message = (
+                    f"{label}: {error}"
+                    if label
+                    else str(error)
+                )
+
+                messages.error(request, message)
+
+    @staticmethod
+    def add_domain_errors(
+        request: HttpRequest,
+        error_message,
+    ) -> None:
+        """Translate structured domain errors into ordinary messages."""
+        if isinstance(error_message, dict):
+            for errors in error_message.values():
+                if isinstance(errors, (list, tuple)):
+                    for error in errors:
+                        messages.error(request, str(error))
+                else:
+                    messages.error(request, str(errors))
+        else:
+            messages.error(request, str(error_message))
+
+
+class EnrollmentEndView(EnrollmentStatusView):
+    """Complete or withdraw an enrollment using a confirmed end date."""
+
+    form_class = EnrollmentClosureConfirmationForm
+
+    operations = {
+        "complete": (
+            EnrollmentService.complete_enrollment,
+            "Enrollment completed successfully.",
+        ),
+        "withdraw": (
+            EnrollmentService.withdraw_enrollment,
+            "Enrollment withdrawn successfully.",
+        ),
+    }
+    
+    

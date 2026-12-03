@@ -232,6 +232,12 @@
 
     </section>
 
+    {% if can_manage_lifecycle %}
+
+        {% include "profiles/enrollments/includes/lifecycle_management.html" with enrollment=enrollment lifecycle_actions=lifecycle_actions expected_updated_at=expected_updated_at resume_blocked_reason=resume_blocked_reason csrf_token=csrf_token only %}
+
+    {% endif %}
+
 
     <!-- Record metadata is not a complete administrative audit log. -->
 

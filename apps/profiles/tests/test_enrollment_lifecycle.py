@@ -2,10 +2,12 @@
 
 from datetime import date
 
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.db import IntegrityError, transaction
 
 from apps.accounts.models import User
-from apps.core.exceptions import ConflictError
+from apps.core.exceptions import ConflictError, ValidationError
 from apps.core.models.gender_model import Gender
 
 from apps.profiles.academic_catalog.major_service import MajorService
@@ -242,7 +244,7 @@ class EnrollmentLifecycleTests(TestCase):
             1,
         )
 
-    def test_enrollment_with_end_date_cannot_be_resumed(self):
+    def test_database_rejects_end_date_for_suspended_enrollment(self):
         enrollment = self.create_enrollment()
 
         EnrollmentService.suspend_enrollment(
@@ -250,19 +252,15 @@ class EnrollmentLifecycleTests(TestCase):
             enrollment=enrollment,
         )
 
-        # Simulate an inconsistent record written by legacy code.
-        # Ordinary service operations should not silently repair it.
-        end_date = date(2026, 11, 1)
-
-        StudentEnrollment.objects.filter(
-            pk=enrollment.pk,
-        ).update(end_date=end_date)
-
-        with self.assertRaises(ConflictError):
-            EnrollmentService.activate_enrollment(
-                actor=self.admin,
-                enrollment=enrollment,
-            )
+        # Even a direct queryset update must not persist an
+        # end date on an enrollment that has not been closed.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentEnrollment.objects.filter(
+                    pk=enrollment.pk,
+                ).update(
+                    end_date=date(2026, 11, 1),
+                )
 
         enrollment.refresh_from_db()
 
@@ -270,5 +268,596 @@ class EnrollmentLifecycleTests(TestCase):
             enrollment.enrollment_status,
             StudentEnrollment.EnrollmentStatus.SUSPENDED,
         )
-        self.assertEqual(enrollment.end_date, end_date)
+        self.assertIsNone(enrollment.end_date)
         self.assertFalse(enrollment.is_primary)
+        
+    def test_resume_requires_active_academic_year(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        AcademicYear.objects.filter(
+            pk=self.academic_year.pk,
+        ).update(is_active=False)
+
+        with self.assertRaises(ValidationError) as error:
+            EnrollmentService.activate_enrollment(
+                actor=self.admin,
+                enrollment=enrollment,
+            )
+
+        self.assertIn(
+            "academic_year",
+            error.exception.message,
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+        )
+
+    def test_resume_requires_available_program(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.defer_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        ProgramService.set_active(
+            actor=self.admin,
+            program=self.program,
+            is_active=False,
+        )
+
+        with self.assertRaises(ValidationError) as error:
+            EnrollmentService.activate_enrollment(
+                actor=self.admin,
+                enrollment=enrollment,
+            )
+
+        self.assertIn(
+            "program",
+            error.exception.message,
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.DEFERRED,
+        )
+
+    def test_stale_lifecycle_confirmation_is_rejected(self):
+        enrollment = self.create_enrollment()
+        original_version = enrollment.updated_at
+
+        EnrollmentService.update_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            program=self.program,
+            start_date=enrollment.start_date,
+            expected_graduation_date=None,
+            year_of_study=2,
+        )
+
+        with self.assertRaises(ConflictError):
+            EnrollmentService.suspend_enrollment(
+                actor=self.admin,
+                enrollment=enrollment,
+                expected_updated_at=original_version,
+            )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+        self.assertEqual(enrollment.year_of_study, 2)
+        self.assertTrue(enrollment.is_primary)
+
+    def test_suspended_enrollment_can_be_withdrawn(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        EnrollmentService.withdraw_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            end_date=date(2027, 1, 1),
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+        )
+        self.assertEqual(
+            enrollment.end_date,
+            date(2027, 1, 1),
+        )
+        self.assertFalse(enrollment.is_primary)
+
+    def test_deferred_enrollment_can_be_withdrawn(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.defer_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        EnrollmentService.withdraw_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            end_date=date(2027, 1, 1),
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+        )
+
+    def test_suspended_enrollment_cannot_be_completed(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        with self.assertRaises(ConflictError):
+            EnrollmentService.complete_enrollment(
+                actor=self.admin,
+                enrollment=enrollment,
+                end_date=date(2027, 1, 1),
+            )
+
+    def test_closed_enrollment_requires_end_date_at_database_level(self):
+        enrollment = self.create_enrollment()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentEnrollment.objects.filter(
+                    pk=enrollment.pk,
+                ).update(
+                    enrollment_status="COMPLETED",
+                    is_primary=False,
+                    end_date=None,
+                )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_database_rejects_non_active_primary_enrollment(self):
+        enrollment = self.create_enrollment()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentEnrollment.objects.filter(
+                    pk=enrollment.pk,
+                ).update(
+                    enrollment_status="SUSPENDED",
+                    is_primary=True,
+                )
+
+    def test_database_rejects_invalid_end_date_ordering(self):
+        enrollment = self.create_enrollment()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentEnrollment.objects.filter(
+                    pk=enrollment.pk,
+                ).update(
+                    enrollment_status="COMPLETED",
+                    is_primary=False,
+                    end_date=enrollment.start_date,
+                )
+
+    def test_database_rejects_invalid_graduation_date_ordering(self):
+        enrollment = self.create_enrollment()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentEnrollment.objects.filter(
+                    pk=enrollment.pk,
+                ).update(
+                    expected_graduation_date=enrollment.start_date,
+                )
+                
+    def operation_url(self, enrollment, action):
+        return reverse(
+            f"profiles:enrollment-{action}",
+            args=[enrollment.pk],
+        )
+
+    def detail_url(self, enrollment):
+        return reverse(
+            "profiles:enrollment-detail",
+            args=[enrollment.pk],
+        )
+
+    def test_active_enrollment_displays_valid_lifecycle_actions(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            {
+                action["key"]
+                for action in response.context["lifecycle_actions"]
+            },
+            {"suspend", "defer", "complete", "withdraw"},
+        )
+
+        self.assertContains(
+            response,
+            'id="enrollment-suspend-modal"',
+            count=1,
+        )
+
+        self.assertNotContains(
+            response,
+            'id="enrollment-activate-modal"',
+        )
+
+    def test_suspended_enrollment_displays_resume_and_withdraw(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.suspend_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertEqual(
+            {
+                action["key"]
+                for action in response.context["lifecycle_actions"]
+            },
+            {"activate", "withdraw"},
+        )
+
+    def test_closed_enrollment_has_no_lifecycle_actions(self):
+        enrollment = self.create_enrollment()
+
+        EnrollmentService.complete_enrollment(
+            actor=self.admin,
+            enrollment=enrollment,
+            end_date=date(2027, 6, 30),
+        )
+
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertEqual(
+            response.context["lifecycle_actions"],
+            [],
+        )
+
+        self.assertContains(
+            response,
+            "This academic enrollment is closed.",
+        )
+
+    def test_admin_can_suspend_enrollment_through_post(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "suspend"),
+            {
+                "expected_updated_at": (
+                    enrollment.updated_at.isoformat()
+                ),
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(enrollment),
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+        )
+        self.assertFalse(enrollment.is_primary)
+
+    def test_admin_can_complete_enrollment_through_post(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "complete"),
+            {
+                "expected_updated_at": (
+                    enrollment.updated_at.isoformat()
+                ),
+                "end_date": "2027-06-30",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(enrollment),
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.COMPLETED,
+        )
+        self.assertEqual(
+            enrollment.end_date,
+            date(2027, 6, 30),
+        )
+
+    def test_closure_without_end_date_is_rejected(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "withdraw"),
+            {
+                "expected_updated_at": (
+                    enrollment.updated_at.isoformat()
+                ),
+            },
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "This field is required.",
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_lifecycle_confirmation_requires_record_version(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.operation_url(enrollment, "suspend"),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "The enrollment confirmation is missing or invalid",
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_replayed_lifecycle_confirmation_is_rejected(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        data = {
+            "expected_updated_at": (
+                enrollment.updated_at.isoformat()
+            ),
+        }
+
+        url = self.operation_url(
+            enrollment,
+            "suspend",
+        )
+
+        self.assertEqual(
+            self.client.post(url, data).status_code,
+            302,
+        )
+
+        response = self.client.post(
+            url,
+            data,
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "This enrollment has changed",
+        )
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+        )
+
+    def test_lifecycle_operations_reject_get_requests(self):
+        enrollment = self.create_enrollment()
+
+        self.client.force_login(self.admin)
+
+        for action in (
+            "activate",
+            "suspend",
+            "defer",
+            "complete",
+            "withdraw",
+        ):
+            with self.subTest(action=action):
+                response = self.client.get(
+                    self.operation_url(enrollment, action),
+                )
+
+                self.assertEqual(response.status_code, 405)
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_student_cannot_perform_lifecycle_operations(self):
+        enrollment = self.create_enrollment()
+
+        user = self.student.user
+        user.is_claimed = True
+        user.save(update_fields=["is_claimed"])
+
+        self.client.force_login(user)
+
+        for action in (
+            "activate",
+            "suspend",
+            "defer",
+            "complete",
+            "withdraw",
+        ):
+            with self.subTest(action=action):
+                response = self.client.post(
+                    self.operation_url(enrollment, action),
+                    {
+                        "expected_updated_at": (
+                            enrollment.updated_at.isoformat()
+                        ),
+                        "end_date": "2027-06-30",
+                    },
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_student_does_not_receive_lifecycle_controls(self):
+        enrollment = self.create_enrollment()
+
+        user = self.student.user
+        user.is_claimed = True
+        user.save(update_fields=["is_claimed"])
+
+        self.client.force_login(user)
+
+        response = self.client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertFalse(
+            response.context["can_manage_lifecycle"],
+        )
+
+        self.assertNotContains(
+            response,
+            'id="enrollment-suspend-modal"',
+        )
+
+    def test_lifecycle_operation_requires_csrf(self):
+        enrollment = self.create_enrollment()
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+
+        operation_url = self.operation_url(
+            enrollment,
+            "suspend",
+        )
+
+        data = {
+            "expected_updated_at": (
+                enrollment.updated_at.isoformat()
+            ),
+        }
+
+        response = client.post(
+            operation_url,
+            data,
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+        response = client.get(
+            self.detail_url(enrollment),
+        )
+
+        self.assertContains(
+            response,
+            'name="csrfmiddlewaretoken"',
+        )
+
+        data["csrfmiddlewaretoken"] = str(
+            response.context["csrf_token"],
+        )
+
+        response = client.post(
+            operation_url,
+            data,
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        enrollment.refresh_from_db()
+
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+        )
+        
+                        

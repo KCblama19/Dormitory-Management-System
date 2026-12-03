@@ -166,42 +166,50 @@ class EnrollmentService:
         *,
         actor: User,
         enrollment: StudentEnrollment,
+        expected_updated_at: datetime | None = None,
     ) -> StudentEnrollment:
         """
-        Resume a suspended or deferred academic enrollment.
+        Resume a suspended or deferred enrollment.
 
-        Completed and withdrawn enrollments represent closed academic
-        records and must not be reopened through ordinary activation.
-
-        Resuming an enrollment does not restore its previous primary
-        designation. That remains a separate administrative decision.
+        Resumption requires available academic references and does
+        not automatically restore the previous primary designation.
         """
         enrollment = EnrollmentService._lock_for_status_change(
             actor,
             enrollment,
+            expected_updated_at=expected_updated_at,
         )
 
         status = StudentEnrollment.EnrollmentStatus
 
         if enrollment.enrollment_status == status.ACTIVE:
-            raise ConflictError(
-                "Enrollment is already active."
-            )
+            raise ConflictError("Enrollment is already active.")
 
         if enrollment.enrollment_status not in {
             status.SUSPENDED,
             status.DEFERRED,
         }:
             raise ConflictError(
-                "Only suspended or deferred enrollments can be resumed."
+                "Only suspended or deferred enrollments "
+                "can be resumed."
             )
 
-        # Do not silently discard an inconsistent historical end date.
-        # The academic record must be corrected before it can be resumed.
         if enrollment.end_date is not None:
             raise ConflictError(
-                "An enrollment with a recorded end date cannot be resumed."
+                "An enrollment with a recorded end date "
+                "cannot be resumed."
             )
+
+        # Protect academic references against concurrent
+        # deactivation until the enrollment change is committed.
+        AcademicYearService.lock_for_reference(
+            enrollment.academic_year,
+            require_active=True,
+        )
+
+        EnrollmentService._check_program_available(
+            enrollment.program,
+        )
 
         enrollment.enrollment_status = status.ACTIVE
         enrollment.is_primary = False
@@ -210,54 +218,106 @@ class EnrollmentService:
             enrollment,
             ("enrollment_status", "is_primary"),
         )
-
+        
+        
     @staticmethod
     @transaction.atomic
     def complete_enrollment(
-        *, actor: User, enrollment: StudentEnrollment, end_date: date
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        end_date: date,
+        expected_updated_at: datetime | None = None,
     ) -> StudentEnrollment:
-        """Complete an active enrollment and record its end date."""
-        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
-        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
-            raise ConflictError("Only active enrollments can be completed.")
-
-        return EnrollmentService._close(
-            enrollment, StudentEnrollment.EnrollmentStatus.COMPLETED, end_date
+        """Close an active enrollment following academic completion."""
+        enrollment = EnrollmentService._lock_for_status_change(
+            actor,
+            enrollment,
+            expected_updated_at=expected_updated_at,
         )
 
+        if (
+            enrollment.enrollment_status
+            != StudentEnrollment.EnrollmentStatus.ACTIVE
+        ):
+            raise ConflictError(
+                "Only active enrollments can be completed."
+            )
+
+        return EnrollmentService._close(
+            enrollment,
+            StudentEnrollment.EnrollmentStatus.COMPLETED,
+            end_date,
+        )
+        
+        
     @staticmethod
     @transaction.atomic
     def withdraw_enrollment(
-        *, actor: User, enrollment: StudentEnrollment, end_date: date
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        end_date: date,
+        expected_updated_at: datetime | None = None,
     ) -> StudentEnrollment:
-        """Withdraw an open enrollment and record its end date."""
-        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
-        if enrollment.enrollment_status in {
-            StudentEnrollment.EnrollmentStatus.COMPLETED,
-            StudentEnrollment.EnrollmentStatus.WITHDRAWN,
+        """Close an active, suspended or deferred enrollment."""
+        enrollment = EnrollmentService._lock_for_status_change(
+            actor,
+            enrollment,
+            expected_updated_at=expected_updated_at,
+        )
+
+        status = StudentEnrollment.EnrollmentStatus
+
+        if enrollment.enrollment_status not in {
+            status.ACTIVE,
+            status.SUSPENDED,
+            status.DEFERRED,
         }:
-            raise ConflictError("This enrollment is already closed.")
+            raise ConflictError(
+                "Only open enrollments can be withdrawn."
+            )
 
         return EnrollmentService._close(
-            enrollment, StudentEnrollment.EnrollmentStatus.WITHDRAWN, end_date
+            enrollment,
+            status.WITHDRAWN,
+            end_date,
+        )
+        
+        
+    @staticmethod
+    @transaction.atomic
+    def suspend_enrollment(
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        expected_updated_at: datetime | None = None,
+    ) -> StudentEnrollment:
+        """Suspend active study and release the primary designation."""
+        return EnrollmentService._pause(
+            actor,
+            enrollment,
+            StudentEnrollment.EnrollmentStatus.SUSPENDED,
+            expected_updated_at=expected_updated_at,
         )
 
     @staticmethod
     @transaction.atomic
-    def suspend_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
-        """Suspend an active enrollment and release its primary designation."""
+    def defer_enrollment(
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+        expected_updated_at: datetime | None = None,
+    ) -> StudentEnrollment:
+        """Defer active study without closing the academic record."""
         return EnrollmentService._pause(
-            actor, enrollment, StudentEnrollment.EnrollmentStatus.SUSPENDED
+            actor,
+            enrollment,
+            StudentEnrollment.EnrollmentStatus.DEFERRED,
+            expected_updated_at=expected_updated_at,
         )
-
-    @staticmethod
-    @transaction.atomic
-    def defer_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
-        """Defer an active enrollment and release its primary designation."""
-        return EnrollmentService._pause(
-            actor, enrollment, StudentEnrollment.EnrollmentStatus.DEFERRED
-        )
-
+        
+        
     @staticmethod
     @transaction.atomic
     def set_primary_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
@@ -317,43 +377,110 @@ class EnrollmentService:
             raise NotFoundError("The enrollment no longer exists.") from exc
 
     @staticmethod
-    def _lock_for_status_change(actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
-        """Authorize the operation before locking and reloading the enrollment."""
-        if not AcademicPolicy.can_change_enrollment_status(actor, enrollment):
-            raise PermissionDenied("You do not have permission to change this enrollment's status.")
+    def _lock_for_status_change(
+        actor: User,
+        enrollment: StudentEnrollment,
+        *,
+        expected_updated_at: datetime | None = None,
+    ) -> StudentEnrollment:
+        """
+        Authorize a lifecycle operation and reload the target under lock.
 
-        return EnrollmentService._lock_enrollment(enrollment)
+        The expected version protects an administrator from acting on
+        a record that changed after the confirmation dialog was opened.
+        """
+        if not AcademicPolicy.can_change_enrollment_status(
+            actor,
+            enrollment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to change "
+                "this enrollment's status."
+            )
 
+        enrollment = EnrollmentService._lock_enrollment(enrollment)
+
+        if (
+            expected_updated_at is not None
+            and enrollment.updated_at != expected_updated_at
+        ):
+            raise ConflictError(
+                "This enrollment has changed since you opened "
+                "the confirmation. Review the current record "
+                "before continuing."
+            )
+
+        return enrollment
+    
+    
     @staticmethod
     def _pause(
-        actor: User, enrollment: StudentEnrollment, status: StudentEnrollment.EnrollmentStatus
+        actor: User,
+        enrollment: StudentEnrollment,
+        status: StudentEnrollment.EnrollmentStatus,
+        *,
+        expected_updated_at: datetime | None = None,
     ) -> StudentEnrollment:
-        """Apply a status that removes an enrollment from active study."""
-        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
-        if enrollment.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
-            raise ConflictError("Only active enrollments can be suspended or deferred.")
+        """Temporarily remove an enrollment from active study."""
+        enrollment = EnrollmentService._lock_for_status_change(
+            actor,
+            enrollment,
+            expected_updated_at=expected_updated_at,
+        )
+
+        if (
+            enrollment.enrollment_status
+            != StudentEnrollment.EnrollmentStatus.ACTIVE
+        ):
+            raise ConflictError(
+                "Only active enrollments can be suspended or deferred."
+            )
 
         enrollment.enrollment_status = status
         enrollment.is_primary = False
-        return EnrollmentService._save(enrollment, ("enrollment_status", "is_primary"))
 
+        return EnrollmentService._save(
+            enrollment,
+            ("enrollment_status", "is_primary"),
+        )
+        
+        
     @staticmethod
     def _close(
         enrollment: StudentEnrollment,
         status: StudentEnrollment.EnrollmentStatus,
         end_date: date,
     ) -> StudentEnrollment:
-        """Record an end date and clear the primary designation."""
+        """Record the end of academic study without deleting its history."""
+        if end_date is None:
+            raise ValidationError({
+                "end_date": [
+                    "An actual enrollment end date is required.",
+                ],
+            })
+
         if end_date <= enrollment.start_date:
-            raise ValidationError(
-                {"end_date": ["Enrollment end date must be after the enrollment start date."]}
-            )
+            raise ValidationError({
+                "end_date": [
+                    "Enrollment end date must be after "
+                    "the enrollment start date.",
+                ],
+            })
 
         enrollment.enrollment_status = status
         enrollment.end_date = end_date
         enrollment.is_primary = False
-        return EnrollmentService._save(enrollment, ("enrollment_status", "end_date", "is_primary"))
 
+        return EnrollmentService._save(
+            enrollment,
+            (
+                "enrollment_status",
+                "end_date",
+                "is_primary",
+            ),
+        )
+        
+        
     @staticmethod
     def _save(
         enrollment: StudentEnrollment, fields: tuple[str, ...] = ()

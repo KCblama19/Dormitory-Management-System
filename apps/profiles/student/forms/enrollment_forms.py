@@ -231,6 +231,24 @@ class EnrollmentEndForm(OperationForm):
     )
 
 
+class EnrollmentStatusConfirmationForm(OperationForm):
+    """Require the version of the record reviewed by the administrator."""
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+
+
+class EnrollmentClosureConfirmationForm(EnrollmentEndForm):
+    """Confirm completion or withdrawal with an effective end date."""
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+    
+
 class EnrollmentActionForm(OperationForm):
     """Select an enrollment in workflows that use a separate picker."""
 

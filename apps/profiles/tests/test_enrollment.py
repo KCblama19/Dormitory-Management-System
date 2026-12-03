@@ -121,9 +121,17 @@ class EnrollmentViewTests(SimpleTestCase):
         self.assertIn("end_date", form.errors)
 
     def test_model_does_not_compare_a_missing_start_date(self) -> None:
-        enrollment = StudentEnrollment(end_date=date(2027, 8, 31))
+        enrollment = StudentEnrollment(
+            enrollment_status=(
+                StudentEnrollment.EnrollmentStatus.COMPLETED
+            ),
+            is_primary=False,
+            end_date=date(2027, 8, 31),
+        )
 
-        # The required start date is reported by field validation.
+        # Model.clean() must not attempt to compare dates when
+        # the required start date is missing. Field validation
+        # remains responsible for reporting that omission.
         enrollment.clean()
 
 
