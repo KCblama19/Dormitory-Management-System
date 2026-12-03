@@ -49,6 +49,7 @@ from apps.profiles.views.staff.staff_views import (
 # Enrollment views
 from apps.profiles.views.student.enrollment_views import (
     EnrollmentCreateView,
+    EnrollmentProgressionView,
     EnrollmentDetailView,
     EnrollmentEndView,
     EnrollmentListView,
@@ -491,9 +492,14 @@ urlpatterns = [
         name="enrollment-create",
     ),
     path(
-    "students/<int:student_pk>/enrollments/new/",
-    EnrollmentCreateView.as_view(),
-    name="student-enrollment-create",
+        "students/<int:student_pk>/enrollments/new/",
+        EnrollmentCreateView.as_view(),
+        name="student-enrollment-create",
+    ),
+    path(
+        "enrollments/<int:pk>/progress/",
+        EnrollmentProgressionView.as_view(),
+        name="enrollment-progress",
     ),
     path(
         "enrollments/<int:pk>/",

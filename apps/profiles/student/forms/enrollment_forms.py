@@ -129,6 +129,57 @@ class CreateEnrollmentForm(EnrollmentForm):
         self.initial["student"] = student.pk
 
 
+class EnrollmentProgressionForm(CreateEnrollmentForm):
+    """
+    Register a later academic enrollment using an existing record
+    as the student's academic reference.
+    """
+
+    def __init__(
+        self,
+        *args,
+        source_enrollment: StudentEnrollment,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        self.source_enrollment = source_enrollment
+
+        self.fields["academic_year"].queryset = (
+            AcademicYear.objects.active()
+            .filter(
+                start_date__gt=(
+                    source_enrollment.academic_year.start_date
+                ),
+            )
+            .order_by("start_date")
+        )
+
+        self.fields["academic_year"].help_text = (
+            "Select an active academic year after the source "
+            "enrollment's academic year."
+        )
+
+        self.fields["year_of_study"].help_text = (
+            "Enter the student's actual year of study. "
+            "Progression does not automatically increment this value."
+        )
+
+        if not self.is_bound:
+            self.initial["academic_year"] = (
+                self.fields["academic_year"].queryset
+                .values_list("pk", flat=True)
+                .first()
+            )
+
+            if self.fields["program"].queryset.filter(
+                pk=source_enrollment.program_id,
+            ).exists():
+                self.initial["program"] = (
+                    source_enrollment.program_id
+                )
+                
+                
 class UpdateEnrollmentForm(OperationForm):
     """Edit program and timeline details after enrollment creation."""
 
@@ -150,6 +201,79 @@ class UpdateEnrollmentForm(OperationForm):
         )
 
 
+class EnrollmentCorrectionForm(UpdateEnrollmentForm):
+    """
+    Extend the existing enrollment update form with stale-record
+    protection and restrictions for closed academic records.
+    """
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+
+    def __init__(
+        self,
+        *args,
+        enrollment: StudentEnrollment,
+        **kwargs,
+    ):
+        super().__init__(
+            *args,
+            current_program_id=enrollment.program_id,
+            **kwargs,
+        )
+
+        self.enrollment = enrollment
+
+        self.initial.setdefault(
+            "expected_updated_at",
+            enrollment.updated_at.isoformat(),
+        )
+
+        self.fields["program"].queryset = (
+            self.fields["program"].queryset.order_by(
+                "name",
+                "code",
+            )
+        )
+
+        self.fields["year_of_study"].help_text = (
+            "Correct the student's year within the program. "
+            "Leave blank for language programs."
+        )
+
+        self.fields["expected_graduation_date"].help_text = (
+            "Leave blank if the expected graduation date is unknown "
+            "or not applicable."
+        )
+
+        status = StudentEnrollment.EnrollmentStatus
+
+        if enrollment.enrollment_status in {
+            status.COMPLETED,
+            status.WITHDRAWN,
+        }:
+            # A closed record retains its original program, even
+            # when that program is no longer available for enrollment.
+            self.fields["program"].queryset = (
+                Program.objects.filter(
+                    pk=enrollment.program_id,
+                )
+            )
+
+            self.fields["program"].help_text = (
+                "The academic program cannot be changed because "
+                "this enrollment is closed."
+            )
+
+        else:
+            self.fields["program"].help_text = (
+                "Change this only to correct an incorrectly recorded "
+                "program, not to record an academic transfer."
+            )
+            
+
 class EnrollmentEndForm(OperationForm):
     """Collect the effective end date for completion or withdrawal."""
 
@@ -157,6 +281,69 @@ class EnrollmentEndForm(OperationForm):
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
 
+
+class EnrollmentStatusConfirmationForm(OperationForm):
+    """Require the version of the record reviewed by the administrator."""
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+
+
+class PrimaryEnrollmentConfirmationForm(
+    EnrollmentStatusConfirmationForm,
+):
+    """
+    Capture the target enrollment and the current primary record
+    reviewed by the administrator.
+    """
+
+    expected_primary_id = forms.IntegerField(
+        min_value=0,
+        required=True,
+        widget=forms.HiddenInput(),
+    )
+
+    expected_primary_updated_at = forms.DateTimeField(
+        required=False,
+        widget=forms.HiddenInput(),
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        primary_id = cleaned_data.get("expected_primary_id")
+        primary_version = cleaned_data.get(
+            "expected_primary_updated_at",
+        )
+
+        if primary_id is None:
+            return cleaned_data
+
+        if primary_id > 0 and primary_version is None:
+            self.add_error(
+                "expected_primary_updated_at",
+                "The existing primary enrollment confirmation is required.",
+            )
+
+        elif primary_id == 0 and primary_version is not None:
+            self.add_error(
+                "expected_primary_updated_at",
+                "The primary enrollment confirmation is inconsistent.",
+            )
+
+        return cleaned_data
+    
+
+class EnrollmentClosureConfirmationForm(EnrollmentEndForm):
+    """Confirm completion or withdrawal with an effective end date."""
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+    
 
 class EnrollmentActionForm(OperationForm):
     """Select an enrollment in workflows that use a separate picker."""

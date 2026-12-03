@@ -1,0 +1,178 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with parent_label="Enrollment details" parent_url=detail_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Correct inaccurate academic information without
+                changing the student's enrollment ownership or status.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="record-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="record-heading">
+                        Enrollment record
+                    </h2>
+
+                    <p>
+                        The following information is protected from
+                        ordinary academic corrections.
+                    </p>
+
+                </div>
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Student" value=enrollment.student.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Student ID" value=enrollment.student.student_id only %}
+
+                    {% include "includes/detail_field.html" with label="Academic year" value=enrollment.academic_year.name only %}
+
+                    {% include "includes/detail_field.html" with label="Enrollment status" value=enrollment.get_enrollment_status_display only %}
+
+                    {% include "includes/detail_field.html" with label="Primary enrollment" value=enrollment.is_primary|yesno:"Yes,No" only %}
+
+                    {% include "includes/detail_field.html" with label="Actual end date" value=enrollment.end_date|date:"j F Y"|default:"Not recorded" only %}
+
+                </dl>
+
+            </section>
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="academic-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="academic-heading">
+                        Academic corrections
+                    </h2>
+
+                    <p>
+                        Update incorrect academic program or study
+                        information where permitted.
+                    </p>
+
+                </div>
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.program full_width=True only %}
+
+                    {% include "includes/form_field.html" with field=form.year_of_study only %}
+
+                </div>
+
+            </section>
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="timeline-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="timeline-heading">
+                        Timeline corrections
+                    </h2>
+
+                    <p>
+                        Correct the recorded start date and expected
+                        graduation date.
+                    </p>
+
+                </div>
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.start_date only %}
+
+                    {% include "includes/form_field.html" with field=form.expected_graduation_date only %}
+
+                </div>
+
+                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
+
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+                    <p class="mb-0">
+
+                        Use this form only to correct inaccurate
+                        information. Academic progression, program
+                        changes and enrollment lifecycle decisions
+                        are separate operations.
+
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ detail_url }}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+                    Save corrections
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

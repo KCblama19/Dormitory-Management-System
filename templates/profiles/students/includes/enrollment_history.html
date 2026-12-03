@@ -50,6 +50,7 @@
                         <th scope="col">Year of study</th>
                         <th scope="col">Enrollment period</th>
                         <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
                     </tr>
                 </thead>
 
@@ -173,6 +174,34 @@
 
                             </td>
 
+                            <td>
+
+                                <div class="d-flex align-items-center gap-2">
+
+                                    {% url "profiles:enrollment-detail" enrollment.pk as detail_url %}
+
+                                    {% with action_label="View enrollment for "|add:enrollment.program.name %}
+
+                                        {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+
+                                    {% endwith %}
+
+
+                                    {% if can_correct_enrollments %}
+
+                                        {% url "profiles:enrollment-update" enrollment.pk as edit_url %}
+
+                                        {% with action_label="Correct enrollment for "|add:enrollment.program.name %}
+
+                                            {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil-square" label=action_label only %}
+
+                                        {% endwith %}
+
+                                    {% endif %}
+
+                                </div>
+
+                            </td>
                         </tr>
 
                     {% endfor %}

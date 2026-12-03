@@ -1,0 +1,204 @@
+<section
+    class="dms-panel mb-3"
+    id="primary-management"
+    aria-labelledby="primary-management-heading"
+>
+
+    <div class="dms-panel-header">
+
+        <div>
+            <h2
+                class="dms-panel-title"
+                id="primary-management-heading"
+            >
+                <i class="bi bi-star me-2" aria-hidden="true"></i>
+                Primary enrollment
+            </h2>
+
+            <p class="dms-panel-description">
+                Manage the student's primary academic program
+                for this academic year.
+            </p>
+        </div>
+
+    </div>
+
+
+    <div class="dms-panel-body p-3 p-lg-4">
+
+        {% if current_primary %}
+
+            <p class="small text-muted mb-1">
+                Existing primary enrollment
+            </p>
+
+            <p class="fw-semibold mb-1">
+                {{ current_primary.program.name }}
+            </p>
+
+            <p class="small text-muted mb-3">
+                {{ current_primary.program.code }}
+            </p>
+
+            <p class="small text-muted">
+                Designating this enrollment as primary will remove
+                the existing record's primary designation.
+                Both enrollments will remain active.
+            </p>
+
+        {% else %}
+
+            <p class="small text-muted">
+                This student currently has no active primary
+                enrollment for this academic year.
+            </p>
+
+        {% endif %}
+
+
+        <button
+            type="button"
+            class="btn btn-outline-primary"
+            data-bs-toggle="modal"
+            data-bs-target="#setPrimaryEnrollmentModal"
+        >
+            <i class="bi bi-star me-1" aria-hidden="true"></i>
+            Set as primary
+        </button>
+
+    </div>
+
+</section>
+
+
+<div
+    class="modal fade"
+    id="setPrimaryEnrollmentModal"
+    tabindex="-1"
+    aria-labelledby="setPrimaryEnrollmentTitle"
+    aria-hidden="true"
+>
+
+    <div class="modal-dialog modal-dialog-centered">
+
+        <div class="modal-content">
+
+            <form
+                method="post"
+                action="{% url 'profiles:enrollment-set-primary' enrollment.pk %}"
+            >
+
+                {% csrf_token %}
+
+                <input
+                    type="hidden"
+                    name="expected_updated_at"
+                    value="{{ expected_updated_at }}"
+                >
+
+                <input
+                    type="hidden"
+                    name="expected_primary_id"
+                    value="{{ expected_primary_id }}"
+                >
+
+                <input
+                    type="hidden"
+                    name="expected_primary_updated_at"
+                    value="{{ expected_primary_updated_at }}"
+                >
+
+
+                <div class="modal-header">
+
+                    <h2
+                        class="modal-title fs-5"
+                        id="setPrimaryEnrollmentTitle"
+                    >
+                        Confirm primary enrollment
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"
+                    ></button>
+
+                </div>
+
+
+                <div class="modal-body">
+
+                    <dl class="row g-3 mb-3">
+
+                        {% include "includes/detail_field.html" with label="Student" value=enrollment.student.full_name only %}
+
+                        {% include "includes/detail_field.html" with label="Academic year" value=enrollment.academic_year.name only %}
+
+                    </dl>
+
+                    <div class="border rounded p-3 mb-3">
+
+                        <p class="small text-muted mb-1">
+                            Current primary program
+                        </p>
+
+                        <p class="fw-medium mb-0">
+                            {{ current_primary.program.name|default:"No primary enrollment" }}
+                        </p>
+
+                        <div class="my-3">
+                            <i
+                                class="bi bi-arrow-down"
+                                aria-hidden="true"
+                            ></i>
+                        </div>
+
+                        <p class="small text-muted mb-1">
+                            New primary program
+                        </p>
+
+                        <p class="fw-semibold mb-0">
+                            {{ enrollment.program.name }}
+                        </p>
+
+                    </div>
+
+                    {% if current_primary %}
+
+                        <div class="alert alert-warning small mb-0">
+                            The existing primary enrollment will
+                            become non-primary. Its academic status
+                            and historical information will remain
+                            unchanged.
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+
+                <div class="modal-footer">
+
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary"
+                        data-bs-dismiss="modal"
+                    >
+                        Cancel
+                    </button>
+
+                    <button type="submit" class="btn btn-primary">
+                        Confirm primary enrollment
+                    </button>
+
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+</div>

@@ -652,3 +652,350 @@ class EnrollmentCreationTests(TestCase):
         self.assertFalse(
             StudentEnrollment.objects.exists(),
         )
+        
+    # ---------------------------------------------------------
+    # ACADEMIC PROGRESSION
+    # ---------------------------------------------------------
+
+    def create_progression_source(self, **overrides):
+        """Create the student's existing academic enrollment."""
+        data = {
+            "actor": self.admin,
+            "student": self.student,
+            "program": self.program,
+            "academic_year": self.academic_year,
+            "start_date": date(2026, 9, 1),
+            "year_of_study": 1,
+        }
+
+        data.update(overrides)
+
+        return EnrollmentService.create_enrollment(**data)
+
+    def create_later_academic_year(self):
+        return AcademicYear.objects.create(
+            name="2027/2028",
+            start_date=date(2027, 9, 1),
+            end_date=date(2028, 8, 31),
+            is_active=True,
+            is_current=False,
+        )
+
+    def progression_url(self, enrollment):
+        return reverse(
+            "profiles:enrollment-progress",
+            args=[enrollment.pk],
+        )
+
+    def progression_data(self, later_year, **overrides):
+        data = self.enrollment_data(
+            academic_year=later_year.pk,
+            start_date="2027-09-01",
+            year_of_study="2",
+        )
+
+        data.update(overrides)
+
+        return data
+
+    def test_progression_form_suggests_available_later_year(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        response = self.client.get(
+            self.progression_url(source),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["source_enrollment"],
+            source,
+        )
+
+        form = response.context["form"]
+
+        self.assertTrue(form.fields["student"].disabled)
+
+        self.assertEqual(
+            form.initial["student"],
+            self.student.pk,
+        )
+
+        self.assertEqual(
+            form.initial["academic_year"],
+            later_year.pk,
+        )
+
+        self.assertEqual(
+            form.initial["program"],
+            self.program.pk,
+        )
+
+        self.assertNotIn(
+            self.academic_year,
+            form.fields["academic_year"].queryset,
+        )
+
+        self.assertContains(response, "Previous enrollment")
+
+    def test_progression_creates_separate_enrollment(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        original_version = source.updated_at
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.progression_data(later_year),
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        new_enrollment = StudentEnrollment.objects.get(
+            student=self.student,
+            academic_year=later_year,
+        )
+
+        source.refresh_from_db()
+
+        self.assertNotEqual(
+            new_enrollment.pk,
+            source.pk,
+        )
+
+        self.assertEqual(
+            source.academic_year,
+            self.academic_year,
+        )
+
+        self.assertEqual(source.year_of_study, 1)
+        self.assertEqual(new_enrollment.year_of_study, 2)
+
+        self.assertEqual(
+            source.updated_at,
+            original_version,
+        )
+
+        self.assertTrue(source.is_primary)
+        self.assertTrue(new_enrollment.is_primary)
+
+        self.assertEqual(
+            source.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            new_enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+    def test_progression_does_not_change_current_academic_year(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        EnrollmentService.create_progression(
+            actor=self.admin,
+            source_enrollment=source,
+            program=self.program,
+            academic_year=later_year,
+            start_date=date(2027, 9, 1),
+            year_of_study=2,
+        )
+
+        self.academic_year.refresh_from_db()
+        later_year.refresh_from_db()
+
+        self.assertTrue(self.academic_year.is_current)
+        self.assertFalse(later_year.is_current)
+
+        self.assertEqual(
+            self.student.current_enrollment,
+            source,
+        )
+
+    def test_progression_rejects_same_academic_year(self):
+        source = self.create_progression_source()
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.enrollment_data(is_primary=""),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertIn(
+            "academic_year",
+            response.context["form"].errors,
+        )
+
+        self.assertEqual(
+            StudentEnrollment.objects
+            .for_student(self.student)
+            .count(),
+            1,
+        )
+
+    def test_service_rejects_earlier_academic_year(self):
+        source = self.create_progression_source()
+
+        AcademicYear.objects.filter(
+            pk=self.inactive_year.pk,
+        ).update(is_active=True)
+
+        with self.assertRaises(ValidationError) as error:
+            EnrollmentService.create_progression(
+                actor=self.admin,
+                source_enrollment=source,
+                program=self.program,
+                academic_year=self.inactive_year,
+                start_date=date(2025, 9, 1),
+                year_of_study=1,
+                is_primary=False,
+            )
+
+        self.assertIn(
+            "academic_year",
+            error.exception.message,
+        )
+
+    def test_progression_cannot_override_student_ownership(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.progression_data(
+                later_year,
+                student=self.other_student.pk,
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertTrue(
+            StudentEnrollment.objects.filter(
+                student=self.student,
+                academic_year=later_year,
+            ).exists(),
+        )
+
+        self.assertFalse(
+            StudentEnrollment.objects.filter(
+                student=self.other_student,
+                academic_year=later_year,
+            ).exists(),
+        )
+
+    def test_student_can_repeat_year_without_automatic_increment(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.progression_data(
+                later_year,
+                year_of_study="1",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        enrollment = StudentEnrollment.objects.get(
+            student=self.student,
+            academic_year=later_year,
+        )
+
+        self.assertEqual(enrollment.year_of_study, 1)
+
+    def test_completed_language_student_can_progress_to_degree(self):
+        source = self.create_progression_source(
+            program=self.language_program,
+            year_of_study=None,
+        )
+
+        EnrollmentService.complete_enrollment(
+            actor=self.admin,
+            enrollment=source,
+            end_date=date(2027, 6, 30),
+        )
+
+        later_year = self.create_later_academic_year()
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.progression_data(
+                later_year,
+                program=self.program.pk,
+                year_of_study="1",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        enrollment = StudentEnrollment.objects.get(
+            student=self.student,
+            academic_year=later_year,
+        )
+
+        source.refresh_from_db()
+
+        self.assertEqual(source.program, self.language_program)
+        self.assertIsNone(source.year_of_study)
+
+        self.assertEqual(
+            source.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.COMPLETED,
+        )
+
+        self.assertEqual(enrollment.program, self.program)
+        self.assertEqual(enrollment.year_of_study, 1)
+        self.assertTrue(enrollment.is_primary)
+
+    def test_progression_requires_later_start_date(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        response = self.client.post(
+            self.progression_url(source),
+            self.progression_data(
+                later_year,
+                start_date=source.start_date.isoformat(),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertIn(
+            "start_date",
+            response.context["form"].errors,
+        )
+
+    def test_progression_requires_administrative_authorization(self):
+        source = self.create_progression_source()
+        later_year = self.create_later_academic_year()
+
+        for actor in (self.student.user, self.staff):
+            with self.subTest(actor=actor.account_type):
+                self.client.force_login(actor)
+
+                response = self.client.get(
+                    self.progression_url(source),
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+                response = self.client.post(
+                    self.progression_url(source),
+                    self.progression_data(later_year),
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+        self.assertEqual(
+            StudentEnrollment.objects
+            .for_student(self.student)
+            .count(),
+            1,
+        )
+        

@@ -1,0 +1,307 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Enrollment details{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with parent_label=enrollment.student.full_name parent_url=profile_url current_label="Enrollment details" only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                Enrollment details
+            </h1>
+
+            <p class="dms-page-description">
+                Academic enrollment record for
+                {{ enrollment.student.full_name }}.
+            </p>
+
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+
+            <a
+                href="{{ profile_url }}"
+                class="btn btn-outline-secondary"
+            >
+                <i
+                    class="bi bi-arrow-left me-1"
+                    aria-hidden="true"
+                ></i>
+
+                Student profile
+            </a>
+
+            {% if can_correct_enrollment %}
+
+                <a
+                    href="{% url 'profiles:enrollment-update' enrollment.pk %}"
+                    class="btn btn-primary"
+                >
+                    <i
+                        class="bi bi-pencil-square me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Correct enrollment
+                </a>
+
+            {% endif %}
+
+            {% if can_create_progression %}
+
+                <a
+                    href="{% url 'profiles:enrollment-progress' enrollment.pk %}"
+                    class="btn btn-outline-primary"
+                >
+                    <i
+                        class="bi bi-arrow-right-circle me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Add next academic enrollment
+                </a>
+
+            {% endif %}
+
+        </div>
+
+    </header>
+
+
+    <!-- Enrollment overview. -->
+
+    <section class="dms-panel mb-3">
+
+        <div class="dms-panel-body p-3 p-lg-4">
+
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+
+                <div>
+
+                    <p class="small text-muted mb-1">
+                        {{ enrollment.program.code }}
+                    </p>
+
+                    <h2 class="fs-4 fw-semibold mb-2 text-break">
+                        {{ enrollment.program.name }}
+                    </h2>
+
+                    <p class="small text-muted mb-0">
+                        Academic year:
+                        {{ enrollment.academic_year.name }}
+                    </p>
+
+                </div>
+
+                <div>
+
+                    {% include "profiles/students/includes/enrollment_status.html" with enrollment=enrollment only %}
+
+                    <span class="dms-table-secondary mt-1">
+
+                        {% if enrollment.is_primary %}
+                            Primary enrollment
+                        {% else %}
+                            Not primary
+                        {% endif %}
+
+                    </span>
+
+                </div>
+
+            </div>
+
+            {% if not program_available %}
+
+                <div class="alert alert-warning mt-4 mb-0">
+
+                    <i
+                        class="bi bi-info-circle me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    This program is no longer available for new
+                    enrollments. The existing academic record is
+                    retained.
+
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </section>
+
+
+    <div class="row g-3 mb-3">
+
+        <!-- Student identity remains read-only. -->
+
+        <div class="col-12 col-xl-6">
+
+            <section class="dms-panel h-100">
+
+                <div class="dms-panel-header">
+
+                    <h2 class="dms-panel-title">
+                        Student information
+                    </h2>
+
+                </div>
+
+                <div class="dms-panel-body p-3 p-lg-4">
+
+                    <dl class="row g-3 mb-0">
+
+                        {% include "includes/detail_field.html" with label="Student name" value=enrollment.student.full_name only %}
+
+                        {% include "includes/detail_field.html" with label="Student ID" value=enrollment.student.student_id only %}
+
+                        {% include "includes/detail_field.html" with label="Academic year" value=enrollment.academic_year.name only %}
+
+                        {% include "includes/detail_field.html" with label="Enrollment status" value=enrollment.get_enrollment_status_display only %}
+
+                    </dl>
+
+                </div>
+
+            </section>
+
+        </div>
+
+
+        <!-- Academic catalog information. -->
+
+        <div class="col-12 col-xl-6">
+
+            <section class="dms-panel h-100">
+
+                <div class="dms-panel-header">
+
+                    <h2 class="dms-panel-title">
+                        Academic information
+                    </h2>
+
+                </div>
+
+                <div class="dms-panel-body p-3 p-lg-4">
+
+                    <dl class="row g-3 mb-0">
+
+                        {% include "includes/detail_field.html" with label="Program type" value=enrollment.program.get_program_type_display only %}
+
+                        {% include "includes/detail_field.html" with label="Instruction language" value=enrollment.program.get_instruction_language_display only %}
+
+                        {% include "includes/detail_field.html" with label="Degree" value=enrollment.program.degree.name|default:"Not applicable or not specified" only %}
+
+                        {% include "includes/detail_field.html" with label="Major" value=enrollment.program.major.name|default:"Not applicable or not specified" only %}
+
+                        {% include "includes/detail_field.html" with label="Department" value=enrollment.program.major.department.name|default:"Not applicable or not specified" only %}
+
+                        {% if enrollment.program.program_type == "LANGUAGE" %}
+
+                            {% include "includes/detail_field.html" with label="Year of study" value="Not applicable" only %}
+
+                        {% else %}
+
+                            {% include "includes/detail_field.html" with label="Year of study" value=enrollment.year_of_study only %}
+
+                        {% endif %}
+
+                    </dl>
+
+                </div>
+
+            </section>
+
+        </div>
+
+    </div>
+
+
+    <!-- Academic timeline. -->
+
+    <section class="dms-panel mb-3">
+
+        <div class="dms-panel-header">
+
+            <h2 class="dms-panel-title">
+                Enrollment timeline
+            </h2>
+
+        </div>
+
+        <div class="dms-panel-body p-3 p-lg-4">
+
+            <dl class="row g-3 mb-0">
+
+                {% include "includes/detail_field.html" with label="Start date" value=enrollment.start_date|date:"j F Y" only %}
+
+                {% include "includes/detail_field.html" with label="Actual end date" value=enrollment.end_date|date:"j F Y"|default:"Not recorded" only %}
+
+                {% include "includes/detail_field.html" with label="Expected graduation" value=enrollment.expected_graduation_date|date:"j F Y"|default:"Not specified" only %}
+
+                {% include "includes/detail_field.html" with label="Primary enrollment" value=enrollment.is_primary|yesno:"Yes,No" only %}
+
+            </dl>
+
+        </div>
+
+    </section>
+
+
+    <!-- Primary enrollment management. -->
+
+    {% if can_set_primary %}
+
+        {% include "profiles/enrollments/includes/primary_management.html" with enrollment=enrollment current_primary=current_primary expected_updated_at=expected_updated_at expected_primary_id=expected_primary_id expected_primary_updated_at=expected_primary_updated_at csrf_token=csrf_token only %}
+
+    {% endif %}
+
+
+    <!-- Enrollment lifecycle management. -->
+
+    {% if can_manage_lifecycle %}
+
+        {% include "profiles/enrollments/includes/lifecycle_management.html" with enrollment=enrollment lifecycle_actions=lifecycle_actions expected_updated_at=expected_updated_at resume_blocked_reason=resume_blocked_reason csrf_token=csrf_token only %}
+
+    {% endif %}
+
+
+    <!-- Record metadata is not a complete administrative audit log. -->
+
+    <section class="dms-panel">
+
+        <div class="dms-panel-header">
+
+            <h2 class="dms-panel-title">
+                Record information
+            </h2>
+
+        </div>
+
+        <div class="dms-panel-body p-3 p-lg-4">
+
+            <dl class="row g-3 mb-0">
+
+                {% include "includes/detail_field.html" with label="Created" value=enrollment.created_at|date:"j F Y, H:i" only %}
+
+                {% include "includes/detail_field.html" with label="Last updated" value=enrollment.updated_at|date:"j F Y, H:i" only %}
+
+            </dl>
+
+        </div>
+
+    </section>
+
+{% endblock %}
