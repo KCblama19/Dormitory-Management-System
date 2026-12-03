@@ -11,12 +11,14 @@ from django.views.generic import DetailView, FormView, ListView
 from django.urls import reverse
 
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.program import Program
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.enrollment_forms import (
     CreateEnrollmentForm,
     EnrollmentEndForm,
     UpdateEnrollmentForm,
+    EnrollmentCorrectionForm
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.services.enrollment_service import EnrollmentService
@@ -50,18 +52,64 @@ class EnrollmentListView(EnrollmentReadMixin, ListView):
 
 
 class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
-    """Show an enrollment within the actor's authorized queryset."""
+    """
+    Display an academic enrollment to its owner or a global admin.
+
+    Historical enrollments remain visible regardless of whether
+    their academic year or program is still active.
+    """
 
     template_name = "profiles/enrollments/detail.html"
     context_object_name = "enrollment"
 
+    def get_queryset(self) -> QuerySet[StudentEnrollment]:
+        return super().get_queryset().select_related(
+            "program__degree",
+            "program__major",
+            "program__major__department",
+        )
+
     def get_object(self, queryset=None) -> StudentEnrollment:
         enrollment = super().get_object(queryset)
-        if not AcademicPolicy.can_view_enrollment(self.request.user, enrollment):
+
+        if not AcademicPolicy.can_view_enrollment(
+            self.request.user,
+            enrollment,
+        ):
             raise HttpPermissionDenied
+
         return enrollment
 
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
 
+        enrollment = self.object
+        actor = self.request.user
+
+        context["can_correct_enrollment"] = (
+            AcademicPolicy.can_update_enrollment(
+                actor,
+                enrollment,
+            )
+        )
+
+        context["program_available"] = (
+            Program.objects.available_for_enrollment()
+            .filter(pk=enrollment.program_id)
+            .exists()
+        )
+
+        context["profile_url"] = (
+            reverse(
+                "profiles:student-detail",
+                kwargs={"pk": enrollment.student_id},
+            )
+            + "#enrollment-history"
+        )
+
+        return context
+    
+    
 class EnrollmentAdminMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Require an active global admin before loading forms for academic writes."""
 
@@ -221,35 +269,81 @@ class EnrollmentTargetMixin:
         return context
 
 
-class EnrollmentUpdateView(EnrollmentTargetMixin, EnrollmentFormView):
-    """Update a record's program and dates through EnrollmentService."""
+class EnrollmentUpdateView(
+    EnrollmentTargetMixin,
+    EnrollmentFormView,
+):
+    """Correct an existing student's academic enrollment."""
 
-    form_class = UpdateEnrollmentForm
-    extra_context = {"title": "Edit enrollment"}
+    template_name = "profiles/enrollments/update.html"
+    form_class = EnrollmentCorrectionForm
+
+    extra_context = {
+        "title": "Correct enrollment",
+    }
 
     def test_func(self) -> bool:
-        return super().test_func() and AcademicPolicy.can_update_enrollment(
-            self.request.user, self.enrollment
+        return (
+            super().test_func()
+            and AcademicPolicy.can_update_enrollment(
+                self.request.user,
+                self.enrollment,
+            )
         )
 
     def get_initial(self) -> dict:
+        enrollment = self.enrollment
+
         return {
-            "program": self.enrollment.program_id,
-            "year_of_study": self.enrollment.year_of_study,
-            "start_date": self.enrollment.start_date,
-            "expected_graduation_date": self.enrollment.expected_graduation_date,
+            "program": enrollment.program_id,
+            "year_of_study": enrollment.year_of_study,
+            "start_date": enrollment.start_date,
+            "expected_graduation_date": (
+                enrollment.expected_graduation_date
+            ),
+            "expected_updated_at": (
+                enrollment.updated_at.isoformat()
+            ),
         }
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()
-        kwargs["current_program_id"] = self.enrollment.program_id
+
+        kwargs["enrollment"] = self.enrollment
+
         return kwargs
 
-    def save_enrollment(self, form: BaseForm) -> StudentEnrollment:
-        return EnrollmentService.update_enrollment(
-            actor=self.request.user, enrollment=self.enrollment, **form.cleaned_data
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["detail_url"] = reverse(
+            "profiles:enrollment-detail",
+            kwargs={"pk": self.enrollment.pk},
         )
 
+        return context
+
+    def save_enrollment(
+        self,
+        form: BaseForm,
+    ) -> StudentEnrollment:
+        return EnrollmentService.update_enrollment(
+            actor=self.request.user,
+            enrollment=self.enrollment,
+            **form.cleaned_data,
+        )
+
+    def enrollment_saved(
+        self,
+        enrollment: StudentEnrollment,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Academic enrollment corrected successfully.",
+        )
+
+        return super().enrollment_saved(enrollment)
+    
 
 class EnrollmentEndView(EnrollmentTargetMixin, EnrollmentFormView):
     """Complete or withdraw the enrollment with an explicit end date."""

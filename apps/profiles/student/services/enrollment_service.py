@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -99,22 +99,67 @@ class EnrollmentService:
         start_date: date,
         expected_graduation_date: date | None,
         year_of_study: int | None,
+        expected_updated_at: datetime | None = None,
     ) -> StudentEnrollment:
-        """Update a record's program and dates while keeping its identity and status."""
+        """
+        Correct academic information without changing enrollment ownership,
+        academic year, lifecycle status or primary designation.
+
+        Closed enrollments permit limited corrections, but their
+        associated academic program must remain unchanged.
+        """
         if not AcademicPolicy.can_update_enrollment(actor, enrollment):
-            raise PermissionDenied("You do not have permission to edit this enrollment.")
+            raise PermissionDenied(
+                "You do not have permission to edit this enrollment."
+            )
 
         enrollment = EnrollmentService._lock_enrollment(enrollment)
+
+        # Check the version after acquiring the lock so a concurrent
+        # correction cannot be silently overwritten by an older form.
+        if (
+            expected_updated_at is not None
+            and enrollment.updated_at != expected_updated_at
+        ):
+            raise ConflictError(
+                "This enrollment has changed since you opened the form. "
+                "Reload the page and review the latest record before continuing."
+            )
+
+        status = StudentEnrollment.EnrollmentStatus
+
         if enrollment.program_id != program.pk:
-            program = EnrollmentService._check_program_available(program)
-        enrollment.program = program
+            if enrollment.enrollment_status in {
+                status.COMPLETED,
+                status.WITHDRAWN,
+            }:
+                raise ValidationError({
+                    "program": [
+                        "The academic program of a closed enrollment "
+                        "cannot be changed."
+                    ],
+                })
+
+            # An unchanged historical program does not need to remain
+            # available for new enrollments. A replacement program does.
+            enrollment.program = (
+                EnrollmentService._check_program_available(program)
+            )
+
         enrollment.start_date = start_date
         enrollment.expected_graduation_date = expected_graduation_date
         enrollment.year_of_study = year_of_study
-        return EnrollmentService._save(
-            enrollment, ("program", "start_date", "expected_graduation_date", "year_of_study")
-        )
 
+        return EnrollmentService._save(
+            enrollment,
+            (
+                "program",
+                "start_date",
+                "expected_graduation_date",
+                "year_of_study",
+            ),
+        )
+        
     @staticmethod
     @transaction.atomic
     def activate_enrollment(

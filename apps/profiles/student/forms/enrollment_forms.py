@@ -150,6 +150,79 @@ class UpdateEnrollmentForm(OperationForm):
         )
 
 
+class EnrollmentCorrectionForm(UpdateEnrollmentForm):
+    """
+    Extend the existing enrollment update form with stale-record
+    protection and restrictions for closed academic records.
+    """
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        required=True,
+    )
+
+    def __init__(
+        self,
+        *args,
+        enrollment: StudentEnrollment,
+        **kwargs,
+    ):
+        super().__init__(
+            *args,
+            current_program_id=enrollment.program_id,
+            **kwargs,
+        )
+
+        self.enrollment = enrollment
+
+        self.initial.setdefault(
+            "expected_updated_at",
+            enrollment.updated_at.isoformat(),
+        )
+
+        self.fields["program"].queryset = (
+            self.fields["program"].queryset.order_by(
+                "name",
+                "code",
+            )
+        )
+
+        self.fields["year_of_study"].help_text = (
+            "Correct the student's year within the program. "
+            "Leave blank for language programs."
+        )
+
+        self.fields["expected_graduation_date"].help_text = (
+            "Leave blank if the expected graduation date is unknown "
+            "or not applicable."
+        )
+
+        status = StudentEnrollment.EnrollmentStatus
+
+        if enrollment.enrollment_status in {
+            status.COMPLETED,
+            status.WITHDRAWN,
+        }:
+            # A closed record retains its original program, even
+            # when that program is no longer available for enrollment.
+            self.fields["program"].queryset = (
+                Program.objects.filter(
+                    pk=enrollment.program_id,
+                )
+            )
+
+            self.fields["program"].help_text = (
+                "The academic program cannot be changed because "
+                "this enrollment is closed."
+            )
+
+        else:
+            self.fields["program"].help_text = (
+                "Change this only to correct an incorrectly recorded "
+                "program, not to record an academic transfer."
+            )
+            
+
 class EnrollmentEndForm(OperationForm):
     """Collect the effective end date for completion or withdrawal."""
 
