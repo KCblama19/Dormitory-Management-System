@@ -98,14 +98,54 @@ class EnrollmentService:
 
     @staticmethod
     @transaction.atomic
-    def activate_enrollment(*, actor: User, enrollment: StudentEnrollment) -> StudentEnrollment:
-        """Mark an inactive enrollment as active."""
-        enrollment = EnrollmentService._lock_for_status_change(actor, enrollment)
-        if enrollment.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE:
-            raise ConflictError("Enrollment is already active.")
+    def activate_enrollment(
+        *,
+        actor: User,
+        enrollment: StudentEnrollment,
+    ) -> StudentEnrollment:
+        """
+        Resume a suspended or deferred academic enrollment.
 
-        enrollment.enrollment_status = StudentEnrollment.EnrollmentStatus.ACTIVE
-        return EnrollmentService._save(enrollment, ("enrollment_status",))
+        Completed and withdrawn enrollments represent closed academic
+        records and must not be reopened through ordinary activation.
+
+        Resuming an enrollment does not restore its previous primary
+        designation. That remains a separate administrative decision.
+        """
+        enrollment = EnrollmentService._lock_for_status_change(
+            actor,
+            enrollment,
+        )
+
+        status = StudentEnrollment.EnrollmentStatus
+
+        if enrollment.enrollment_status == status.ACTIVE:
+            raise ConflictError(
+                "Enrollment is already active."
+            )
+
+        if enrollment.enrollment_status not in {
+            status.SUSPENDED,
+            status.DEFERRED,
+        }:
+            raise ConflictError(
+                "Only suspended or deferred enrollments can be resumed."
+            )
+
+        # Do not silently discard an inconsistent historical end date.
+        # The academic record must be corrected before it can be resumed.
+        if enrollment.end_date is not None:
+            raise ConflictError(
+                "An enrollment with a recorded end date cannot be resumed."
+            )
+
+        enrollment.enrollment_status = status.ACTIVE
+        enrollment.is_primary = False
+
+        return EnrollmentService._save(
+            enrollment,
+            ("enrollment_status", "is_primary"),
+        )
 
     @staticmethod
     @transaction.atomic
