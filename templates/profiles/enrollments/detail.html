@@ -30,6 +30,23 @@
         <div class="d-flex flex-wrap gap-2">
 
             <a
+                href="{% url 'profiles:enrollment-list' %}"
+                class="btn btn-outline-secondary"
+            >
+                <i
+                    class="bi bi-list-ul me-1"
+                    aria-hidden="true"
+                ></i>
+
+                {% if can_correct_enrollment %}
+                    All enrollments
+                {% else %}
+                    My enrollments
+                {% endif %}
+
+            </a>
+
+            <a
                 href="{{ profile_url }}"
                 class="btn btn-outline-secondary"
             >

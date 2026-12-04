@@ -155,17 +155,43 @@ class CampusAssignmentServiceTests(TestCase):
             campus_arrival_date=self.arrived,
         )
 
-    def test_assign_passes_empty_arrival_to_save_if_timestamp_is_unknown(self) -> None:
+    def test_assign_passes_empty_arrival_to_save_if_timestamp_is_unknown(
+        self,
+    ) -> None:
         with (
-            patch.object(CampusAssignmentService, "_lock_student"),
-            patch.object(AcademicYearService, "lock_for_reference", return_value=self.year) as lock_year,
-            patch.object(Campus.objects, "active") as active_campuses,
-            patch.object(StudentAssignCampus.objects, "for_student") as assignments,
-            patch.object(CampusAssignmentService, "_save", side_effect=lambda item: item) as save,
-        ):
+            patch.object(
+                CampusAssignmentService,
+                "_lock_student",
+            ),
 
-            active_campuses.return_value.filter.return_value.exists.return_value = True
-            rows = assignments.return_value.for_academic_year.return_value
+            patch.object(
+                AcademicYearService,
+                "lock_for_reference",
+                return_value=self.year,
+            ) as lock_year,
+
+            patch.object(
+                CampusAssignmentService,
+                "_lock_available_campus",
+                return_value=self.campus,
+            ) as lock_campus,
+
+            patch.object(
+                StudentAssignCampus.objects,
+                "for_student",
+            ) as assignments,
+
+            patch.object(
+                CampusAssignmentService,
+                "_save",
+                side_effect=lambda item: item,
+            ) as save,
+        ):
+            rows = (
+                assignments.return_value
+                .for_academic_year.return_value
+            )
+
             rows.active.return_value.exists.return_value = False
 
             result = CampusAssignmentService.assign_student(
@@ -177,25 +203,64 @@ class CampusAssignmentServiceTests(TestCase):
             )
 
         self.assertIsNone(result.campus_arrival_date)
-        self.assertEqual(result.status, StudentAssignCampus.AssignmentStatus.ACTIVE)
+
+        self.assertEqual(
+            result.status,
+            StudentAssignCampus.AssignmentStatus.ACTIVE,
+        )
+
         save.assert_called_once_with(result)
-        
+
         lock_year.assert_called_once_with(
             self.year,
             require_active=True,
         )
 
+        lock_campus.assert_called_once_with(
+            self.campus,
+        )
+
     def test_transfer_preserves_the_source_timestamp(self) -> None:
         status = StudentAssignCampus.AssignmentStatus
+
         with (
-            patch.object(CampusAssignmentService, "_lock_student"),
-            patch.object(StudentAssignCampus.objects, "for_student") as assignments,
-            patch.object(Campus.objects, "active") as active_campuses,
-            patch.object(CampusAssignmentService, "_save", side_effect=lambda item, *fields: item) as save,
+            patch.object(
+                CampusAssignmentService,
+                "_lock_student",
+            ),
+
+            patch.object(
+                StudentAssignCampus.objects,
+                "for_student",
+            ) as assignments,
+
+            patch.object(
+                AcademicYearService,
+                "lock_for_reference",
+                return_value=self.year,
+            ) as lock_year,
+
+            patch.object(
+                CampusAssignmentService,
+                "_lock_available_campus",
+                return_value=self.destination,
+            ) as lock_campus,
+
+            patch.object(
+                CampusAssignmentService,
+                "_save",
+                side_effect=lambda item, *fields: item,
+            ) as save,
         ):
-            rows = assignments.return_value.for_academic_year.return_value.active.return_value
-            rows.select_for_update.return_value.first.return_value = self.assignment
-            active_campuses.return_value.filter.return_value.exists.return_value = True
+            rows = (
+                assignments.return_value
+                .for_academic_year.return_value
+                .active.return_value
+            )
+
+            rows.select_for_update.return_value.first.return_value = (
+                self.assignment
+            )
 
             result = CampusAssignmentService.transfer_student(
                 actor=self.admin,
@@ -206,14 +271,40 @@ class CampusAssignmentServiceTests(TestCase):
                 expected_assignment_id=self.assignment.pk,
             )
 
-        self.assertEqual(self.assignment.status, status.TRANSFERRED)
-        self.assertEqual(self.assignment.campus_arrival_date, self.arrived)
-        self.assertEqual(self.assignment.end_date, result.start_date)
-        self.assertEqual(result.campus_id, self.destination.pk)
+        self.assertEqual(
+            self.assignment.status,
+            status.TRANSFERRED,
+        )
+
+        self.assertEqual(
+            self.assignment.campus_arrival_date,
+            self.arrived,
+        )
+
+        self.assertEqual(
+            self.assignment.end_date,
+            result.start_date,
+        )
+
+        self.assertEqual(
+            result.campus_id,
+            self.destination.pk,
+        )
+
         self.assertEqual(result.status, status.ACTIVE)
         self.assertIsNone(result.campus_arrival_date)
         self.assertEqual(save.call_count, 2)
 
+        lock_year.assert_called_once_with(
+            self.year,
+            require_active=True,
+        )
+
+        lock_campus.assert_called_once_with(
+            self.destination,
+            field_name="new_campus",
+        )
+        
     def test_stale_transfer_rejects_the_new_current_assignment(self) -> None:
         with (
             patch.object(CampusAssignmentService, "_lock_student"),

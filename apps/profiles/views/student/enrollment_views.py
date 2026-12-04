@@ -23,6 +23,7 @@ from apps.profiles.student.forms.enrollment_forms import (
     UpdateEnrollmentForm,
     PrimaryEnrollmentConfirmationForm,
     EnrollmentProgressionForm,
+    EnrollmentDirectoryFilterForm,
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.services.enrollment_service import EnrollmentService
@@ -113,15 +114,95 @@ class EnrollmentReadMixin(LoginRequiredMixin, UserPassesTestMixin):
 
 
 class EnrollmentListView(EnrollmentReadMixin, ListView):
-    """List the enrollments visible to the current actor."""
+    """
+    Display a searchable directory of authorized academic records.
+
+    Administrators can inspect all enrollments. Students can only
+    inspect enrollment records belonging to their own profile.
+    """
 
     template_name = "profiles/enrollments/list.html"
     context_object_name = "enrollments"
     paginate_by = 25
 
-    def get_queryset(self) -> QuerySet[StudentEnrollment]:
-        return super().get_queryset().order_by("-start_date", "-pk")
+    @cached_property
+    def filter_form(self) -> EnrollmentDirectoryFilterForm:
+        """Validate directory filters once per request."""
+        return EnrollmentDirectoryFilterForm(
+            self.request.GET,
+            actor=self.request.user,
+        )
 
+    def get_queryset(self) -> QuerySet[StudentEnrollment]:
+        # Apply ownership restrictions before accepting any filters.
+        enrollments = super().get_queryset()
+
+        if not self.filter_form.is_valid():
+            return enrollments.none()
+
+        filters = self.filter_form.cleaned_data
+
+        if filters["q"]:
+            enrollments = enrollments.search(
+                filters["q"],
+            )
+
+        if filters["academic_year"]:
+            enrollments = enrollments.for_academic_year(
+                filters["academic_year"],
+            )
+
+        if filters["program"]:
+            enrollments = enrollments.for_program(
+                filters["program"],
+            )
+
+        if filters["enrollment_status"]:
+            enrollments = enrollments.filter(
+                enrollment_status=filters["enrollment_status"],
+            )
+
+        if filters["primary"]:
+            enrollments = enrollments.filter(
+                is_primary=(
+                    filters["primary"] == "primary"
+                ),
+            )
+
+        return enrollments.order_by(
+            "-academic_year__start_date",
+            "-start_date",
+            "-pk",
+        )
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        actor = self.request.user
+
+        context["filter_form"] = self.filter_form
+
+        context["has_filters"] = any(
+            self.request.GET.get(field_name, "").strip()
+            for field_name in self.filter_form.fields
+        )
+
+        context["can_create_enrollment"] = (
+            AcademicPolicy.can_create_enrollment(actor)
+        )
+
+        context["can_correct_enrollments"] = (
+            AcademicPolicy.is_global_admin(actor)
+        )
+
+        context["title"] = (
+            "Enrollments"
+            if AcademicPolicy.is_global_admin(actor)
+            else "My enrollments"
+        )
+
+        return context
+    
 
 class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
     """
@@ -371,13 +452,18 @@ class EnrollmentCreateView(EnrollmentFormView):
                 )
                 + "#academic-information"
             )
+
+            context["cancel_label"] = self.student.full_name
+
         else:
             context["cancel_url"] = reverse(
-                "profiles:student-list",
+                "profiles:enrollment-list",
             )
 
-        return context
+            context["cancel_label"] = "Enrollments"
 
+        return context
+    
     def save_enrollment(
         self,
         form: BaseForm,
@@ -464,8 +550,10 @@ class EnrollmentProgressionView(EnrollmentCreateView):
             kwargs={"pk": self.source_enrollment.pk},
         )
 
-        return context
+        context["cancel_label"] = "Enrollment details"
 
+        return context
+    
     def save_enrollment(
         self,
         form: BaseForm,

@@ -5,15 +5,7 @@
 
 {% block workspace_breadcrumbs %}
 
-    {% if selected_student %}
-
-        {% include "includes/breadcrumbs.html" with parent_label=selected_student.full_name parent_url=cancel_url current_label=title only %}
-
-    {% else %}
-
-        {% include "includes/breadcrumbs.html" with parent_label="Students" parent_url=cancel_url current_label=title only %}
-
-    {% endif %}
+    {% include "includes/breadcrumbs.html" with parent_label=cancel_label parent_url=cancel_url current_label=title only %}
 
 {% endblock %}
 

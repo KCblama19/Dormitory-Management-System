@@ -7,6 +7,7 @@ from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.student_models import Student
 
+from apps.core.policies import AcademicPolicy
 
 class EnrollmentForm(StyledFormMixin, forms.ModelForm):
     """Collect the dates, program, and initial state of an enrollment."""
@@ -356,3 +357,90 @@ class SetPrimaryEnrollmentForm(OperationForm):
     """Select an enrollment in workflows that use a separate picker."""
 
     student_enrollment = forms.ModelChoiceField(queryset=StudentEnrollment.objects.all())
+
+class EnrollmentDirectoryFilterForm(OperationForm):
+    """Validate search and filtering of academic enrollment records."""
+
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "type": "search",
+                "placeholder": "Search by student name, ID or program",
+                "autocomplete": "off",
+            },
+        ),
+    )
+
+    academic_year = forms.ModelChoiceField(
+        label="Academic year",
+        queryset=AcademicYear.objects.none(),
+        required=False,
+        empty_label="All academic years",
+    )
+
+    program = forms.ModelChoiceField(
+        label="Program",
+        queryset=Program.objects.none(),
+        required=False,
+        empty_label="All programs",
+    )
+
+    enrollment_status = forms.ChoiceField(
+        label="Enrollment status",
+        required=False,
+        choices=[
+            ("", "All statuses"),
+            *StudentEnrollment.EnrollmentStatus.choices,
+        ],
+    )
+
+    primary = forms.ChoiceField(
+        label="Primary designation",
+        required=False,
+        choices=[
+            ("", "All enrollments"),
+            ("primary", "Primary"),
+            ("non-primary", "Non-primary"),
+        ],
+    )
+
+    def __init__(self, *args, actor, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if AcademicPolicy.is_global_admin(actor):
+            # Include inactive catalog references because they may
+            # still belong to valid historical enrollment records.
+            academic_years = AcademicYear.objects.all()
+            programs = Program.objects.all()
+
+        elif AcademicPolicy.is_student_account(actor):
+            # Students only receive filter choices associated with
+            # their own academic records.
+            own_enrollments = (
+                StudentEnrollment.objects.filter(
+                    student__user_id=actor.pk,
+                )
+            )
+
+            academic_years = AcademicYear.objects.filter(
+                pk__in=own_enrollments.values("academic_year_id"),
+            )
+
+            programs = Program.objects.filter(
+                pk__in=own_enrollments.values("program_id"),
+            )
+
+        else:
+            academic_years = AcademicYear.objects.none()
+            programs = Program.objects.none()
+
+        self.fields["academic_year"].queryset = (
+            academic_years.order_by("-start_date")
+        )
+
+        self.fields["program"].queryset = (
+            programs.order_by("name", "code")
+        )
