@@ -364,4 +364,135 @@ class WorkspaceNavigationTests(SimpleTestCase):
                     navigation["show_staff"],
                     role == "BUILDING_MANAGER",
                 )  
-                 
+    
+    def test_campus_placement_navigation_respects_role(self):
+        """Only authorized institutional actors receive the link."""
+        cases = (
+            ("ADMIN", True),
+            ("STUDENT", True),
+            ("STAFF", False),
+        )
+
+        for role, expected in cases:
+            with self.subTest(role=role):
+                navigation = self.get_navigation(
+                    self.make_actor(role),
+                )
+
+                self.assertEqual(
+                    navigation["show_campus_placements"],
+                    expected,
+                )
+
+    def test_campus_placement_directory_is_current(self):
+        navigation = self.get_navigation(
+            self.make_actor("ADMIN"),
+            "profiles:campus-assignment-list",
+        )
+
+        self.assertTrue(
+            navigation["campus_placements_current"],
+        )
+
+        self.assertTrue(
+            navigation["campus_placements_active"],
+        )
+
+        self.assertFalse(
+            navigation["students_active"],
+        )
+
+        self.assertFalse(
+            navigation["enrollments_active"],
+        )
+
+    def test_global_campus_creation_activates_placement_navigation(self):
+        navigation = self.get_navigation(
+            self.make_actor("ADMIN"),
+            "profiles:campus-assignment-create",
+        )
+
+        self.assertTrue(
+            navigation["campus_placements_active"],
+        )
+
+        self.assertFalse(
+            navigation["campus_placements_current"],
+        )
+
+    def test_scoped_campus_creation_activates_only_placement_navigation(
+        self,
+    ):
+        url = reverse(
+            "profiles:student-campus-assignment-create",
+            args=[1],
+        )
+
+        request = self.factory.get(url)
+
+        request.user = self.make_actor("ADMIN")
+
+        request.resolver_match = resolve(request.path)
+
+        navigation = get_workspace_navigation({
+            "request": request,
+        })
+
+        self.assertTrue(
+            navigation["campus_placements_active"],
+        )
+
+        self.assertFalse(
+            navigation["campus_placements_current"],
+        )
+
+        self.assertFalse(
+            navigation["students_active"],
+        )
+
+    def test_campus_lifecycle_routes_activate_placement_navigation(self):
+        routes = (
+            "profiles:campus-assignment-detail",
+            "profiles:campus-assignment-arrival",
+            "profiles:campus-assignment-transfer",
+            "profiles:campus-assignment-end",
+        )
+
+        for route in routes:
+            with self.subTest(route=route):
+                request = self.factory.get(
+                    reverse(route, args=[1]),
+                )
+
+                request.user = self.make_actor("ADMIN")
+
+                request.resolver_match = resolve(request.path)
+
+                navigation = get_workspace_navigation({
+                    "request": request,
+                })
+
+                self.assertTrue(
+                    navigation["campus_placements_active"],
+                )
+
+                self.assertFalse(
+                    navigation["campus_placements_current"],
+                )
+
+                self.assertFalse(
+                    navigation["students_active"],
+                )
+
+    def test_suspended_admin_has_no_campus_placement_navigation(self):
+        actor = self.make_actor(
+            "ADMIN",
+            account_status="SUSPENDED",
+        )
+
+        navigation = self.get_navigation(actor)
+
+        self.assertFalse(
+            navigation["show_campus_placements"],
+        )
+                     

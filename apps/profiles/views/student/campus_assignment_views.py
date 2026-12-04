@@ -16,6 +16,7 @@ from apps.profiles.student.forms.campus_assignment_forms import (
     CampusPlacementEndForm,
     CampusPlacementTransferForm,
     CreateCampusPlacementForm,
+    CampusPlacementDirectoryFilterForm,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -41,16 +42,91 @@ class CampusAssignmentReadMixin(LoginRequiredMixin, UserPassesTestMixin):
         return assignments.filter(student__user_id=actor.pk)
 
 
-class CampusAssignmentListView(CampusAssignmentReadMixin, ListView):
-    """List campus assignments within the actor's read scope."""
+class CampusAssignmentListView(
+    CampusAssignmentReadMixin,
+    ListView,
+):
+    """
+    Display a searchable directory of authorized campus placements.
+
+    Administrators can inspect institutional placement records.
+    Students can inspect only their own current and historical records.
+    """
 
     template_name = "profiles/campus_assignments/list.html"
+
     context_object_name = "campus_assignments"
+
     paginate_by = 25
 
-    def get_queryset(self) -> QuerySet[StudentAssignCampus]:
-        return super().get_queryset().order_by("-start_date", "-pk")
+    @cached_property
+    def filter_form(self) -> CampusPlacementDirectoryFilterForm:
+        """Validate directory filters once per request."""
+        return CampusPlacementDirectoryFilterForm(
+            self.request.GET,
+            actor=self.request.user,
+        )
 
+    def get_queryset(self) -> QuerySet[StudentAssignCampus]:
+        # Apply ownership restrictions before processing any
+        # submitted search terms or filter values.
+        placements = super().get_queryset()
+
+        if not self.filter_form.is_valid():
+            return placements.none()
+
+        filters = self.filter_form.cleaned_data
+
+        if filters["q"]:
+            placements = placements.search(
+                filters["q"],
+            )
+
+        if filters["academic_year"]:
+            placements = placements.for_academic_year(
+                filters["academic_year"],
+            )
+
+        if filters["campus"]:
+            placements = placements.for_campus(
+                filters["campus"],
+            )
+
+        if filters["status"]:
+            placements = placements.filter(
+                status=filters["status"],
+            )
+
+        return placements.order_by(
+            "-academic_year__start_date",
+            "-start_date",
+            "-pk",
+        )
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        actor = self.request.user
+
+        context["filter_form"] = self.filter_form
+
+        context["has_filters"] = any(
+            self.request.GET.get(field_name, "").strip()
+            for field_name in self.filter_form.fields
+        )
+
+        context["can_create_campus_assignment"] = (
+            AcademicPolicy.can_create_campus_assignment(actor)
+        )
+
+        context["title"] = (
+            "Campus placements"
+            if AcademicPolicy.is_global_admin(actor)
+            else "My campus placements"
+        )
+
+        return context
+    
 
 class CampusAssignmentDetailView(
     CampusAssignmentReadMixin,
@@ -77,6 +153,7 @@ class CampusAssignmentDetailView(
         return assignment
 
     def get_context_data(self, **kwargs) -> dict:
+        """Prepare placement information and authorized management actions."""
         context = super().get_context_data(**kwargs)
 
         actor = self.request.user
@@ -123,8 +200,20 @@ class CampusAssignmentDetailView(
             and assignment.status
             == StudentAssignCampus.AssignmentStatus.ACTIVE
         )
-        
+
+        # Provide a role-appropriate return link to the directory.
+        context["campus_directory_url"] = reverse(
+            "profiles:campus-assignment-list",
+        )
+
+        context["campus_directory_label"] = (
+            "Campus placements"
+            if AcademicPolicy.is_global_admin(actor)
+            else "My campus placements"
+        )
+
         return context
+    
 
 class CampusAssignmentFormView(
     LoginRequiredMixin,
@@ -233,6 +322,7 @@ class CampusAssignmentCreateView(CampusAssignmentFormView):
 
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
+        actor = self.request.user
 
         context["selected_student"] = self.student
 
@@ -249,11 +339,21 @@ class CampusAssignmentCreateView(CampusAssignmentFormView):
 
         else:
             context["cancel_url"] = reverse(
-                "profiles:student-list",
+                "profiles:campus-assignment-list",
             )
 
-            context["cancel_label"] = "Students"
+            context["cancel_label"] = "Campus placements"
 
+        context["campus_directory_url"] = reverse(
+            "profiles:campus-assignment-list",
+        )
+
+        context["campus_directory_label"] = (
+            "Campus placements"
+            if AcademicPolicy.is_global_admin(actor)
+            else "My campus placements"
+        )
+        
         return context
 
     def save_assignment(

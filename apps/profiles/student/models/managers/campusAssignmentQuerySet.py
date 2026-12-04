@@ -50,3 +50,26 @@ class StudentAssignCampusQuerySet(models.QuerySet):
         an assignment is allowed to become active.
         """
         return self.active()
+    
+    def search(self, term: str):
+        """
+        Search campus placements by student identity or campus.
+
+        Each search word must match at least one searchable field.
+        This supports full student names, campus names and combined
+        searches such as a student name followed by a campus code.
+        """
+        placements = self
+
+        for word in term.split():
+            placements = placements.filter(
+                models.Q(student__student_id__icontains=word)
+                | models.Q(student__first_name__icontains=word)
+                | models.Q(student__middle_name__icontains=word)
+                | models.Q(student__last_name__icontains=word)
+                | models.Q(campus__name__icontains=word)
+                | models.Q(campus__code__icontains=word)
+            )
+
+        return placements
+    

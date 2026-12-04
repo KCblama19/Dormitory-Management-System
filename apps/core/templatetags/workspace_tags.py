@@ -119,7 +119,10 @@ def get_workspace_navigation(context: Context) -> dict:
 
         "students_active": (
             current_view.startswith("profiles:student-")
-            and current_view != "profiles:student-enrollment-create"
+            and current_view not in {
+                "profiles:student-enrollment-create",
+                "profiles:student-campus-assignment-create",
+            }
         ),
 
         "students_current": (
@@ -166,6 +169,20 @@ def get_workspace_navigation(context: Context) -> dict:
         "enrollments_active": (
             current_view.startswith("profiles:enrollment-")
             or current_view == "profiles:student-enrollment-create"
+        ),
+        
+        "show_campus_placements": (
+            AcademicPolicy.can_view_campus_assignment(actor)
+        ),
+
+        "campus_placements_current": (
+            current_view == "profiles:campus-assignment-list"
+        ),
+
+        "campus_placements_active": (
+            current_view.startswith("profiles:campus-assignment-")
+            or current_view
+            == "profiles:student-campus-assignment-create"
         ),
         
     }

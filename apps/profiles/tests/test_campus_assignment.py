@@ -19,7 +19,10 @@ from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
-from apps.profiles.views.student.campus_assignment_views import CampusAssignmentListView
+from apps.profiles.views.student.campus_assignment_views import (
+    CampusAssignmentListView,
+    CampusAssignmentReadMixin,
+)
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
@@ -94,16 +97,27 @@ class CampusAssignmentViewTests(SimpleTestCase):
         )
 
     def test_student_reads_are_filtered_to_their_account(self) -> None:
-        request = self.factory.get(reverse("profiles:campus-assignment-list"))
+        request = self.factory.get(
+            reverse("profiles:campus-assignment-list"),
+        )
+
         request.user = account(User.AccountType.STUDENT)
+
         view = CampusAssignmentListView()
         view.setup(request)
 
-        with patch.object(StudentAssignCampus.objects, "select_related") as select_related:
-            view.get_queryset()
+        # Test the ownership scope independently of the directory's
+        # database-backed search and filter validation.
+        with patch.object(
+            StudentAssignCampus.objects,
+            "select_related",
+        ) as select_related:
+            CampusAssignmentReadMixin.get_queryset(view)
 
-        select_related.return_value.filter.assert_called_once_with(student__user_id=request.user.pk)
-
+        select_related.return_value.filter.assert_called_once_with(
+            student__user_id=request.user.pk,
+        )
+        
     def test_student_cannot_record_arrival(self) -> None:
         url = reverse("profiles:campus-assignment-arrival", args=[1])
         request = self.factory.post(url, {"campus_arrival_date": "2025-04-03T09:15:29"})

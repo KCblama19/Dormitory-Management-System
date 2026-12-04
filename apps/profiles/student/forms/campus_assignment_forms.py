@@ -8,6 +8,8 @@ from django.conf import settings
 from django import forms
 from django.utils import timezone
 
+from apps.core.policies import AcademicPolicy
+
 from apps.accommodations.models import Campus
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.academic_year import AcademicYear
@@ -794,4 +796,95 @@ class CampusArrivalCorrectionForm(OperationForm):
 
         return cleaned_data
     
-    
+
+class CampusPlacementDirectoryFilterForm(OperationForm):
+    """
+    Validate search and filtering of academic campus placements.
+
+    Historical references remain selectable. Student filter choices
+    are restricted to campuses and academic years represented in
+    their own placement records.
+    """
+
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "type": "search",
+                "placeholder": "Search by student name, ID or campus",
+                "autocomplete": "off",
+            },
+        ),
+    )
+
+    academic_year = forms.ModelChoiceField(
+        label="Academic year",
+        queryset=AcademicYear.objects.none(),
+        required=False,
+        empty_label="All academic years",
+    )
+
+    campus = CampusPlacementChoiceField(
+        label="Campus",
+        queryset=Campus.objects.none(),
+        required=False,
+        empty_label="All campuses",
+    )
+
+    status = forms.ChoiceField(
+        label="Placement status",
+        required=False,
+        choices=[
+            ("", "All statuses"),
+            *StudentAssignCampus.AssignmentStatus.choices,
+        ],
+    )
+
+    def __init__(self, *args, actor, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if AcademicPolicy.is_global_admin(actor):
+            # Unlike creation forms, directory filters must include
+            # inactive references associated with historical records.
+            academic_years = AcademicYear.objects.all()
+            campuses = Campus.objects.all()
+
+        elif AcademicPolicy.is_student_account(actor):
+            own_placements = (
+                StudentAssignCampus.objects.filter(
+                    student__user_id=actor.pk,
+                )
+            )
+
+            academic_years = AcademicYear.objects.filter(
+                pk__in=own_placements.values("academic_year_id"),
+            )
+
+            campuses = Campus.objects.filter(
+                pk__in=own_placements.values("campus_id"),
+            )
+
+            self.fields["q"].widget.attrs["placeholder"] = (
+                "Search by campus name or code"
+            )
+
+        else:
+            academic_years = AcademicYear.objects.none()
+            campuses = Campus.objects.none()
+
+        self.fields["academic_year"].queryset = (
+            academic_years.order_by("-start_date", "-pk")
+        )
+
+        self.fields["campus"].queryset = (
+            campuses.select_related("university")
+            .order_by(
+                "university__name",
+                "name",
+                "code",
+                "pk",
+            )
+        )
+           

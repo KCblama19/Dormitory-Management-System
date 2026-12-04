@@ -1,0 +1,375 @@
+{% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% url "profiles:campus-assignment-list" as list_url %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">{{ title }}</h1>
+
+            <p class="dms-page-description">
+
+                {% if can_create_campus_assignment %}
+
+                    Manage current and historical academic
+                    campus placement records.
+
+                {% else %}
+
+                    View your current and previous academic
+                    campus placement records.
+
+                {% endif %}
+
+            </p>
+
+        </div>
+
+
+        {% if can_create_campus_assignment %}
+
+            <a
+                href="{% url 'profiles:campus-assignment-create' %}"
+                class="btn btn-primary"
+            >
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Assign
+            </a>
+
+        {% endif %}
+
+    </header>
+
+
+    <section
+        class="dms-panel"
+        aria-labelledby="campus-directory-heading"
+    >
+
+        <div class="dms-panel-header">
+
+            <div>
+
+                <h2
+                    class="dms-panel-title"
+                    id="campus-directory-heading"
+                >
+                    Campus placement directory
+                </h2>
+
+                <p class="dms-panel-description">
+                    Search and filter academic campus placement records.
+                </p>
+
+            </div>
+
+        </div>
+
+
+        <!-- Read-only directory filters. -->
+
+        <div class="px-3 px-lg-4 py-3 border-bottom">
+
+            <form
+                method="get"
+                action="{{ list_url }}"
+                role="search"
+                aria-label="Filter campus placement directory"
+            >
+
+                {% include "includes/form_errors.html" with form=filter_form only %}
+
+                <div class="row g-3">
+
+                    <div class="col-12">
+
+                        {% include "includes/form_field.html" with field=filter_form.q only %}
+
+                    </div>
+
+                    <div class="col-12 col-md-4">
+
+                        {% include "includes/form_field.html" with field=filter_form.academic_year only %}
+
+                    </div>
+
+                    <div class="col-12 col-md-4">
+
+                        {% include "includes/form_field.html" with field=filter_form.campus only %}
+
+                    </div>
+
+                    <div class="col-12 col-md-4">
+
+                        {% include "includes/form_field.html" with field=filter_form.status only %}
+
+                    </div>
+
+                </div>
+
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+
+                    <button type="submit" class="btn btn-primary">
+
+                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                        Apply filters
+
+                    </button>
+
+
+                    {% if has_filters %}
+
+                        <a
+                            href="{{ list_url }}"
+                            class="btn btn-outline-secondary"
+                        >
+                            Reset filters
+                        </a>
+
+                    {% endif %}
+
+
+                    <span class="small text-muted ms-sm-auto">
+
+                        {{ paginator.count }}
+                        matching placement{{ paginator.count|pluralize }}
+
+                    </span>
+
+                </div>
+
+            </form>
+
+        </div>
+
+
+        {% if campus_assignments %}
+
+            <div class="table-responsive">
+
+                <table
+                    class="table table-hover dms-table"
+                    aria-labelledby="campus-directory-heading"
+                >
+
+                    <thead>
+
+                        <tr>
+
+                            {% if can_create_campus_assignment %}
+                                <th scope="col">Student</th>
+                            {% endif %}
+
+                            <th scope="col">Campus</th>
+                            <th scope="col">Academic year</th>
+                            <th scope="col">Placement period</th>
+                            <th scope="col">Actual arrival</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Actions</th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        {% for placement in campus_assignments %}
+
+                            <tr>
+
+                                {% if can_create_campus_assignment %}
+
+                                    <td>
+
+                                        <a
+                                            href="{% url 'profiles:student-detail' placement.student_id %}#campus-history"
+                                            class="dms-table-primary"
+                                        >
+                                            {{ placement.student.full_name }}
+                                        </a>
+
+                                        <span class="dms-table-secondary">
+                                            {{ placement.student.student_id }}
+                                        </span>
+
+                                    </td>
+
+                                {% endif %}
+
+
+                                <th scope="row">
+
+                                    <a
+                                        href="{% url 'profiles:campus-assignment-detail' placement.pk %}"
+                                        class="dms-table-primary"
+                                    >
+                                        {{ placement.campus.name }}
+                                    </a>
+
+                                    <span class="dms-table-secondary">
+                                        {{ placement.campus.code }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+                                        {{ placement.campus.university.name }}
+                                    </span>
+
+                                    {% if not placement.campus.is_active %}
+
+                                        <span class="dms-table-secondary text-warning-emphasis">
+                                            Campus inactive
+                                        </span>
+
+                                    {% endif %}
+
+                                </th>
+
+
+                                <td>
+
+                                    <span class="dms-table-primary">
+                                        {{ placement.academic_year.name }}
+                                    </span>
+
+                                    {% if placement.academic_year.is_current %}
+
+                                        <span class="dms-table-secondary">
+                                            Current academic year
+                                        </span>
+
+                                    {% elif not placement.academic_year.is_active %}
+
+                                        <span class="dms-table-secondary">
+                                            Inactive academic year
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+
+                                <td>
+
+                                    <span class="dms-table-primary">
+                                        {{ placement.start_date|date:"j M Y" }}
+                                    </span>
+
+                                    <span class="dms-table-secondary">
+
+                                        {% if placement.end_date %}
+
+                                            Ended {{ placement.end_date|date:"j M Y" }}
+
+                                        {% else %}
+
+                                            No end date recorded
+
+                                        {% endif %}
+
+                                    </span>
+
+                                </td>
+
+
+                                <td>
+
+                                    <span class="small">
+
+                                        {% format_campus_arrival placement.campus_arrival_date placement.campus %}
+
+                                    </span>
+
+                                </td>
+
+
+                                <td>
+
+                                    {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
+
+                                    {% if placement.status == "ACTIVE" and placement.academic_year.is_current %}
+
+                                        <span class="dms-table-secondary fw-medium text-success">
+                                            Current campus placement
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+
+                                <td>
+
+                                    <div class="d-flex align-items-center gap-2">
+
+                                        {% url "profiles:campus-assignment-detail" placement.pk as detail_url %}
+
+                                        {% with action_label="View campus placement for "|add:placement.campus.name %}
+
+                                            {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+
+                                        {% endwith %}
+
+                                    </div>
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+
+            {% include "includes/pagination.html" %}
+
+
+        {% elif filter_form.errors %}
+
+            {% include "includes/empty_state.html" with title="Invalid filter values" description="Correct the filters above or reset them to view your available campus placement records." icon="bi-exclamation-circle" action_url=list_url action_label="Reset filters" only %}
+
+        {% elif has_filters %}
+
+            {% include "includes/empty_state.html" with title="No matching campus placements" description="Try another search term or combination of campus placement filters." icon="bi-search" action_url=list_url action_label="Reset filters" only %}
+
+        {% else %}
+
+            {% include "includes/empty_state.html" with title="No campus placement records" description="Academic campus placement records will appear here once they have been registered." icon="bi-buildings" only %}
+
+        {% endif %}
+
+    </section>
+
+
+    <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+
+        <p class="mb-0">
+            Academic campus placements describe institutional location,
+            not dormitory occupancy. Historical placements remain
+            available after ending, transfer or campus deactivation.
+        </p>
+
+    </div>
+
+{% endblock %}
