@@ -1,5 +1,8 @@
 import re
 from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.conf import settings
 
 from django import forms
 from django.utils import timezone
@@ -38,6 +41,92 @@ class CampusArrivalField(forms.DateTimeField):
         if value > now:
             raise forms.ValidationError("Actual arrival cannot be in the future.")
 
+class CampusLocalArrivalField(forms.Field):
+    """
+    Collect an actual arrival as a local wall-clock datetime.
+
+    The campus is selected separately, so timezone interpretation
+    must be deferred until the form has validated that campus.
+    """
+
+    widget = forms.DateTimeInput(
+        format="%Y-%m-%dT%H:%M:%S",
+        attrs={
+            "type": "datetime-local",
+            "step": "1",
+        },
+    )
+
+    def to_python(self, value) -> datetime | None:
+        """Parse the local datetime without assuming a timezone."""
+        if value in self.empty_values:
+            return None
+
+        if isinstance(value, datetime):
+            parsed = value
+
+        elif isinstance(value, str):
+            value = value.strip()
+
+            if not re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?",
+                value,
+            ):
+                raise forms.ValidationError(
+                    "Enter both the local arrival date and time."
+                )
+
+            try:
+                parsed = datetime.fromisoformat(value)
+
+            except ValueError as exc:
+                raise forms.ValidationError(
+                    "Enter a valid arrival date and time."
+                ) from exc
+
+        else:
+            raise forms.ValidationError(
+                "Enter a valid arrival date and time."
+            )
+
+        if timezone.is_aware(parsed):
+            raise forms.ValidationError(
+                "Enter the campus's local time without a timezone offset."
+            )
+
+        return parsed
+
+
+def localize_campus_arrival(
+    value: datetime | None,
+    campus: Campus,
+) -> datetime | None:
+    """
+    Interpret a local arrival datetime in the selected campus timezone.
+
+    Django's datetime validation handles ambiguous or nonexistent local
+    times during daylight-saving transitions. The existing arrival field
+    also rejects timestamps that represent future events.
+    """
+    if value is None:
+        return None
+
+    if not settings.USE_TZ:
+        raise forms.ValidationError(
+            "Campus-local arrival recording requires timezone support."
+        )
+
+    try:
+        campus_timezone = ZoneInfo(campus.timezone)
+
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        raise forms.ValidationError(
+            "The selected campus has an invalid timezone configuration."
+        ) from exc
+
+    with timezone.override(campus_timezone):
+        return CampusArrivalField().clean(value)
+    
 
 class CampusAssignmentForm(StyledFormMixin, forms.ModelForm):
     """Collect campus assignment data for existing form callers."""
@@ -78,6 +167,143 @@ class AssignStudentCampusForm(OperationForm):
     )
 
 
+class CampusPlacementChoiceField(forms.ModelChoiceField):
+    """Distinguish campuses and show their configured local timezone."""
+
+    def label_from_instance(self, campus: Campus) -> str:
+        return (
+            f"{campus.name} ({campus.code})"
+            f" — {campus.university.name}"
+            f" — {campus.timezone}"
+        )
+
+
+class CreateCampusPlacementForm(AssignStudentCampusForm):
+    """
+    Collect a new academic campus placement.
+
+    Profile-scoped creation binds the student identity to the
+    server-provided student rather than trusting submitted data.
+    """
+
+    campus = CampusPlacementChoiceField(
+        queryset=Campus.objects.none(),
+        empty_label="Select campus",
+    )
+
+    campus_arrival_date = CampusLocalArrivalField(
+        label="Actual campus arrival",
+        required=False,
+        help_text=(
+            "Enter the actual arrival in the selected campus's "
+            "local timezone. Leave blank if it is unknown."
+        ),
+    )
+
+    def __init__(self, *args, student=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields["student"].queryset = (
+            Student.objects.order_by(
+                "first_name",
+                "last_name",
+                "student_id",
+            )
+        )
+
+        self.fields["campus"].queryset = (
+            Campus.objects.active()
+            .select_related("university")
+            .order_by(
+                "university__name",
+                "name",
+                "code",
+            )
+        )
+
+        self.fields["academic_year"].queryset = (
+            AcademicYear.objects.active()
+            .order_by("-start_date")
+        )
+
+        self.fields["student"].empty_label = "Select student"
+
+        self.fields["academic_year"].empty_label = (
+            "Select academic year"
+        )
+
+        self.fields["start_date"].label = "Placement start date"
+
+        self.fields["start_date"].help_text = (
+            "The effective start date of the student's "
+            "academic campus placement."
+        )
+
+        self.fields["reason"].label = "Placement reason"
+
+        self.fields["reason"].help_text = (
+            "Optional explanation for assigning the student "
+            "to this campus."
+        )
+
+        if not self.is_bound:
+            current_year_id = (
+                AcademicYear.objects.active()
+                .current()
+                .values_list("pk", flat=True)
+                .first()
+            )
+
+            if current_year_id is not None:
+                self.initial.setdefault(
+                    "academic_year",
+                    current_year_id,
+                )
+
+        if student is not None:
+            self._bind_student(student)
+
+    def _bind_student(self, student: Student) -> None:
+        """Prevent changes to a profile-scoped student identity."""
+        field = self.fields["student"]
+
+        field.queryset = Student.objects.filter(
+            pk=student.pk,
+        )
+
+        field.disabled = True
+        field.widget = forms.HiddenInput()
+
+        self.initial["student"] = student.pk
+
+    def clean(self):
+        """
+        Interpret the arrival only after the selected campus has
+        passed ModelChoiceField validation.
+        """
+        cleaned_data = super().clean()
+
+        campus = cleaned_data.get("campus")
+        arrival = cleaned_data.get("campus_arrival_date")
+
+        if campus is not None and arrival is not None:
+            try:
+                cleaned_data["campus_arrival_date"] = (
+                    localize_campus_arrival(
+                        arrival,
+                        campus,
+                    )
+                )
+
+            except forms.ValidationError as exc:
+                self.add_error(
+                    "campus_arrival_date",
+                    exc,
+                )
+
+        return cleaned_data
+    
+    
 class CampusTransferDetailsForm(OperationForm):
     """Collect the destination and effective date for a campus transfer."""
 

@@ -562,6 +562,11 @@ urlpatterns = [
         name="campus-assignment-create",
     ),
     path(
+        "students/<int:student_pk>/campus-assignments/new/",
+        CampusAssignmentCreateView.as_view(),
+        name="student-campus-assignment-create",
+    ),
+    path(
         "campus-assignments/<int:pk>/",
         CampusAssignmentDetailView.as_view(),
         name="campus-assignment-detail",

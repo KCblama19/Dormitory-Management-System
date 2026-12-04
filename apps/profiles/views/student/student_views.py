@@ -427,6 +427,10 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             AcademicPolicy.can_create_enrollment(actor)
         )
         
+        context["can_create_campus_assignment"] = (
+            AcademicPolicy.can_create_campus_assignment(actor)
+        )
+        
         context["can_correct_enrollments"] = (
             AcademicPolicy.is_global_admin(actor)
         )

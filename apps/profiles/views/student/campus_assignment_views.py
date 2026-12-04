@@ -6,15 +6,18 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, FormView, ListView
+from django.contrib import messages
+from django.urls import reverse
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.campus_assignment_forms import (
-    AssignStudentCampusForm,
+    CreateCampusPlacementForm,
     CampusEndDetailsForm,
     CampusTransferDetailsForm,
     RecordCampusArrivalForm,
 )
+from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
 
@@ -59,48 +62,170 @@ class CampusAssignmentDetailView(CampusAssignmentReadMixin, DetailView):
         return assignment
 
 
-class CampusAssignmentFormView(LoginRequiredMixin, UserPassesTestMixin, FormView):
-    """Validate inputs and delegate academic writes to CampusAssignmentService."""
+class CampusAssignmentFormView(
+    LoginRequiredMixin,
+    UserPassesTestMixin,
+    FormView,
+):
+    """
+    Validate inputs and delegate academic placement writes
+    to CampusAssignmentService.
+    """
 
     template_name = "profiles/campus_assignments/form.html"
 
     def test_func(self) -> bool:
-        return AcademicPolicy.is_global_admin(self.request.user)
+        return AcademicPolicy.is_global_admin(
+            self.request.user,
+        )
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         try:
             assignment = self.save_assignment(form)
+
         except PermissionDenied as exc:
             raise HttpPermissionDenied(exc.message) from exc
+
         except NotFoundError as exc:
             raise Http404(exc.message) from exc
+
         except (ConflictError, ValidationError) as exc:
             if isinstance(exc.message, dict):
                 for field, errors in exc.message.items():
-                    form.add_error(field if field in form.fields else None, errors)
+                    form.add_error(
+                        field if field in form.fields else None,
+                        errors,
+                    )
+
             else:
                 form.add_error(None, exc.message)
+
             return self.form_invalid(form)
 
-        return redirect("profiles:campus-assignment-detail", pk=assignment.pk)
+        return self.assignment_saved(assignment)
 
-    def save_assignment(self, form: BaseForm) -> StudentAssignCampus:
-        """Run the concrete view's campus assignment operation."""
+    def save_assignment(
+        self,
+        form: BaseForm,
+    ) -> StudentAssignCampus:
+        """Execute the concrete view's domain operation."""
         raise NotImplementedError
 
+    def assignment_saved(
+        self,
+        assignment: StudentAssignCampus,
+    ) -> HttpResponse:
+        """Provide the default redirect after a successful operation."""
+        return redirect(
+            "profiles:campus-assignment-detail",
+            pk=assignment.pk,
+        )
 
 class CampusAssignmentCreateView(CampusAssignmentFormView):
-    """Assign a student to a campus for the selected academic year."""
+    """
+    Register a student's academic campus placement.
 
-    form_class = AssignStudentCampusForm
-    extra_context = {"title": "Assign student to campus"}
+    Supports both institution-wide creation and creation from
+    an existing student profile.
+    """
+
+    template_name = "profiles/campus_assignments/create.html"
+    form_class = CreateCampusPlacementForm
+
+    extra_context = {
+        "title": "Assign student to campus",
+    }
 
     def test_func(self) -> bool:
-        return AcademicPolicy.can_create_campus_assignment(self.request.user)
+        return AcademicPolicy.can_create_campus_assignment(
+            self.request.user,
+        )
 
-    def save_assignment(self, form: BaseForm) -> StudentAssignCampus:
-        return CampusAssignmentService.assign_student(actor=self.request.user, **form.cleaned_data)
+    @cached_property
+    def student(self) -> Student | None:
+        """
+        Resolve the profile-scoped student after authorization.
 
+        The route determines ownership when a student identifier
+        is present.
+        """
+        student_pk = self.kwargs.get("student_pk")
+
+        if student_pk is None:
+            return None
+
+        return get_object_or_404(
+            Student,
+            pk=student_pk,
+        )
+
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+
+        kwargs["student"] = self.student
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["selected_student"] = self.student
+
+        if self.student is not None:
+            context["cancel_url"] = (
+                reverse(
+                    "profiles:student-detail",
+                    kwargs={"pk": self.student.pk},
+                )
+                + "#campus-information"
+            )
+
+            context["cancel_label"] = self.student.full_name
+
+        else:
+            context["cancel_url"] = reverse(
+                "profiles:student-list",
+            )
+
+            context["cancel_label"] = "Students"
+
+        return context
+
+    def save_assignment(
+        self,
+        form: BaseForm,
+    ) -> StudentAssignCampus:
+        """Create the placement through the existing domain service."""
+        data = form.cleaned_data.copy()
+
+        if self.student is not None:
+            # Enforce route ownership independently of the form's
+            # disabled student field.
+            data["student"] = self.student
+
+        return CampusAssignmentService.assign_student(
+            actor=self.request.user,
+            **data,
+        )
+
+    def assignment_saved(
+        self,
+        assignment: StudentAssignCampus,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Campus placement created successfully.",
+        )
+
+        profile_url = reverse(
+            "profiles:student-detail",
+            kwargs={"pk": assignment.student_id},
+        )
+
+        return redirect(
+            f"{profile_url}#campus-information",
+        )
+        
 
 class CampusAssignmentTargetView(CampusAssignmentFormView):
     """Resolve the target assignment after the admin access check."""
