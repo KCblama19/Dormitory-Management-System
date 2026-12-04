@@ -1,6 +1,7 @@
 import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from django.core import signing
 
 from django.conf import settings
 
@@ -317,6 +318,231 @@ class CampusTransferDetailsForm(OperationForm):
     )
 
 
+class CampusPlacementTransferForm(CampusTransferDetailsForm):
+    """
+    Collect an academic campus transfer for a fixed source placement.
+
+    The student and academic year cannot be changed through the form.
+    Destination arrival is interpreted using the selected campus's
+    local timezone.
+    """
+
+    TIMEZONE_SNAPSHOT_SALT = "profiles.campus-placement-transfer"
+
+    new_campus = CampusPlacementChoiceField(
+        label="Destination campus",
+        queryset=Campus.objects.none(),
+        empty_label="Select destination campus",
+    )
+
+    campus_arrival_date = CampusLocalArrivalField(
+        label="Actual destination arrival",
+        required=False,
+        help_text=(
+            "Enter the actual arrival in the destination campus's "
+            "local timezone. Leave blank if it is unknown."
+        ),
+    )
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        error_messages={
+            "required": (
+                "The placement confirmation is missing. "
+                "Reload the transfer form."
+            ),
+            "invalid": (
+                "The placement confirmation is invalid. "
+                "Reload the transfer form."
+            ),
+        },
+    )
+
+    destination_timezone_snapshot = forms.CharField(
+        widget=forms.HiddenInput(),
+        error_messages={
+            "required": (
+                "The destination campus confirmation is missing. "
+                "Reload the transfer form."
+            ),
+        },
+    )
+
+    def __init__(
+        self,
+        *args,
+        assignment: StudentAssignCampus,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        self.assignment = assignment
+
+        # The source campus is deliberately excluded from the
+        # destination choices. The service also enforces this rule.
+        self.fields["new_campus"].queryset = (
+            Campus.objects.active()
+            .exclude(pk=assignment.campus_id)
+            .select_related("university")
+            .order_by(
+                "university__name",
+                "name",
+                "code",
+            )
+        )
+
+        self.fields["start_date"].label = "Transfer effective date"
+
+        self.fields["start_date"].help_text = (
+            "This date closes the original placement and "
+            "starts the destination placement. It must be "
+            "after the original placement start date."
+        )
+
+        self.fields["reason"].label = "Transfer reason"
+
+        self.fields["reason"].help_text = (
+            "Optional explanation for the new campus placement."
+        )
+
+        if not self.is_bound:
+            self.initial["expected_updated_at"] = (
+                assignment.updated_at.isoformat()
+            )
+
+            self.initial["destination_timezone_snapshot"] = (
+                self._build_timezone_snapshot()
+            )
+
+    def _build_timezone_snapshot(self) -> str:
+        """
+        Capture the available destination timezones at form opening.
+
+        A signed snapshot prevents silent reinterpretation of an
+        arrival if campus timezone configuration changes while the
+        administrator is completing the form.
+        """
+        campus_timezones = {
+            str(pk): timezone_name
+            for pk, timezone_name in (
+                self.fields["new_campus"]
+                .queryset
+                .values_list("pk", "timezone")
+            )
+        }
+
+        return signing.dumps(
+            {
+                "assignment_id": self.assignment.pk,
+                "campus_timezones": campus_timezones,
+            },
+            salt=self.TIMEZONE_SNAPSHOT_SALT,
+            compress=True,
+        )
+
+    def clean_start_date(self) -> date:
+        """Provide an early field-level effective-date error."""
+        start_date = self.cleaned_data["start_date"]
+
+        if start_date <= self.assignment.start_date:
+            raise forms.ValidationError(
+                "The transfer date must be after the "
+                "current placement start date."
+            )
+
+        return start_date
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        if (
+            self.assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+        ):
+            self.add_error(
+                None,
+                "Only active campus placements can be transferred. "
+                "Review the student's current placement.",
+            )
+
+        if not self.assignment.academic_year.is_active:
+            self.add_error(
+                None,
+                "A new campus placement cannot be created "
+                "in an inactive academic year.",
+            )
+
+        campus = cleaned_data.get("new_campus")
+        arrival = cleaned_data.get("campus_arrival_date")
+
+        snapshot_token = cleaned_data.get(
+            "destination_timezone_snapshot",
+        )
+
+        if campus is None or snapshot_token is None:
+            return cleaned_data
+
+        try:
+            snapshot = signing.loads(
+                snapshot_token,
+                salt=self.TIMEZONE_SNAPSHOT_SALT,
+            )
+
+        except signing.BadSignature:
+            self.add_error(
+                "destination_timezone_snapshot",
+                "The destination confirmation is invalid. "
+                "Reload the transfer form.",
+            )
+
+            return cleaned_data
+
+        if snapshot["assignment_id"] != self.assignment.pk:
+            self.add_error(
+                "destination_timezone_snapshot",
+                "The destination confirmation belongs to "
+                "another campus placement.",
+            )
+
+            return cleaned_data
+
+        expected_timezone = (
+            snapshot["campus_timezones"].get(str(campus.pk))
+        )
+
+        if expected_timezone != campus.timezone:
+            self.add_error(
+                "new_campus",
+                "The destination campus configuration has changed. "
+                "Reload the transfer form before continuing.",
+            )
+
+            return cleaned_data
+
+        # This value is passed to the service for a second
+        # verification after acquiring the destination campus lock.
+        cleaned_data["expected_destination_timezone"] = (
+            expected_timezone
+        )
+
+        if arrival is not None:
+            try:
+                cleaned_data["campus_arrival_date"] = (
+                    localize_campus_arrival(
+                        arrival,
+                        campus,
+                    )
+                )
+
+            except forms.ValidationError as exc:
+                self.add_error(
+                    "campus_arrival_date",
+                    exc,
+                )
+
+        return cleaned_data
+    
+    
 class TransferStudentCampusForm(CampusTransferDetailsForm):
     """Select an assignment for picker-based transfer workflows."""
 

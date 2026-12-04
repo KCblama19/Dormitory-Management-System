@@ -692,4 +692,129 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_assignments,
         )
         
-        
+    def test_academic_campus_transfer_preserves_accommodation(self):
+        """
+        Academic campus transfer changes institutional placement,
+        not an existing dormitory reservation or bed assignment.
+        """
+        enrollment, source = (
+            self.prepare_student_academic_context()
+        )
+
+        destination_campus = Campus.objects.create(
+            university=self.building.campus.university,
+            code="DESTINATION",
+            name="Destination Campus",
+            address="Second University Road",
+            city="Taiyuan",
+            province="Shanxi",
+            country="CN",
+            timezone="Asia/Shanghai",
+        )
+
+        original_assignments = (
+            self.get_student_accommodation_snapshot()
+        )
+
+        original_enrollment_version = enrollment.updated_at
+        original_admission = self.student.admission_status
+        original_eligibility = self.student.eligibility_status
+
+        original_bed_id = self.reservation.bed_id
+
+        original_bed_state = (
+            Bed.objects
+            .filter(pk=original_bed_id)
+            .values()
+            .get()
+        )
+
+        destination = CampusAssignmentService.transfer_student(
+            actor=self.admin,
+            student=self.student,
+            new_campus=destination_campus,
+            academic_year=source.academic_year,
+            start_date=source.start_date + timedelta(days=30),
+            reason="Academic campus relocation",
+            expected_assignment_id=source.pk,
+            expected_updated_at=source.updated_at,
+        )
+
+        source.refresh_from_db()
+        self.student.refresh_from_db()
+        self.reservation.refresh_from_db()
+        enrollment.refresh_from_db()
+
+        # Academic location must now reference the new campus.
+        self.assertEqual(
+            self.student.current_campus_assignment,
+            destination,
+        )
+
+        self.assertEqual(
+            destination.campus,
+            destination_campus,
+        )
+
+        self.assertEqual(
+            source.status,
+            source.AssignmentStatus.TRANSFERRED,
+        )
+
+        self.assertEqual(
+            source.end_date,
+            destination.start_date,
+        )
+
+        # The academic enrollment remains independent.
+        self.assertEqual(
+            enrollment.updated_at,
+            original_enrollment_version,
+        )
+
+        self.assertEqual(
+            self.student.current_enrollment,
+            enrollment,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            original_admission,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            original_eligibility,
+        )
+
+        # The original dormitory reservation and bed remain intact.
+        self.assertEqual(
+            self.reservation.status,
+            Assignment.Status.RESERVED,
+        )
+
+        self.assertEqual(
+            self.reservation.bed_id,
+            original_bed_id,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            original_assignments,
+        )
+
+        self.assertEqual(
+            Bed.objects
+            .filter(pk=original_bed_id)
+            .values()
+            .get(),
+            original_bed_state,
+        )
+
+        # The profile should continue to identify a valid current
+        # campus placement after the transfer.
+        readiness = self.get_student_readiness_checks()
+
+        self.assertTrue(readiness["campus"])
+        self.assertTrue(readiness["enrollment"])
+             

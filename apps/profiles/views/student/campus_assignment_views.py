@@ -13,9 +13,9 @@ from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied,
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.campus_assignment_forms import (
     CampusArrivalCorrectionForm,
+    CampusPlacementTransferForm,
     CreateCampusPlacementForm,
     CampusEndDetailsForm,
-    CampusTransferDetailsForm,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -105,6 +105,16 @@ class CampusAssignmentDetailView(
             and assignment.academic_year.is_current
         )
 
+        context["can_transfer_placement"] = (
+            AcademicPolicy.can_transfer_campus_assignment(
+                actor,
+                assignment,
+            )
+            and assignment.status
+            == StudentAssignCampus.AssignmentStatus.ACTIVE
+            and assignment.academic_year.is_active
+        )
+        
         return context
 
 class CampusAssignmentFormView(
@@ -298,26 +308,109 @@ class CampusAssignmentTargetView(CampusAssignmentFormView):
 
 
 class CampusAssignmentTransferView(CampusAssignmentTargetView):
-    """Transfer the assignment specified by the URL."""
+    """
+    Transfer an existing academic campus placement.
 
-    form_class = CampusTransferDetailsForm
-    extra_context = {"title": "Transfer campus assignment"}
+    The URL determines the source placement, student and academic
+    year. Only destination-specific information comes from the form.
+    """
+
+    template_name = "profiles/campus_assignments/transfer.html"
+
+    form_class = CampusPlacementTransferForm
+
+    extra_context = {
+        "title": "Transfer campus placement",
+    }
 
     def test_func(self) -> bool:
-        return super().test_func() and AcademicPolicy.can_transfer_campus_assignment(
-            self.request.user, self.campus_assignment
+        return (
+            super().test_func()
+            and AcademicPolicy.can_transfer_campus_assignment(
+                self.request.user,
+                self.campus_assignment,
+            )
         )
 
-    def save_assignment(self, form: BaseForm) -> StudentAssignCampus:
+    def get(self, request, *args, **kwargs):
+        """
+        Avoid presenting an actionable transfer form for a
+        placement that cannot currently be transferred.
+        """
         assignment = self.campus_assignment
+
+        if (
+            assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+            or not assignment.academic_year.is_active
+        ):
+            messages.warning(
+                request,
+                "Only active campus placements in an active "
+                "academic year can be transferred.",
+            )
+
+            return redirect(
+                "profiles:campus-assignment-detail",
+                pk=assignment.pk,
+            )
+
+        return super().get(request, *args, **kwargs)
+
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+
+        kwargs["assignment"] = self.campus_assignment
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        assignment = self.campus_assignment
+
+        context["detail_url"] = reverse(
+            "profiles:campus-assignment-detail",
+            kwargs={"pk": assignment.pk},
+        )
+
+        return context
+
+    def save_assignment(
+        self,
+        form: BaseForm,
+    ) -> StudentAssignCampus:
+        """Delegate the transfer to the atomic domain operation."""
+        assignment = self.campus_assignment
+        data = form.cleaned_data
+
         return CampusAssignmentService.transfer_student(
             actor=self.request.user,
             student=assignment.student,
             academic_year=assignment.academic_year,
+            new_campus=data["new_campus"],
+            start_date=data["start_date"],
+            campus_arrival_date=data["campus_arrival_date"],
+            reason=data["reason"],
             expected_assignment_id=assignment.pk,
-            **form.cleaned_data,
+            expected_updated_at=data["expected_updated_at"],
+            expected_destination_timezone=(
+                data["expected_destination_timezone"]
+            ),
         )
 
+    def assignment_saved(
+        self,
+        assignment: StudentAssignCampus,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Campus placement transferred successfully. "
+            "The previous placement remains in the student's history.",
+        )
+
+        return super().assignment_saved(assignment)
+    
 
 class CampusAssignmentEndView(CampusAssignmentTargetView):
     """End the assignment specified by the URL."""

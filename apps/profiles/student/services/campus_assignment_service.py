@@ -77,6 +77,8 @@ class CampusAssignmentService:
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_assignment_id: int | None = None,
+        expected_updated_at: datetime | None = None,
+        expected_destination_timezone: str | None = None,
     ) -> StudentAssignCampus:
         """
         Transfer a student's academic campus placement.
@@ -130,6 +132,11 @@ class CampusAssignmentService:
                 "Open the current assignment."
             )
 
+        CampusAssignmentService._check_expected_version(
+            current,
+            expected_updated_at,
+        )
+
         if current.campus_id == new_campus.pk:
             raise ConflictError(
                 "This student is already assigned "
@@ -162,6 +169,16 @@ class CampusAssignmentService:
             )
         )
 
+        if (
+            expected_destination_timezone is not None
+            and new_campus.timezone != expected_destination_timezone
+        ):
+            raise ConflictError(
+                "The destination campus timezone has changed. "
+                "Reload the transfer form and review the "
+                "destination arrival information."
+            )
+            
         # Close the source before creating the destination so the
         # conditional uniqueness constraint remains satisfied.
         current.status = (
