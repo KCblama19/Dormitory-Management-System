@@ -58,7 +58,25 @@
                             aria-hidden="true"
                         ></i>
 
-                        Transfer campus
+                        Transfer
+
+                    </a>
+
+                {% endif %}
+
+                {% if can_end_placement %}
+
+                    <a
+                        href="{% url 'profiles:campus-assignment-end' placement.pk %}"
+                        class="btn btn-outline-danger"
+                    >
+
+                        <i
+                            class="bi bi-x-circle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        End placement
 
                     </a>
 

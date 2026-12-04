@@ -212,26 +212,67 @@ class CampusAssignmentService:
         assignment: StudentAssignCampus,
         end_date: date,
         reason: str | None = None,
+        expected_updated_at: datetime | None = None,
     ) -> StudentAssignCampus:
-        """End an active placement on its effective end date."""
-        if not AcademicPolicy.can_end_campus_assignment(actor, assignment):
-            raise PermissionDenied("You do not have permission to end this campus assignment.")
+        """
+        Close an active academic campus placement.
 
-        assignment = CampusAssignmentService._lock_assignment(assignment)
-        if assignment.status != StudentAssignCampus.AssignmentStatus.ACTIVE:
-            raise ConflictError("Only active campus assignments can be ended.")
-        if end_date is None or end_date <= assignment.start_date:
-            raise ValidationError(
-                {"end_date": ["Assignment end date must be after the assignment start date."]}
+        Ending a placement preserves its institutional history and
+        actual arrival information. It does not modify enrollment,
+        admission, eligibility or accommodation assignments.
+        """
+        if not AcademicPolicy.can_end_campus_assignment(
+            actor,
+            assignment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to end "
+                "this campus assignment."
             )
 
-        assignment.status = StudentAssignCampus.AssignmentStatus.ENDED
+        # Reload the placement after acquiring the student and
+        # placement locks to avoid acting on stale information.
+        assignment = CampusAssignmentService._lock_assignment(
+            assignment,
+        )
+
+        CampusAssignmentService._check_expected_version(
+            assignment,
+            expected_updated_at,
+        )
+
+        if (
+            assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+        ):
+            raise ConflictError(
+                "Only active campus assignments can be ended."
+            )
+
+        if end_date is None or end_date <= assignment.start_date:
+            raise ValidationError({
+                "end_date": [
+                    "Assignment end date must be after "
+                    "the assignment start date.",
+                ],
+            })
+
+        assignment.status = (
+            StudentAssignCampus.AssignmentStatus.ENDED
+        )
+
         assignment.end_date = end_date
+
+        # Retain the original reason unless the caller explicitly
+        # supplies a replacement.
         if reason is not None:
             assignment.reason = reason.strip()
 
-        return CampusAssignmentService._save(assignment, ("status", "end_date", "reason"))
-
+        return CampusAssignmentService._save(
+            assignment,
+            ("status", "end_date", "reason"),
+        )
+        
     @staticmethod
     @transaction.atomic
     def record_arrival(

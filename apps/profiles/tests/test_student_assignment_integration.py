@@ -817,4 +817,130 @@ class StudentAssignmentIntegrationTests(TestCase):
 
         self.assertTrue(readiness["campus"])
         self.assertTrue(readiness["enrollment"])
-             
+
+    def test_ending_academic_campus_placement_preserves_accommodation(
+        self,
+    ):
+        """
+        Ending an academic placement removes the current campus
+        readiness record without terminating existing accommodation.
+        """
+        enrollment, placement = (
+            self.prepare_student_academic_context()
+        )
+
+        original_assignments = (
+            self.get_student_accommodation_snapshot()
+        )
+
+        original_enrollment_version = enrollment.updated_at
+
+        original_admission = self.student.admission_status
+        original_eligibility = self.student.eligibility_status
+        original_booking_eligibility = self.student.can_book()
+
+        original_account_status = (
+            self.student.user.accountStatus
+        )
+
+        original_account_active = self.student.user.is_active
+
+        original_bed_state = (
+            Bed.objects
+            .filter(pk=self.reservation.bed_id)
+            .values()
+            .get()
+        )
+
+        original_readiness = (
+            self.get_student_readiness_checks()
+        )
+
+        self.assertTrue(original_readiness["campus"])
+        self.assertTrue(original_readiness["enrollment"])
+
+        CampusAssignmentService.end_assignment(
+            actor=self.admin,
+            assignment=placement,
+            end_date=placement.start_date + timedelta(days=30),
+            expected_updated_at=placement.updated_at,
+        )
+
+        placement.refresh_from_db()
+        enrollment.refresh_from_db()
+        self.student.refresh_from_db()
+        self.student.user.refresh_from_db()
+        self.reservation.refresh_from_db()
+
+        self.assertEqual(
+            placement.status,
+            placement.AssignmentStatus.ENDED,
+        )
+
+        self.assertIsNone(
+            self.student.current_campus_assignment,
+        )
+
+        # Academic enrollment and institutional standing remain intact.
+        self.assertEqual(
+            self.student.current_enrollment,
+            enrollment,
+        )
+
+        self.assertEqual(
+            enrollment.updated_at,
+            original_enrollment_version,
+        )
+
+        self.assertEqual(
+            self.student.admission_status,
+            original_admission,
+        )
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            original_eligibility,
+        )
+
+        self.assertEqual(
+            self.student.can_book(),
+            original_booking_eligibility,
+        )
+
+        self.assertEqual(
+            self.student.user.accountStatus,
+            original_account_status,
+        )
+
+        self.assertEqual(
+            self.student.user.is_active,
+            original_account_active,
+        )
+
+        # Existing accommodation commitments remain untouched.
+        self.assertEqual(
+            self.reservation.status,
+            Assignment.Status.RESERVED,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            original_assignments,
+        )
+
+        self.assertEqual(
+            Bed.objects
+            .filter(pk=self.reservation.bed_id)
+            .values()
+            .get(),
+            original_bed_state,
+        )
+
+        # Only the campus readiness check should change.
+        expected_readiness = original_readiness.copy()
+        expected_readiness["campus"] = False
+
+        self.assertEqual(
+            self.get_student_readiness_checks(),
+            expected_readiness,
+        )

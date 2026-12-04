@@ -13,9 +13,9 @@ from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied,
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.campus_assignment_forms import (
     CampusArrivalCorrectionForm,
+    CampusPlacementEndForm,
     CampusPlacementTransferForm,
     CreateCampusPlacementForm,
-    CampusEndDetailsForm,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -113,6 +113,15 @@ class CampusAssignmentDetailView(
             and assignment.status
             == StudentAssignCampus.AssignmentStatus.ACTIVE
             and assignment.academic_year.is_active
+        )
+
+        context["can_end_placement"] = (
+            AcademicPolicy.can_end_campus_assignment(
+                actor,
+                assignment,
+            )
+            and assignment.status
+            == StudentAssignCampus.AssignmentStatus.ACTIVE
         )
         
         return context
@@ -413,24 +422,93 @@ class CampusAssignmentTransferView(CampusAssignmentTargetView):
     
 
 class CampusAssignmentEndView(CampusAssignmentTargetView):
-    """End the assignment specified by the URL."""
+    """
+    Close an existing academic campus placement.
 
-    form_class = CampusEndDetailsForm
-    extra_context = {"title": "End campus assignment"}
+    The placement identity is resolved from the URL. All lifecycle
+    validation and persistence remain in the domain service.
+    """
+
+    template_name = "profiles/campus_assignments/end.html"
+
+    form_class = CampusPlacementEndForm
+
+    extra_context = {
+        "title": "End campus placement",
+    }
 
     def test_func(self) -> bool:
-        return super().test_func() and AcademicPolicy.can_end_campus_assignment(
-            self.request.user, self.campus_assignment
+        return (
+            super().test_func()
+            and AcademicPolicy.can_end_campus_assignment(
+                self.request.user,
+                self.campus_assignment,
+            )
         )
 
-    def save_assignment(self, form: BaseForm) -> StudentAssignCampus:
+    def get(self, request, *args, **kwargs):
+        """Do not offer a closure form for an already closed placement."""
+        assignment = self.campus_assignment
+
+        if (
+            assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+        ):
+            messages.warning(
+                request,
+                "Only active campus placements can be ended.",
+            )
+
+            return redirect(
+                "profiles:campus-assignment-detail",
+                pk=assignment.pk,
+            )
+
+        return super().get(request, *args, **kwargs)
+
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
+
+        kwargs["assignment"] = self.campus_assignment
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        context["detail_url"] = reverse(
+            "profiles:campus-assignment-detail",
+            kwargs={"pk": self.campus_assignment.pk},
+        )
+
+        return context
+
+    def save_assignment(
+        self,
+        form: BaseForm,
+    ) -> StudentAssignCampus:
+        data = form.cleaned_data
+
         return CampusAssignmentService.end_assignment(
             actor=self.request.user,
             assignment=self.campus_assignment,
-            end_date=form.cleaned_data["end_date"],
-            reason=form.cleaned_data["reason"] or None,
+            end_date=data["end_date"],
+            reason=data["reason"] or None,
+            expected_updated_at=data["expected_updated_at"],
         )
 
+    def assignment_saved(
+        self,
+        assignment: StudentAssignCampus,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Campus placement ended successfully. "
+            "The record remains available in the student's history.",
+        )
+
+        return super().assignment_saved(assignment)
+    
 
 class CampusArrivalView(CampusAssignmentTargetView):
     """

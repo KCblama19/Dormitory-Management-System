@@ -560,6 +560,87 @@ class CampusEndDetailsForm(OperationForm):
     )
 
 
+class CampusPlacementEndForm(CampusEndDetailsForm):
+    """
+    Confirm the closure of an existing academic campus placement.
+
+    The placement is fixed by the authorized view. The administrator
+    supplies only the effective end date and optional replacement reason.
+    """
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        error_messages={
+            "required": (
+                "The placement confirmation is missing. "
+                "Reload the form before continuing."
+            ),
+            "invalid": (
+                "The placement confirmation is invalid. "
+                "Reload the form before continuing."
+            ),
+        },
+    )
+
+    def __init__(
+        self,
+        *args,
+        assignment: StudentAssignCampus,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        self.assignment = assignment
+
+        self.fields["end_date"].label = "Placement end date"
+
+        self.fields["end_date"].help_text = (
+            "The effective end date must be after "
+            "the original placement start date."
+        )
+
+        self.fields["reason"].label = (
+            "Replacement placement reason"
+        )
+
+        self.fields["reason"].help_text = (
+            "Leave blank to retain the existing placement reason. "
+            "Providing a new reason replaces the existing one."
+        )
+
+        if not self.is_bound:
+            self.initial["expected_updated_at"] = (
+                assignment.updated_at.isoformat()
+            )
+
+    def clean_end_date(self) -> date:
+        """Validate the effective placement period."""
+        end_date = self.cleaned_data["end_date"]
+
+        if end_date <= self.assignment.start_date:
+            raise forms.ValidationError(
+                "The placement end date must be after "
+                "the original placement start date."
+            )
+
+        return end_date
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        if (
+            self.assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+        ):
+            self.add_error(
+                None,
+                "Only active campus placements can be ended. "
+                "Review the current placement information.",
+            )
+
+        return cleaned_data
+    
+
 class EndCampusAssignmentForm(CampusEndDetailsForm):
     """Select an assignment for picker-based end workflows."""
 
