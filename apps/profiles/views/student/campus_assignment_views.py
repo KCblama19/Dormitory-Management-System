@@ -12,10 +12,10 @@ from django.urls import reverse
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.forms.campus_assignment_forms import (
+    CampusArrivalCorrectionForm,
     CreateCampusPlacementForm,
     CampusEndDetailsForm,
     CampusTransferDetailsForm,
-    RecordCampusArrivalForm,
 )
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -31,7 +31,10 @@ class CampusAssignmentReadMixin(LoginRequiredMixin, UserPassesTestMixin):
     def get_queryset(self) -> QuerySet[StudentAssignCampus]:
         actor = self.request.user
         assignments = StudentAssignCampus.objects.select_related(
-            "student", "campus", "academic_year"
+            "student",
+            "campus",
+            "campus__university",
+            "academic_year",
         )
         if AcademicPolicy.is_global_admin(actor):
             return assignments
@@ -49,18 +52,60 @@ class CampusAssignmentListView(CampusAssignmentReadMixin, ListView):
         return super().get_queryset().order_by("-start_date", "-pk")
 
 
-class CampusAssignmentDetailView(CampusAssignmentReadMixin, DetailView):
-    """Read a campus placement within the actor's authorized queryset."""
+class CampusAssignmentDetailView(
+    CampusAssignmentReadMixin,
+    DetailView,
+):
+    """Display an authorized academic campus placement."""
 
     template_name = "profiles/campus_assignments/detail.html"
+
     context_object_name = "campus_assignment"
 
-    def get_object(self, queryset=None) -> StudentAssignCampus:
+    def get_object(
+        self,
+        queryset=None,
+    ) -> StudentAssignCampus:
         assignment = super().get_object(queryset)
-        if not AcademicPolicy.can_view_campus_assignment(self.request.user, assignment):
+
+        if not AcademicPolicy.can_view_campus_assignment(
+            self.request.user,
+            assignment,
+        ):
             raise HttpPermissionDenied
+
         return assignment
 
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        actor = self.request.user
+        assignment = self.object
+
+        context["title"] = "Campus placement details"
+
+        context["can_record_arrival"] = (
+            AcademicPolicy.can_record_campus_arrival(
+                actor,
+                assignment,
+            )
+        )
+
+        context["profile_url"] = (
+            reverse(
+                "profiles:student-detail",
+                kwargs={"pk": assignment.student_id},
+            )
+            + "#campus-history"
+        )
+
+        context["is_current_placement"] = (
+            assignment.status
+            == StudentAssignCampus.AssignmentStatus.ACTIVE
+            and assignment.academic_year.is_current
+        )
+
+        return context
 
 class CampusAssignmentFormView(
     LoginRequiredMixin,
@@ -120,6 +165,7 @@ class CampusAssignmentFormView(
             "profiles:campus-assignment-detail",
             pk=assignment.pk,
         )
+
 
 class CampusAssignmentCreateView(CampusAssignmentFormView):
     """
@@ -232,9 +278,19 @@ class CampusAssignmentTargetView(CampusAssignmentFormView):
 
     @cached_property
     def campus_assignment(self) -> StudentAssignCampus:
-        assignments = StudentAssignCampus.objects.select_related("student", "academic_year")
-        return get_object_or_404(assignments, pk=self.kwargs["pk"])
+        """Resolve the placement after the administrator access check."""
+        assignments = StudentAssignCampus.objects.select_related(
+            "student",
+            "campus",
+            "campus__university",
+            "academic_year",
+        )
 
+        return get_object_or_404(
+            assignments,
+            pk=self.kwargs["pk"],
+        )
+        
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
         context["campus_assignment"] = self.campus_assignment
@@ -284,20 +340,73 @@ class CampusAssignmentEndView(CampusAssignmentTargetView):
 
 
 class CampusArrivalView(CampusAssignmentTargetView):
-    """Record or correct the actual arrival time for the selected assignment."""
+    """
+    Record or correct the actual arrival for an academic placement.
 
-    form_class = RecordCampusArrivalForm
-    extra_context = {"title": "Record campus arrival"}
+    The target placement is resolved from the URL, and all writes
+    remain delegated to the domain service.
+    """
+
+    template_name = "profiles/campus_assignments/arrival.html"
+
+    form_class = CampusArrivalCorrectionForm
 
     def test_func(self) -> bool:
-        return super().test_func() and AcademicPolicy.can_record_campus_arrival(
-            self.request.user, self.campus_assignment
+        return (
+            super().test_func()
+            and AcademicPolicy.can_record_campus_arrival(
+                self.request.user,
+                self.campus_assignment,
+            )
         )
 
-    def get_initial(self) -> dict:
-        return {"campus_arrival_date": self.campus_assignment.campus_arrival_date}
+    def get_form_kwargs(self) -> dict:
+        kwargs = super().get_form_kwargs()
 
-    def save_assignment(self, form: BaseForm) -> StudentAssignCampus:
+        kwargs["assignment"] = self.campus_assignment
+
+        return kwargs
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+
+        assignment = self.campus_assignment
+
+        context["title"] = (
+            "Correct campus arrival"
+            if assignment.campus_arrival_date is not None
+            else "Record campus arrival"
+        )
+
+        context["detail_url"] = reverse(
+            "profiles:campus-assignment-detail",
+            kwargs={"pk": assignment.pk},
+        )
+
+        context["arrival_recorded"] = (
+            assignment.campus_arrival_date is not None
+        )
+
+        return context
+
+    def save_assignment(
+        self,
+        form: BaseForm,
+    ) -> StudentAssignCampus:
         return CampusAssignmentService.record_arrival(
-            actor=self.request.user, assignment=self.campus_assignment, **form.cleaned_data
+            actor=self.request.user,
+            assignment=self.campus_assignment,
+            **form.cleaned_data,
         )
+
+    def assignment_saved(
+        self,
+        assignment: StudentAssignCampus,
+    ) -> HttpResponse:
+        messages.success(
+            self.request,
+            "Campus arrival information saved successfully.",
+        )
+
+        return super().assignment_saved(assignment)
+    

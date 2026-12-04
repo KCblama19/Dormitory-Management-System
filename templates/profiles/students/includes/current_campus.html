@@ -74,7 +74,19 @@
                         </p>
                     </div>
 
-                    {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+
+                        {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
+
+                        {% url "profiles:campus-assignment-detail" placement.pk as detail_url %}
+
+                        {% with action_label="View campus placement for "|add:placement.campus.name %}
+
+                            {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+
+                        {% endwith %}
+
+                    </div>
 
                 </div>
 

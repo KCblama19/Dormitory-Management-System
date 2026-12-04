@@ -222,21 +222,75 @@ class CampusAssignmentService:
         actor: User,
         assignment: StudentAssignCampus,
         campus_arrival_date: datetime,
+        expected_updated_at: datetime | None = None,
+        expected_campus_timezone: str | None = None,
     ) -> StudentAssignCampus:
-        """Record or correct the time a student actually arrived at the campus."""
-        if not AcademicPolicy.can_record_campus_arrival(actor, assignment):
-            raise PermissionDenied("You do not have permission to record this campus arrival.")
-        if campus_arrival_date is None:
-            raise ValidationError({"campus_arrival_date": ["Enter the actual arrival date and time."]})
-        CampusAssignmentService._validate_arrival(campus_arrival_date)
+        """
+        Record or correct an actual academic campus arrival.
 
-        assignment = CampusAssignmentService._lock_assignment(assignment)
+        Web callers provide the placement version and campus timezone
+        reviewed by the administrator. Direct service callers retain
+        compatibility with the original operation signature.
+
+        Historical placements remain eligible for arrival corrections.
+        """
+        if not AcademicPolicy.can_record_campus_arrival(
+            actor,
+            assignment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to record this campus arrival."
+            )
+
+        if campus_arrival_date is None:
+            raise ValidationError({
+                "campus_arrival_date": [
+                    "Enter the actual arrival date and time.",
+                ],
+            })
+
+        CampusAssignmentService._validate_arrival(
+            campus_arrival_date,
+        )
+
+        assignment = CampusAssignmentService._lock_assignment(
+            assignment,
+        )
+
+        CampusAssignmentService._check_expected_version(
+            assignment,
+            expected_updated_at,
+        )
+
+        if expected_campus_timezone is not None:
+            # An arrival input is interpreted in the campus timezone.
+            # Protect that configuration until the correction commits.
+            # Inactive campuses remain valid historical references.
+            campus = get_locked_instance(
+                Campus,
+                assignment.campus_id,
+                mode="shared",
+            )
+
+            if campus.timezone != expected_campus_timezone:
+                raise ConflictError(
+                    "The campus timezone has changed. "
+                    "Reload the placement and review the local "
+                    "arrival time before continuing."
+                )
+
         if assignment.campus_arrival_date == campus_arrival_date:
+            # Avoid rewriting an unchanged arrival or its version.
             return assignment
 
         assignment.campus_arrival_date = campus_arrival_date
-        return CampusAssignmentService._save(assignment, ("campus_arrival_date",))
 
+        return CampusAssignmentService._save(
+            assignment,
+            ("campus_arrival_date",),
+        )
+        
+        
     @staticmethod
     def _validate_arrival(value: datetime | None) -> None:
         """Accept an actual timestamp in the project's timezone configuration."""
@@ -289,6 +343,28 @@ class CampusAssignmentService:
 
         return campus
     
+
+    @staticmethod
+    def _check_expected_version(
+        assignment: StudentAssignCampus,
+        expected_updated_at: datetime | None,
+    ) -> None:
+        """
+        Reject an operation based on an outdated placement version.
+
+        The caller must have already reloaded the placement while
+        holding its exclusive row lock.
+        """
+        if (
+            expected_updated_at is not None
+            and assignment.updated_at != expected_updated_at
+        ):
+            raise ConflictError(
+                "This campus placement has changed since you "
+                "opened the form. Reload the record and review "
+                "its current information before continuing."
+            )
+            
     
     @staticmethod
     def _lock_student(student_id: int) -> None:

@@ -344,3 +344,147 @@ class RecordCampusArrivalForm(OperationForm):
     """Record or correct the actual arrival time of an assignment."""
 
     campus_arrival_date = CampusArrivalField(label="Actual campus arrival")
+
+
+class CampusArrivalCorrectionForm(OperationForm):
+    """
+    Record an arrival using the placement's campus-local timezone.
+
+    Hidden confirmation fields identify the placement version and
+    timezone originally reviewed by the administrator.
+    """
+
+    campus_arrival_date = CampusLocalArrivalField(
+        label="Actual campus arrival",
+    )
+
+    expected_updated_at = forms.DateTimeField(
+        widget=forms.HiddenInput(),
+        error_messages={
+            "required": (
+                "The placement confirmation is missing. "
+                "Reload the form before continuing."
+            ),
+            "invalid": (
+                "The placement confirmation is invalid. "
+                "Reload the form before continuing."
+            ),
+        },
+    )
+
+    expected_campus_timezone = forms.CharField(
+        max_length=64,
+        widget=forms.HiddenInput(),
+        error_messages={
+            "required": (
+                "The campus timezone confirmation is missing. "
+                "Reload the form before continuing."
+            ),
+        },
+    )
+
+    def __init__(
+        self,
+        *args,
+        assignment: StudentAssignCampus,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+
+        self.assignment = assignment
+        self.campus = assignment.campus
+
+        self.fields["campus_arrival_date"].help_text = (
+            f"Enter the actual local arrival time in "
+            f"{self.campus.timezone}. "
+            "Expected or estimated arrival times are not permitted."
+        )
+
+        if not self.is_bound:
+            self.initial["expected_updated_at"] = (
+                assignment.updated_at.isoformat()
+            )
+
+            self.initial["expected_campus_timezone"] = (
+                self.campus.timezone
+            )
+
+            self.initial["campus_arrival_date"] = (
+                self._get_local_arrival()
+            )
+
+    def _get_local_arrival(self) -> str:
+        """
+        Render a stored arrival as a campus-local wall-clock value.
+
+        A timezone-aware database timestamp must not be rendered
+        directly into a datetime-local input.
+        """
+        arrival = self.assignment.campus_arrival_date
+
+        if arrival is None:
+            return ""
+
+        if timezone.is_naive(arrival):
+            return ""
+
+        try:
+            campus_timezone = ZoneInfo(
+                self.campus.timezone,
+            )
+
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            # The detail page can display the stored timestamp,
+            # but correction requires a valid campus timezone.
+            return ""
+
+        local_arrival = timezone.localtime(
+            arrival,
+            campus_timezone,
+        )
+
+        return local_arrival.strftime(
+            "%Y-%m-%dT%H:%M:%S",
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        expected_timezone = cleaned_data.get(
+            "expected_campus_timezone",
+        )
+
+        arrival = cleaned_data.get(
+            "campus_arrival_date",
+        )
+
+        if expected_timezone is None:
+            return cleaned_data
+
+        if expected_timezone != self.campus.timezone:
+            self.add_error(
+                None,
+                "The campus timezone has changed. Reload the "
+                "form and review the local arrival time.",
+            )
+
+            return cleaned_data
+
+        if arrival is not None:
+            try:
+                cleaned_data["campus_arrival_date"] = (
+                    localize_campus_arrival(
+                        arrival,
+                        self.campus,
+                    )
+                )
+
+            except forms.ValidationError as exc:
+                self.add_error(
+                    "campus_arrival_date",
+                    exc,
+                )
+
+        return cleaned_data
+    
+    
