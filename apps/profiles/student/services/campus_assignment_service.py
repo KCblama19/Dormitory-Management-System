@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from apps.core.db.locking import get_locked_instance
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -41,11 +42,14 @@ class CampusAssignmentService:
             academic_year,
             require_active=True,
         )
-        if not Campus.objects.active().filter(pk=campus.pk).exists():
-            raise ValidationError({"campus": ["Select an active campus."]})
+        campus = CampusAssignmentService._lock_available_campus(
+            campus,
+        )
 
-        assignments = StudentAssignCampus.objects.for_student(student).for_academic_year(
-            academic_year
+        assignments = (
+            StudentAssignCampus.objects.
+            for_student(student).
+            for_academic_year(academic_year)
         )
         if assignments.active().exists():
             raise ConflictError("This student already has an active campus assignment for this year.")
@@ -74,49 +78,115 @@ class CampusAssignmentService:
         reason: str = "",
         expected_assignment_id: int | None = None,
     ) -> StudentAssignCampus:
-        """Close the current placement and create the destination placement atomically."""
-        if not AcademicPolicy.is_global_admin(actor):
-            raise PermissionDenied("You do not have permission to transfer campus assignments.")
+        """
+        Transfer a student's academic campus placement.
 
+        The original placement is closed and a new destination
+        placement is created within the same transaction.
+
+        Existing arrival information is preserved on the original
+        record and is never copied to the destination automatically.
+        """
+        if not AcademicPolicy.is_global_admin(actor):
+            raise PermissionDenied(
+                "You do not have permission to transfer campus assignments."
+            )
+
+        # Serialize all placement operations for this student.
         CampusAssignmentService._lock_student(student.pk)
+
         current = (
-            StudentAssignCampus.objects.for_student(student)
+            StudentAssignCampus.objects
+            .for_student(student)
             .for_academic_year(academic_year)
             .active()
             .select_for_update()
             .first()
         )
+
         if current is None:
-            raise ConflictError("This student no longer has an active campus assignment for this year.")
-        if not AcademicPolicy.can_transfer_campus_assignment(actor, current):
-            raise PermissionDenied("You do not have permission to transfer this campus assignment.")
-        if expected_assignment_id is not None and current.pk != expected_assignment_id:
-            raise ConflictError("This campus assignment has changed. Open the current assignment.")
-        if current.campus_id == new_campus.pk:
-            raise ConflictError("This student is already assigned to the destination campus.")
-        if start_date <= current.start_date:
-            raise ValidationError(
-                {"start_date": ["The transfer date must be after the current assignment start date."]}
+            raise ConflictError(
+                "This student no longer has an active "
+                "campus assignment for this year."
             )
-        if not Campus.objects.active().filter(pk=new_campus.pk).exists():
-            raise ValidationError({"new_campus": ["Select an active destination campus."]})
-        CampusAssignmentService._validate_arrival(campus_arrival_date)
 
-        current.status = StudentAssignCampus.AssignmentStatus.TRANSFERRED
-        current.end_date = start_date
-        CampusAssignmentService._save(current, ("status", "end_date"))
+        if not AcademicPolicy.can_transfer_campus_assignment(
+            actor,
+            current,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to transfer "
+                "this campus assignment."
+            )
 
-        return CampusAssignmentService._save(
-            StudentAssignCampus(
-                student=student,
-                campus=new_campus,
-                academic_year=academic_year,
-                start_date=start_date,
-                campus_arrival_date=campus_arrival_date,
-                reason=reason.strip(),
+        # Prevent an outdated operation from transferring a newer
+        # placement created after the administrator opened the form.
+        if (
+            expected_assignment_id is not None
+            and current.pk != expected_assignment_id
+        ):
+            raise ConflictError(
+                "This campus assignment has changed. "
+                "Open the current assignment."
+            )
+
+        if current.campus_id == new_campus.pk:
+            raise ConflictError(
+                "This student is already assigned "
+                "to the destination campus."
+            )
+
+        if start_date is None or start_date <= current.start_date:
+            raise ValidationError({
+                "start_date": [
+                    "The transfer date must be after "
+                    "the current assignment start date.",
+                ],
+            })
+
+        CampusAssignmentService._validate_arrival(
+            campus_arrival_date,
+        )
+
+        # New destination placements require an active academic
+        # year, just like ordinary placement creation.
+        academic_year = AcademicYearService.lock_for_reference(
+            academic_year,
+            require_active=True,
+        )
+
+        new_campus = (
+            CampusAssignmentService._lock_available_campus(
+                new_campus,
+                field_name="new_campus",
             )
         )
 
+        # Close the source before creating the destination so the
+        # conditional uniqueness constraint remains satisfied.
+        current.status = (
+            StudentAssignCampus.AssignmentStatus.TRANSFERRED
+        )
+
+        current.end_date = start_date
+
+        CampusAssignmentService._save(
+            current,
+            ("status", "end_date"),
+        )
+
+        destination = StudentAssignCampus(
+            student=student,
+            campus=new_campus,
+            academic_year=academic_year,
+            start_date=start_date,
+            campus_arrival_date=campus_arrival_date,
+            reason=reason.strip(),
+        )
+
+        return CampusAssignmentService._save(destination)
+    
+    
     @staticmethod
     @transaction.atomic
     def end_assignment(
@@ -182,7 +252,44 @@ class CampusAssignmentService:
             )
         if value > now:
             raise ValidationError({"campus_arrival_date": ["Actual arrival cannot be in the future."]})
+        
+    @staticmethod
+    def _lock_available_campus(
+        campus: Campus,
+        *,
+        field_name: str = "campus",
+    ) -> Campus:
+        """
+        Protect an available campus while a placement references it.
 
+        The shared row lock prevents concurrent campus deactivation
+        until the placement transaction completes, while allowing
+        unrelated students to use the same campus concurrently.
+        """
+        try:
+            campus = get_locked_instance(
+                Campus,
+                campus.pk,
+                mode="shared",
+            )
+
+        except Campus.DoesNotExist as exc:
+            raise ValidationError({
+                field_name: [
+                    "The selected campus no longer exists.",
+                ],
+            }) from exc
+
+        if not campus.is_active:
+            raise ValidationError({
+                field_name: [
+                    "Select an active campus.",
+                ],
+            })
+
+        return campus
+    
+    
     @staticmethod
     def _lock_student(student_id: int) -> None:
         """Serialize campus assignment changes for a student."""

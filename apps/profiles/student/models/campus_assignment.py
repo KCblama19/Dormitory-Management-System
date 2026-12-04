@@ -65,6 +65,30 @@ class StudentAssignCampus(TimeStampModel):
                 condition=models.Q(status="ACTIVE"),
                 name="one_active_campus_per_student_per_year",
             ),
+
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        status="ACTIVE",
+                        end_date__isnull=True,
+                    )
+                    | models.Q(
+                        status__in=["ENDED", "TRANSFERRED"],
+                        end_date__isnull=False,
+                    )
+                ),
+                name="campus_placement_status_end_date_consistency",
+            ),
+
+            models.CheckConstraint(
+                condition=(
+                    models.Q(end_date__isnull=True)
+                    | models.Q(
+                        end_date__gt=models.F("start_date"),
+                    )
+                ),
+                name="campus_placement_valid_end_date",
+            ),
         ]
         indexes = [
             models.Index(fields=["student", "status"]),
@@ -72,12 +96,37 @@ class StudentAssignCampus(TimeStampModel):
         ]
 
     def clean(self) -> None:
-        """Validate the placement date range once both dates are supplied."""
+        """Validate campus placement dates and lifecycle consistency."""
         super().clean()
-        if self.start_date and self.end_date and self.end_date <= self.start_date:
-            raise ValidationError(
-                {"end_date": _("Assignment end date must be after the assignment start date.")}
+
+        errors = {}
+        status = self.AssignmentStatus
+
+        if self.status == status.ACTIVE:
+            if self.end_date is not None:
+                errors["end_date"] = _(
+                    "An active campus placement cannot have an end date."
+                )
+
+        elif self.status in {status.ENDED, status.TRANSFERRED}:
+            if self.end_date is None:
+                errors["end_date"] = _(
+                    "An ended or transferred campus placement "
+                    "must have an end date."
+                )
+
+        if (
+            self.start_date
+            and self.end_date
+            and self.end_date <= self.start_date
+        ):
+            errors["end_date"] = _(
+                "Assignment end date must be after "
+                "the assignment start date."
             )
 
+        if errors:
+            raise ValidationError(errors)
+        
     def __str__(self) -> str:
         return f"{self.student.student_id} | {self.campus.name}"
