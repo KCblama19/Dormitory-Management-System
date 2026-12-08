@@ -1,16 +1,75 @@
 """Validation for one row of an institutional student or staff roster."""
+import re
 
+from django.utils import timezone
 from datetime import date, datetime
+
 
 from django import forms
 
 from apps.accommodations.models import Building, Campus
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
-from apps.profiles.student.forms.campus_assignment_forms import CampusArrivalField
+from apps.profiles.student.forms.campus_assignment_forms import (
+    CampusArrivalField,
+    localize_campus_arrival,
+)
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
+
+
+class CampusImportArrivalField(forms.Field):
+    """
+    Parse an actual arrival timestamp supplied by a roster.
+
+    Naive timestamps are interpreted in the selected campus timezone.
+    Explicit offsets represent absolute timestamps.
+
+    Excel datetime cells are rejected because Excel cannot reliably
+    distinguish a date-only cell from a deliberate midnight timestamp.
+    """
+
+    def to_python(self, value) -> datetime | None:
+        if value in self.empty_values:
+            return None
+
+        if isinstance(value, (date, datetime)):
+            raise forms.ValidationError(
+                "Enter an ISO timestamp as text rather than an "
+                "Excel date or datetime cell."
+            )
+
+        if not isinstance(value, str):
+            raise forms.ValidationError(
+                "Enter a valid arrival date and time."
+            )
+
+        value = value.strip()
+
+        # Accept a local ISO timestamp or one with an explicit
+        # UTC offset. Require both the calendar date and clock time.
+        if not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}[T ]"
+            r"\d{2}:\d{2}(?::\d{2})?"
+            r"(?:Z|[+-]\d{2}:\d{2})?",
+            value,
+        ):
+            raise forms.ValidationError(
+                "Enter an ISO timestamp containing both a date "
+                "and time, such as 2026-09-01T09:30:00."
+            )
+
+        if value.endswith("Z"):
+            value = value[:-1] + "+00:00"
+
+        try:
+            return datetime.fromisoformat(value)
+
+        except ValueError as exc:
+            raise forms.ValidationError(
+                "Enter a valid arrival date and time."
+            ) from exc
 
 
 class IdentityRowForm(forms.Form):
@@ -56,32 +115,104 @@ class StudentImportRowForm(IdentityRowForm):
 
     campus_id = forms.ModelChoiceField(queryset=Campus.objects.active(), required=False)
     campus_start_date = forms.DateField(required=False, input_formats=("%Y-%m-%d",))
-    campus_arrival_date = CampusArrivalField(required=False)
-
+    campus_arrival_date = CampusImportArrivalField(
+        required=False,
+    )
+    
     def clean(self):
+        """
+        Validate dependent academic fields and resolve actual arrival
+        timestamps using the selected campus configuration.
+        """
         data = super().clean()
+
         program = data.get("program_code")
         campus = data.get("campus_id")
-        if (program or campus) and not data.get("academic_year"):
-            self.add_error("academic_year", "Academic year is required when setting an enrollment or campus.")
-        if program and not data.get("enrollment_start_date"):
-            self.add_error("enrollment_start_date", "Enrollment start date is required with a program.")
-        if not program and any(
-            data.get(name) for name in
-            ("enrollment_start_date", "year_of_study", "expected_graduation_date")
-        ):
-            self.add_error("program_code", "Program code is required with enrollment details.")
-        if campus and not data.get("campus_start_date"):
-            self.add_error("campus_start_date", "Campus start date is required with a campus.")
-        if not campus and any(data.get(name) for name in ("campus_start_date", "campus_arrival_date")):
-            self.add_error("campus_id", "Campus ID is required with campus placement details.")
-        if isinstance(self.data.get("campus_arrival_date"), datetime):
-            self.add_error(
-                "campus_arrival_date",
-                "Enter an ISO timestamp as text so Excel cannot replace a missing clock time with midnight.",
-            )
-        return data
+        academic_year = data.get("academic_year")
 
+        if (program or campus) and not academic_year:
+            self.add_error(
+                "academic_year",
+                "Academic year is required when setting "
+                "an enrollment or campus.",
+            )
+
+        if program and not data.get("enrollment_start_date"):
+            self.add_error(
+                "enrollment_start_date",
+                "Enrollment start date is required with a program.",
+            )
+
+        enrollment_fields = (
+            "enrollment_start_date",
+            "year_of_study",
+            "expected_graduation_date",
+        )
+
+        if not program and any(
+            data.get(name)
+            for name in enrollment_fields
+        ):
+            self.add_error(
+                "program_code",
+                "Program code is required with enrollment details.",
+            )
+
+        if campus and not data.get("campus_start_date"):
+            self.add_error(
+                "campus_start_date",
+                "Campus start date is required with a campus.",
+            )
+
+        if not campus and any(
+            data.get(name)
+            for name in (
+                "campus_start_date",
+                "campus_arrival_date",
+            )
+        ):
+            self.add_error(
+                "campus_id",
+                "Campus ID is required with campus placement details.",
+            )
+
+        arrival = data.get("campus_arrival_date")
+
+        data["expected_campus_timezone"] = None
+
+        if campus is not None and arrival is not None:
+
+            try:
+                if timezone.is_aware(arrival):
+                    # An explicit offset already identifies an
+                    # absolute instant. Validate it without changing
+                    # its meaning.
+                    arrival = CampusArrivalField().clean(
+                        arrival,
+                    )
+
+                else:
+                    # Local timestamps must use the selected campus
+                    # timezone, never the project default timezone.
+                    arrival = localize_campus_arrival(
+                        arrival,
+                        campus,
+                    )
+
+                    data["expected_campus_timezone"] = (
+                        campus.timezone
+                    )
+
+            except forms.ValidationError as exc:
+                self.add_error(
+                    "campus_arrival_date",
+                    exc,
+                )
+
+            else:
+                data["campus_arrival_date"] = arrival
+
+        return data
 
 class StaffImportRowForm(IdentityRowForm):
     """Validate one building staff identity and its placement."""

@@ -31,6 +31,7 @@ class CampusAssignmentService:
         start_date: date,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
+        expected_campus_timezone: str | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
         if not AcademicPolicy.can_create_campus_assignment(actor):
@@ -45,6 +46,17 @@ class CampusAssignmentService:
         campus = CampusAssignmentService._lock_available_campus(
             campus,
         )
+        # A local arrival timestamp may have been interpreted before
+        # the campus reference lock was acquired. Ensure that the
+        # underlying timezone configuration has not changed.
+        if (
+            expected_campus_timezone is not None
+            and campus.timezone != expected_campus_timezone
+        ):
+            raise ConflictError(
+                "The campus timezone has changed. "
+                "Validate the actual arrival information again."
+            )
 
         assignments = (
             StudentAssignCampus.objects.
