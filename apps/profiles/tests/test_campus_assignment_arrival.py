@@ -28,6 +28,8 @@ from apps.profiles.student.services.campus_assignment_service import (
     CampusAssignmentService,
 )
 
+
+
 from apps.university.models import University
 
 

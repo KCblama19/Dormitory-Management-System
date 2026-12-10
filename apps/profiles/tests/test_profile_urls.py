@@ -28,6 +28,7 @@ class ProfileURLTests(SimpleTestCase):
     # Extend this mapping when new parameterized routes are introduced.
     URL_PARAMETER_VALUES = {
         "pk": 1,
+        "student_pk": 1,
         "action": "accept",
     }
 
