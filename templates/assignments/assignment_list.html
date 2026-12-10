@@ -19,8 +19,26 @@
     </header>
     <nav class="nav nav-tabs mb-3" aria-label="Assignment scope">
         <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Current</a>
-        <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
+        <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' work=None page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
+    {% if work_options and not show_history %}
+        <form method="get" class="dms-panel p-3 mb-3">
+            {% if request.GET.building %}<input type="hidden" name="building" value="{{ request.GET.building }}">{% endif %}
+            {% if request.GET.room %}<input type="hidden" name="room" value="{{ request.GET.room }}">{% endif %}
+            {% if request.GET.bed %}<input type="hidden" name="bed" value="{{ request.GET.bed }}">{% endif %}
+            {% if request.GET.student %}<input type="hidden" name="student" value="{{ request.GET.student }}">{% endif %}
+            <label class="form-label" for="assignment-work">Lifecycle work</label>
+            <div class="d-flex flex-wrap gap-2">
+                <select class="form-select w-auto mw-100" name="work" id="assignment-work">
+                    <option value="">All current assignments</option>
+                    {% for key, label in work_options.items %}
+                        <option value="{{ key }}"{% if request.GET.work == key %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <button class="btn btn-outline-secondary" type="submit">Filter</button>
+            </div>
+        </form>
+    {% endif %}
     {% if request.GET.building or request.GET.room or request.GET.bed or request.GET.student %}
         <a class="btn btn-outline-secondary mb-3" href="{% url 'assignments:assignment-list' %}{% if show_history %}?scope=all{% endif %}">Clear record filter</a>
     {% endif %}

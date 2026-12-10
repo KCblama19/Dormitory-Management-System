@@ -4,7 +4,7 @@ from django.core import signing
 
 # MODELS
 from apps.accommodations.models import Bed, Building
-from apps.core.forms import StyledFormMixin
+from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
 
 
@@ -131,43 +131,47 @@ ManualAllocationFormSet = formset_factory(
 )
 
 
-class AssignmentCheckInForm(forms.Form):
+class AssignmentCheckInForm(OperationForm):
     """Record whether staff approve an early arrival."""
 
     approve_early = forms.TypedChoiceField(
-        choices=(("true", "Approve early arrival"), ("false", "Normal check-in")),
+        choices=(("", "Select if approving early arrival"), ("true", "Approve early arrival"), ("false", "Normal check-in")),
         coerce=lambda value: value == "true",
         empty_value=False,
         required=False,
     )
 
 
-class ReservationCancellationForm(forms.Form):
+class ReservationCancellationForm(OperationForm):
     """Require the reason recorded by the reservation cancellation service."""
 
     reason = forms.CharField()
 
 
-class AssignmentExtensionRequestForm(forms.Form):
+class AssignmentExtensionRequestForm(OperationForm):
     """Collect the later check-in deadline requested by the student."""
 
-    requested_check_in_deadline = forms.DateField(input_formats=["%Y-%m-%d"])
+    requested_check_in_deadline = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
     reason = forms.CharField(required=False)
 
 
-class CheckoutRequestForm(forms.Form):
+class CheckoutRequestForm(OperationForm):
     """Collect the student's preferred checkout date."""
 
-    requested_checkout_date = forms.DateField(input_formats=["%Y-%m-%d"])
+    requested_checkout_date = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
     reason = forms.CharField(required=False)
 
 
-class WorkflowDecisionForm(forms.Form):
+class WorkflowDecisionForm(OperationForm):
     """Require an explicit approval or rejection from the reviewer."""
 
     approve = forms.TypedChoiceField(
         label="Decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
     decision_note = forms.CharField(required=False)
@@ -195,31 +199,42 @@ class CheckoutDecisionForm(WorkflowDecisionForm):
         return cleaned_data
 
 
-class TransferRequestForm(forms.Form):
+class TransferDestinationField(forms.ModelChoiceField):
+    def label_from_instance(self, bed):
+        return f"{bed.room.floor.building.campus.name} \u00b7 {bed.room.floor.building.name} \u00b7 {bed.code}"
+
+
+class TransferRequestForm(OperationForm):
     """Collect a destination bed, a reason, and the preferred move date."""
 
-    destination_bed = forms.ModelChoiceField(queryset=Bed.objects.none())
+    destination_bed = TransferDestinationField(
+        queryset=Bed.objects.none(),
+        error_messages={"invalid_choice": "Choose a destination bed that is still available and compatible."},
+    )
     reason = forms.CharField()
     requested_move_date = forms.DateField(
         input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
         required=False,
     )
 
-    def __init__(self, *args, destination_beds, **kwargs):
+    def __init__(self, *args, destination_beds, require_move_date=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["destination_bed"].queryset = destination_beds
+        self.fields["requested_move_date"].required = require_move_date
 
 
-class TransferDecisionForm(forms.Form):
+class TransferDecisionForm(OperationForm):
     """Require an approved move date when the reviewer accepts the transfer."""
 
     approve = forms.TypedChoiceField(
         label="Decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
     approved_move_date = forms.DateField(
         input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
         required=False,
     )
 
@@ -237,40 +252,40 @@ class TransferCompletionForm(AssignmentCheckInForm):
 
     move_confirmed = forms.TypedChoiceField(
         label="Physical move",
-        choices=(("yes", "The student has moved"),),
+        choices=(("", "Select confirmation"), ("yes", "The student has moved"),),
         coerce=lambda value: value == "yes",
     )
 
 
-class TransferCancellationRequestForm(forms.Form):
+class TransferCancellationRequestForm(OperationForm):
     """Collect the student's reason for asking to cancel the transfer."""
 
     reason = forms.CharField()
 
 
-class TransferCancellationForm(forms.Form):
+class TransferCancellationForm(OperationForm):
     """Allow staff to add a reason when carrying out a cancellation."""
 
     reason = forms.CharField(required=False)
 
 
-class AssignmentEligibilityDecisionForm(forms.Form):
+class AssignmentEligibilityDecisionForm(OperationForm):
     """Collect the manager's decision on a pending eligibility review."""
 
     approve = forms.TypedChoiceField(
         label="Eligibility decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
 
 
-class AssignmentTerminationForm(forms.Form):
+class AssignmentTerminationForm(OperationForm):
     """Record why the stay is ending and confirm the student has departed."""
 
     reason = forms.CharField(label="Reason for termination", widget=forms.Textarea)
     departure_confirmed = forms.TypedChoiceField(
         label="Physical departure",
-        choices=(("yes", "The student has physically departed"),),
+        choices=(("", "Select confirmation"), ("yes", "The student has physically departed"),),
         coerce=lambda value: value == "yes",
     )
     

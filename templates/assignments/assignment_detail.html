@@ -31,6 +31,24 @@
         </div>
     </header>
 
+    {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate %}
+        <section class="dms-panel mb-4" aria-labelledby="assignment-actions">
+            <div class="dms-panel-header"><h2 class="dms-panel-title" id="assignment-actions">Assignment actions</h2></div>
+            <div class="d-flex flex-wrap gap-2 p-3">
+                {% if actions.check_in %}<a class="btn btn-primary" href="{% url 'assignments:assignment-check-in' assignment.pk %}">Check in</a>{% endif %}
+                {% if actions.cancel_reservation %}<a class="btn btn-outline-secondary" href="{% url 'assignments:reservation-cancel' assignment.pk %}">Cancel reservation</a>{% endif %}
+                {% if actions.request_extension %}<a class="btn btn-outline-secondary" href="{% url 'assignments:extension-request' assignment.pk %}">Request deadline extension</a>{% endif %}
+                {% if actions.request_checkout %}<a class="btn btn-outline-secondary" href="{% url 'assignments:checkout-request' assignment.pk %}">Request checkout</a>{% endif %}
+                {% if actions.request_transfer %}<a class="btn btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}">Request transfer</a>{% endif %}
+                {% if actions.decide_eligibility %}<a class="btn btn-outline-secondary" href="{% url 'assignments:eligibility-decide' assignment.pk %}">Decide eligibility review</a>{% endif %}
+                {% if actions.terminate %}<a class="btn btn-outline-danger" href="{% url 'assignments:assignment-terminate' assignment.pk %}">Terminate assignment</a>{% endif %}
+            </div>
+        </section>
+    {% endif %}
+    {% if departure_blocked and can_view_staff_details %}
+        <p class="alert alert-warning">Resolve the open transfer before completing checkout or terminating this stay.</p>
+    {% endif %}
+
     <section class="dms-panel mb-4">
         <div class="dms-panel-header"><h2 class="dms-panel-title">Accommodation</h2></div>
         <dl class="row g-3 p-3 mb-0">
@@ -53,6 +71,11 @@
 
     <section class="dms-panel mb-4">
         <div class="dms-panel-header"><h2 class="dms-panel-title">Schedule and status</h2></div>
+        {% if awaiting_expiry %}
+            <p class="alert alert-warning m-3">The grace period has ended. Deadline processing is pending.</p>
+        {% elif overdue %}
+            <p class="alert alert-warning m-3">Arrival is overdue. The reservation is still within its grace period.</p>
+        {% endif %}
         <dl class="row g-3 p-3 mb-0">
             {% include "includes/detail_field.html" with label="Reserved at" value=assignment.reserved_at|timezone:campus.timezone only %}
             {% include "includes/detail_field.html" with label="Expected check-in" value=assignment.expected_check_in only %}
@@ -63,6 +86,15 @@
             {% include "includes/detail_field.html" with label="Actual check-in" value=assignment.actual_check_in|timezone:campus.timezone only %}
             {% include "includes/detail_field.html" with label="Actual checkout" value=assignment.actual_check_out|timezone:campus.timezone only %}
             {% include "includes/detail_field.html" with label="Eligibility review" value=assignment.get_review_status_display only %}
+            {% if assignment.early_check_in_approved_by_id %}
+                {% include "includes/detail_field.html" with label="Early arrival" value="Approved at check-in" only %}
+            {% endif %}
+            {% if assignment.overdue_at %}
+                {% include "includes/detail_field.html" with label="Marked overdue" value=assignment.overdue_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.expired_at %}
+                {% include "includes/detail_field.html" with label="Expired at" value=assignment.expired_at|timezone:campus.timezone only %}
+            {% endif %}
             {% if assignment.reviewed_at %}
                 {% include "includes/detail_field.html" with label="Reviewed at" value=assignment.reviewed_at|timezone:campus.timezone only %}
             {% endif %}
@@ -81,20 +113,5 @@
         </dl>
     </section>
 
-    {% if pending_extension or pending_checkout or open_transfers %}
-        <section class="dms-panel">
-            <div class="dms-panel-header"><h2 class="dms-panel-title">Open requests</h2></div>
-            <ul class="list-unstyled p-3 mb-0">
-                {% if pending_extension %}
-                    <li>Deadline extension · {{ pending_extension.get_status_display }} · {{ pending_extension.requested_check_in_deadline }}</li>
-                {% endif %}
-                {% if pending_checkout %}
-                    <li>Checkout · {{ pending_checkout.get_status_display }} · {{ pending_checkout.requested_checkout_date }}</li>
-                {% endif %}
-                {% for transfer in open_transfers %}
-                    <li>Transfer · {{ transfer.get_status_display }}</li>
-                {% endfor %}
-            </ul>
-        </section>
-    {% endif %}
+    {% include "assignments/lifecycle_history.html" %}
 {% endblock %}

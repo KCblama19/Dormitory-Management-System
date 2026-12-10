@@ -30,8 +30,8 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Accommodation — bed | Directory, detail, add when a position is free, position update and operational status | Inventory distinguishes physical condition, reservation, occupancy and booking hold. Restore applies to out-of-service beds. Retired beds can return through reviewed room expansion. |
 | Accommodation — bed configuration | Directory, detail, create, edit, activate and deactivate | Global administrators own catalog mutations. Active building workers can read the catalog, and managers can select active local overrides. |
 | Allocation | Filtered queue/history, details, automatic individual/group, recommended prepare/refresh/confirm, manual prepare/revise/approve, reject/cancel and withdraw member | Building strategy is configurable by an administrator or assigned manager. Student candidates are scoped to the building's campus and filtered by the supplied check-in date. Booking-origin records are read-only in this workspace. |
-| Assignment | Current and historical directory, assignment details, housing schedule and lifecycle summaries | Administrator, assigned building worker or student owner access. Lifecycle forms are reserved for Phase 11. |
-| Transfer | Request, decide, complete, request cancellation, cancel | Integrate within assignment detail and operational queues; verify source/destination state. |
+| Assignment | Current and historical directory, assignment details, housing schedule and lifecycle summaries | Administrator, assigned building worker or student owner access. Phase 11 adds role-scoped lifecycle forms, work filters and request history. |
+| Transfer | Request, decide, complete, request cancellation, cancel | Access from assignment detail. Approval reserves the destination and completion closes the source. Global administrators own cross-building moves. |
 | Booking — student | List, detail, create solo/group, withdraw, respond to invitation | Dated discovery, separate applications and invitations, hold and consent history, and own reservation links. |
 | Roommate groups | Paginated list, create, view and edit a planned roster | Active students with a profile use **Roommate groups** in the workspace. Groups are visible and editable only to their organizer. |
 | Booking — staff | Building queue/detail, approve/reject, prepare, confirm, confirm group | Scoped building queues and history. Staff can prepare solo proposals. Managers and administrators review and confirm. |
@@ -61,6 +61,12 @@ This is an evidence-based starting point, not a claim that every workflow works.
 - Saving a planned roster sends no invitations and creates no bookings, holds or assignments. Booking submission snapshots the roster for participant consent. Later roster edits apply to future submissions. Phase 10 adds booking submission, invitation responses, and allocation confirmation.
 - Five focused PostgreSQL tests in `apps.bookings.tests` cover create/edit, exact identifiers and deduplication, invalid and atomic edits, organizer and role scope, login, CSRF, data exposure and the real booking snapshot and consent service. Roster and booking lock paths were unchanged.
 - Chrome smoke coverage with fictional PostgreSQL data spans desktop at 1440 px and mobile at 390 px. It includes sign-in, the empty list, keyboard submission, validation and input retention, group creation, mobile sidebar navigation, roster editing and return to the list.
+
+### Phase 11 demonstration and boundaries
+
+- Open **Assignments** as a building worker or administrator, or **My accommodation** as a student. Use **Current**, **History**, and the operational **Lifecycle work** filter. The assignment detail shows available transitions and permitted source and destination links.
+- See [assignment operations](ASSIGNMENT_OPERATIONS.md) for the role walkthrough, campus-local deadline command, and deployment scheduling. Checkout approval and termination require resolution of any open transfer. Migration `assignments.0003_allow_transfer_cancellation_request_reason` preserves reasons before and after staff resolution or destination expiry.
+- PostgreSQL lifecycle coverage includes ordinary and early arrival, campus deadlines, extensions, review flags, checkout and termination, guest and scoped authorization, booking-held destination beds, cross-campus academic placement, and independent-connection contention. Chrome checks at 1440 px and 390 px covered staff check-in, keyboard approval of early check-in, student checkout and manager resolution, a student transfer through manager completion, and linked mobile history.
 
 ## 3. Template inventory
 
@@ -147,21 +153,10 @@ Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full
 | `assignments/allocation_prepare.html` | Phase 8 automatic, recommended and manual preparation |
 | `assignments/manual_row.html` | Phase 8 manual student and bed formset |
 | `assignments/allocation_action.html` | Phase 8 refresh, revision, approval, rejection, cancellation and withdrawal |
-| `assignments/assignment_detail.html` | Phase 8 read-only assignment detail |
+| `assignments/assignment_detail.html` | Phase 11 detail with permitted actions, deadlines and history |
 | `assignments/assignment_list.html` | Phase 8 current and historical assignments |
-| `assignments/cancel_reservation_form.html` | Pending |
-| `assignments/cancel_transfer_form.html` | Pending |
-| `assignments/check_in_form.html` | Pending |
-| `assignments/complete_transfer_form.html` | Pending |
-| `assignments/decide_checkout_form.html` | Pending |
-| `assignments/decide_eligibility_form.html` | Pending |
-| `assignments/decide_extension_form.html` | Pending |
-| `assignments/decide_transfer_form.html` | Pending |
-| `assignments/request_checkout_form.html` | Pending |
-| `assignments/request_extension_form.html` | Pending |
-| `assignments/request_transfer_cancellation_form.html` | Pending |
-| `assignments/request_transfer_form.html` | Pending |
-| `assignments/terminate_assignment_form.html` | Pending |
+| `assignments/lifecycle_form.html` | Phase 11 shared check-in, cancellation, extension, checkout, eligibility, transfer and termination forms |
+| `assignments/lifecycle_history.html` | Phase 11 requests, decisions and authorized transfer links |
 
 ### Bookings
 
@@ -246,4 +241,4 @@ Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_p
 
 ## 7. Next phase
 
-Phase 10 integrates booking interfaces, consent, and reservation navigation. See [booking operations](BOOKING_OPERATIONS.md) for the demonstration path and verification coverage. Assignment lifecycle actions, dashboards and final acceptance are covered by Phases 11–13.
+Bookings and reservation operations are covered in [booking operations](BOOKING_OPERATIONS.md) and [assignment operations](ASSIGNMENT_OPERATIONS.md). Dashboards and final acceptance are Phases 12 and 13.
