@@ -130,6 +130,8 @@ class RecordDetailView(HierarchyView):
 
     def building_details(self, building):
         self.campus_parent(building.campus)
+        if building.is_active and building.campus.is_active and building.campus.university.is_active:
+            self.action(building, "setup", "Set up floors and rooms", Policy.can_create_floor)
         self.action(building, "update", "Edit building", Policy.can_update_building)
         self.active_actions(building, Policy.can_activate_building, Policy.can_deactivate_building)
         self.child_records(

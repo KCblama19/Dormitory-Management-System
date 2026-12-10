@@ -226,7 +226,10 @@ class CampusService:
             province=values["province"],
             country=country,
             description=values["description"],
-            timezone=timezone if timezone is not None else settings.TIME_ZONE,
+            timezone=(
+                timezone if timezone is not None
+                else university.default_timezone or settings.TIME_ZONE
+            ),
             is_active=True,
         )
 

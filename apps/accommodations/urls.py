@@ -16,6 +16,8 @@ from apps.accommodations.services.campus_service import CampusService
 from apps.accommodations.services.floor_service import FloorService
 from apps.accommodations.services.room_service import RoomService
 from apps.accommodations.views.base import DirectoryView, RecordFormView
+from apps.accommodations.views.building_setup import BuildingCreateView, BuildingSetupView
+from apps.accommodations.views.geography import campus_locations
 from apps.accommodations.views.operations import (
     BedPositionView, CreateBedView, CreateChildView, CreateRoomView,
     FloorConfigurationView, FloorRestrictionView, GenerateRoomsView,
@@ -37,6 +39,7 @@ bed_configuration_views = dict(model=BedConfiguration, route="bed-configuration"
 
 
 urlpatterns = [
+    path("campuses/locations/", campus_locations, name="campus-locations"),
     path(
         "campuses/",
         DirectoryView.as_view(
@@ -119,7 +122,7 @@ urlpatterns = [
     ),
     path(
         "buildings/create/",
-        RecordFormView.as_view(
+        BuildingCreateView.as_view(
             **building_views,
             title="Add building",
             form_class=BuildingForm,
@@ -130,6 +133,7 @@ urlpatterns = [
         ),
         name="building-create",
     ),
+    path("buildings/<int:pk>/setup/", BuildingSetupView.as_view(), name="building-setup"),
     path(
         "buildings/<int:pk>/update/",
         RecordFormView.as_view(

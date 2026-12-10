@@ -2,11 +2,19 @@
 from django import forms
 
 from apps.core.forms import StyledFormMixin
+from apps.core.timezones import timezone_choices
 from apps.university.models import University
 
 
 class UniversityForm(StyledFormMixin, forms.ModelForm):
     """Collect university configuration and operational status."""
+
+    default_timezone = forms.ChoiceField(
+        label="Default timezone",
+        required=False,
+        choices=lambda: (("", "No default"), *timezone_choices()),
+        help_text="Optional starting suggestion for new campuses.",
+    )
 
     class Meta:
         model = University
@@ -14,6 +22,7 @@ class UniversityForm(StyledFormMixin, forms.ModelForm):
             "code",
             "name",
             "website",
+            "default_timezone",
             "is_active",
         )
 
@@ -37,4 +46,5 @@ class UniversityDetailsForm(UniversityForm):
             "code",
             "name",
             "website",
+            "default_timezone",
         )

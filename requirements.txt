@@ -1,6 +1,9 @@
 # Web framework
 Django==5.2.13
 
+# IANA timezones and country mappings, including on Windows
+tzdata==2026.1
+
 # PostgreSQL database adapter
 psycopg[binary]==3.3.9
 

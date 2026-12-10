@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from threading import Barrier
+from unittest.mock import patch
 
 from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase
@@ -10,10 +11,11 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
 from apps.accommodations.services.room_service import RoomService
+from apps.accommodations.services.building_setup_service import BuildingSetupService
 from apps.bookings.models.booking_models import (
     BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
 )
-from apps.core.exceptions import DomainError
+from apps.core.exceptions import ConflictError, DomainError
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.student.models.student_models import Student
@@ -274,8 +276,116 @@ class HierarchyTests(TestCase):
         self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), [1, 2, 3])
         self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
 
+    def test_bulk_setup_restores_form_errors_and_rejects_replay(self):
+        self.client.force_login(self.admin)
+        url = accommodation_url("building-setup", self.building)
+        configuration = BedConfiguration.objects.create(name="Setup triple", bed_count=3)
+        payload = {
+            "review": self.client.get(url).context["form"]["review"].value(),
+            "floor_count": 2, "max_rooms_per_floor": 5, "rooms_per_floor": 2,
+            "gender_configuration": Floor.GenderConfiguration.FEMALE,
+            "bed_configuration_override": configuration.pk,
+        }
+        self.assertContains(self.client.post(url, {**payload, "floor_count": 4}), "remaining floor slots")
+        with patch.object(RoomService, "create_room", side_effect=ConflictError("Simulated room failure")):
+            self.assertContains(self.client.post(url, payload), "Simulated room failure")
+        self.assertEqual(self.building.floors.count(), 1)
+
+        self.assertRedirects(self.client.post(url, payload), accommodation_url("building-detail", self.building))
+        floors = self.building.floors.exclude(pk=self.floor.pk).order_by("floor_number")
+        self.assertEqual(list(floors.values_list("floor_number", flat=True)), [2, 3])
+        for floor in floors:
+            self.assertEqual(floor.max_rooms_per_floor, 5)
+            self.assertEqual(floor.gender_configuration, Floor.GenderConfiguration.FEMALE)
+            self.assertEqual(floor.bed_configuration_override, configuration)
+            self.assertEqual(list(floor.rooms.values_list("position", flat=True)), [1, 2])
+            self.assertEqual(Bed.objects.for_floor(floor).count(), 6)
+        self.assertContains(self.client.post(url, payload), "Floor inventory changed")
+        self.assertEqual(self.floor.rooms.count(), 1)
+
+        manager = self.make_staff("SETUPMGR", Staff.Role.BUILDING_MANAGER)
+        self.client.force_login(manager)
+        payload.update(
+            review=self.client.get(url).context["form"]["review"].value(),
+            floor_count=1, rooms_per_floor=0, bed_configuration_override="",
+        )
+        self.assertEqual(self.client.post(accommodation_url("building-setup", self.other_building), payload).status_code, 404)
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        self.assertEqual(self.building.floors.get(floor_number=4).rooms.count(), 0)
+        self.client.force_login(self.make_staff("SETUPWORK"))
+        self.assertEqual(self.client.post(url, payload).status_code, 403)
+
+    def test_campus_location_choices_validate_country_and_region(self):
+        fixture = {
+            "regions": {"24": "Shanxi", "22": "Beijing"},
+            "places": {"24": [["1805268", "Jinzhong", "Jinzhong", "Asia/Shanghai"]]},
+        }
+        self.client.force_login(self.admin)
+        university = self.building.campus.university
+        self.client.post(reverse("university:university-update", args=[university.pk]), {
+            "name": university.name, "code": university.code, "default_timezone": "America/New_York",
+        })
+        university.refresh_from_db()
+        self.assertEqual(university.default_timezone, "America/New_York")
+        url = accommodation_url("campus-create")
+        payload = {
+            "university": university.pk, "name": "Garden Campus", "code": "GARDEN",
+            "address": "College Road", "country": "CN", "region_id": "24",
+            "place_id": "1805268", "timezone": "Asia/Shanghai",
+        }
+        with patch("apps.accommodations.geography.country_data", return_value=fixture):
+            result = self.client.get(accommodation_url("campus-locations"), {
+                "country": "CN", "region": "24", "university": university.pk,
+            }).json()
+            self.assertEqual(result["places"][0][3], "Asia/Shanghai")
+            self.assertEqual(result["default"], "America/New_York")
+            bad = self.client.post(url, {**payload, "region_id": "22", "timezone": "invalid"})
+            self.assertIn("place_id", bad.context["form"].errors)
+            self.assertIn("timezone", bad.context["form"].errors)
+            self.assertEqual(self.client.post(url, payload).status_code, 302)
+        campus = university.campuses.get(code="GARDEN")
+        self.assertEqual((campus.province, campus.city, campus.timezone), ("Shanxi", "Jinzhong", "Asia/Shanghai"))
+        self.assertEqual(self.client.post(url, {
+            **payload, "name": "Other Campus", "code": "OTHER", "country": "US",
+            "region_id": "none", "place_id": "other", "city": "Unlisted Township",
+            "timezone": "America/Chicago",
+        }).status_code, 302)
+        self.assertEqual(university.campuses.get(code="OTHER").province, "")
+
 
 class ConcurrentRoomGenerationTests(TransactionTestCase):
+    def test_competing_setup_submissions_only_generate_one_inventory(self):
+        self.assertEqual(connection.vendor, "postgresql")
+        actor = User.objects.create_superuser(email="setup-concurrency@example.test", password="TestFixturesOnly123!")
+        building = make_hierarchy().building
+        inventory = BuildingSetupService.inventory(building)
+        configuration = building.default_bed_configuration
+        start = Barrier(2, timeout=5)
+
+        def generate():
+            try:
+                with connections["default"].cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                start.wait()
+                return BuildingSetupService.generate(
+                    actor=actor, building=building, floor_count=3, max_rooms_per_floor=2,
+                    rooms_per_floor=1, gender_configuration=None, bed_configuration_override=None,
+                    expected_inventory=inventory, expected_configuration=[configuration.pk, 2],
+                )
+            except ConflictError:
+                return "stale"
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            submissions = [executor.submit(generate) for _ in range(2)]
+            results = [submission.result(timeout=20) for submission in submissions]
+
+        self.assertCountEqual(results, [(3, 3, 6), "stale"])
+        self.assertEqual(list(building.floors.order_by("floor_number").values_list("floor_number", flat=True)), [1, 2, 3, 4])
+        self.assertEqual(Bed.objects.for_building(building).count(), 6)
+
     def test_competing_batches_allocate_unique_positions_and_roll_back_loser(self):
         self.assertEqual(connection.vendor, "postgresql")
         actor = User.objects.create_superuser(email="phase7-concurrency@example.test", password="TestFixturesOnly123!")

@@ -187,7 +187,7 @@ class UniversityManagementTests(TestCase):
 
         self.assertEqual(
             set(response.context["form"].fields),
-            {"code", "name", "website"},
+            {"code", "name", "website", "default_timezone"},
         )
 
     def test_admin_can_create_a_university(self) -> None:
