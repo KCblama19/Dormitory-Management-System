@@ -62,7 +62,10 @@
                 {% include "includes/detail_field.html" with label="Notes" value=allocation_request.notes only %}
             {% endif %}
         </dl>
-        {% if allocation_request.source == "BOOKING" %}
+        {% if allocation_request.source == "BOOKING" and allocation_request.booking_request_id %}
+            <p>
+                <a href="{% url 'bookings:staff_booking_detail' allocation_request.building_id allocation_request.booking_request_id %}">Open originating booking</a>
+            </p>
             <p class="px-3 pb-3 mb-0">This request is managed through the booking workflow.</p>
         {% endif %}
     </section>

@@ -1,0 +1,24 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Booking reviews{% endblock %}
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Booking reviews</h1>
+            <p class="dms-page-description">Choose a building to review bookings or manage its booking periods.</p>
+        </div>
+    </header>
+    <section class="dms-panel dms-form-section" aria-label="Buildings">
+        <ul class="list-group list-group-flush">
+            {% for building in buildings %}
+                <li class="list-group-item">
+                    <a href="{% url 'bookings:staff_booking_queue' building.pk %}">{{ building.name }}</a>
+                    <span class="text-muted"> · {{ building.campus }}</span>
+                </li>
+            {% empty %}
+                <li class="list-group-item">No buildings are configured.</li>
+            {% endfor %}
+        </ul>
+        {% include "includes/pagination.html" %}
+    </section>
+{% endblock %}

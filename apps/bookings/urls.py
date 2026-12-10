@@ -38,6 +38,7 @@ from apps.bookings.views import (
 from apps.bookings.views import (
     StaffBookingApproveView,
     StaffBookingDetailView,
+    StaffBookingEntryView,
     StaffBookingQueueView,
     StaffBookingRejectView,
     StaffBookingConfirmView,
@@ -112,6 +113,7 @@ urlpatterns = [
     # Each booking queue belongs to a specific building.
     # The corresponding views and policies enforce building scope.
 
+    path("staff/", StaffBookingEntryView.as_view(), name="staff_booking_entry"),
     path(
         "staff/buildings/<str:building_pk>/",
         StaffBookingQueueView.as_view(),

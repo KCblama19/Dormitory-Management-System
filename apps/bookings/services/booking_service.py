@@ -468,7 +468,9 @@ class BookingService:
     
     @staticmethod
     @transaction.atomic
-    def submit_group(*, actor, group_id, room_id, period_id, planned_check_in):
+    def submit_group(
+        *, actor, group_id, room_id, period_id, planned_check_in, expected_student_ids=None,
+    ):
         """Submit a roommate application and snapshot the students who must consent."""
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
@@ -541,6 +543,8 @@ class BookingService:
                 "student_id", flat=True
             )
         )
+        if expected_student_ids is not None and student_ids != sorted(expected_student_ids):
+            raise ConflictError("The roommate roster changed. Review the current roster and try again.")
         if applicant.pk not in student_ids or len(student_ids) < 2:
             raise ValidationError(
                 "The group must include its organizer and at least one roommate."
@@ -844,10 +848,7 @@ class BookingService:
             grace_period_days=grace_period_days,
         )
 
-        open_holds.update(
-            closed_at=now,
-            closure_reason=BookingHold.ClosureReason.CONSUMED,
-        )
+        # Deferred strategies keep every hold until the proposal is confirmed.
         booking.status = status.APPROVED
         booking.decided_by = actor
         booking.decided_at = now

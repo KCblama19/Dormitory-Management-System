@@ -19,6 +19,9 @@
         </div>
 
         <div class="dms-page-actions">
+            {% if groups %}
+                <a href="{% url 'bookings:student_group_booking_create' %}" class="btn btn-outline-secondary">Book with roommates</a>
+            {% endif %}
             <a href="{{ create_url }}" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
                 Create roommate group

@@ -17,6 +17,7 @@ from django.template import Context
 from django.urls import reverse
 
 from apps.core.policies.base import BasePolicy
+from apps.core.policies.booking_policy import BookingPolicy
 from apps.core.policies import (
     AccommodationPolicy,
     AcademicPolicy,
@@ -115,6 +116,28 @@ def get_workspace_navigation(context: Context) -> dict:
             "icon": "bi-journal-check",
             "active": current_view.startswith("assignments:assignment-"),
             "current": current_view == "assignments:assignment-list",
+        })
+
+    if admin:
+        booking_route, args = "staff_booking_entry", ()
+    elif BookingPolicy.works_in_building(actor, assigned_building):
+        booking_route, args = "staff_booking_queue", (assigned_building.pk,)
+    elif BookingPolicy.is_student_account(actor) and getattr(actor, "student", None):
+        booking_route, args = "student_booking_list", ()
+    else:
+        booking_route, args = None, ()
+
+    if booking_route:
+        prefix = "staff_booking_" if booking_route.startswith("staff") else "student_"
+        accommodation.append({
+            "label": "Bookings",
+            "url": reverse(f"bookings:{booking_route}", args=args),
+            "icon": "bi-calendar-check",
+            "active": (
+                current_view.startswith(f"bookings:{prefix}")
+                and "roommate_group" not in current_view
+            ),
+            "current": current_view == f"bookings:{booking_route}",
         })
 
     navigation = {

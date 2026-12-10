@@ -1,0 +1,8 @@
+<nav class="nav nav-pills flex-wrap gap-1 mb-3" aria-label="{{ filter_label }}">
+    {% for value, label in filter_labels.items %}
+        <a href="?section={{ value }}" class="nav-link{% if section == value %} active{% endif %}"
+           {% if section == value %}aria-current="page"{% endif %}>
+            {{ label }}
+        </a>
+    {% endfor %}
+</nav>

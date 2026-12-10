@@ -1,0 +1,17 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ heading }}{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:staff_booking_period_list" building.pk as periods_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Booking periods" parent_url=periods_url current_label=heading only %}
+{% endblock %}
+{% block content %}
+    {% url "bookings:staff_booking_period_list" building.pk as periods_url %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ heading }}</h1>
+            <p class="dms-page-description">{{ building.name }} · Enter times in {{ campus_timezone }}.</p>
+        </div>
+    </header>
+    {% include "bookings/includes/operation_form.html" with back_url=periods_url submit_label="Save booking period" %}
+{% endblock %}
