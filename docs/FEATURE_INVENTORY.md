@@ -17,12 +17,12 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Accounts — admin | Individual provisioning and account claim for students and staff | Bulk profile import uses the same provisioning and claim services. |
 | Profiles — bulk import | Global administrator CSV/XLSX mapping, durable preview and confirmation, PostgreSQL worker, owner-scoped reports and encrypted credential receipts, and import history | Run the worker and payload cleanup commands with a dedicated credential key. See [Bulk profile import operations](BULK_PROFILE_IMPORT.md). |
 | University | Model, forms, service, views and admin files present; no URLconf | Inspect intended institution scope and actual operations before adding routes. |
-| Academic years | List, create, update, activate, deactivate, set current | Review existing list and form templates; verify POST status actions. |
-| Student profiles | List, self, create, detail, update, eligibility, accept/reject/withdraw, activate/deactivate/suspend/restore account | Build list/detail/form; connect provisioning, policy-based actions and self-service. Student ID belongs to Student. |
-| Staff profiles | List, create, detail, update, role, assign/transfer building, activate/deactivate | Build list/detail/form; confirm active staff scope, provisioning and role controls. Staff ID belongs to Staff. |
-| Academic catalog | Degree, department, major, program models/services evidenced by previous tests | Verify existing routes and intended management workflow; no dedicated routes seen. |
-| Enrollments | List, create, detail, update, activate, suspend, defer, set primary, complete, withdraw | Build list/detail/form; distinguish student read scope and admin operations. |
-| Campus placement | List, create, detail, transfer, end, record arrival | Build list/detail/form; verify actual-arrival handling and history. |
+| Academic years | List, create, update, activate, deactivate, set current | Administrators manage academic years and their status. |
+| Student profiles | Directory, provisioning, own profile, profile corrections, admission, eligibility and account lifecycle | Profile readiness links to authorized management or read-only sections. Student ID belongs to Student. |
+| Staff profiles | Directory, provisioning, own profile, corrections, role and building responsibility, lifecycle | Administrators manage institutional roles and transfers. Managers' delegated operations are building-scoped. Staff ID belongs to Staff. |
+| Academic catalog | Degree, department, major and program management | Dedicated administrator routes and forms preserve referenced academic records. |
+| Enrollments | Directory, detail, creation, corrections, lifecycle, primary designation and progression | Administrators can start from a student profile. Students can open and review their own current and historical enrollment records. |
+| Campus placement | Directory, detail, creation, transfer, end and actual arrival | Administrators can start from a student profile. Students can review their own current and historical placements. |
 | Accommodation — campus | List, create, detail, update, activate, deactivate | Build templates; verify university selection and timezone. |
 | Accommodation — building | List, create, detail, update, activate, deactivate | Build templates; verify configuration, population/gender policy, strategy and grace period. |
 | Accommodation — floor | List, create, detail, update, activate, deactivate, maintenance, set/remove restriction, set/remove bed configuration | Build list/detail/form and operation confirmations. |
@@ -65,18 +65,22 @@ Legend: **Present** = listed in tracked root templates; **Pending** = absent fro
 |---|---|
 | `profiles/academic_year/form.html` | Present |
 | `profiles/academic_year/list.html` | Present |
-| `profiles/campus_assignments/detail.html` | Pending |
-| `profiles/campus_assignments/form.html` | Pending |
-| `profiles/campus_assignments/list.html` | Pending |
-| `profiles/enrollments/detail.html` | Pending |
-| `profiles/enrollments/form.html` | Pending |
-| `profiles/enrollments/list.html` | Pending |
-| `profiles/staff/detail.html` | Pending |
-| `profiles/staff/form.html` | Pending |
-| `profiles/staff/list.html` | Pending |
-| `profiles/students/detail.html` | Pending |
-| `profiles/students/form.html` | Pending |
-| `profiles/students/list.html` | Pending |
+| `profiles/academic_catalog/` | Present, with separate list and form entry points |
+| `profiles/campus_assignments/` | Present, with directory, detail and operation-specific forms |
+| `profiles/enrollments/` | Present, with directory, detail and operation-specific forms |
+| `profiles/staff/` | Present, with directory, detail, provisioning and edit templates |
+| `profiles/students/` | Present, with directory, detail, provisioning and edit templates |
+| `profiles/imports/` | Present, with configuration, upload, mapping, review, results and history |
+
+#### Profiles closure coverage
+
+| Journey | Verification |
+|---|---|
+| Student readiness, enrollment and campus placement | PostgreSQL view, form, lifecycle and authorization tests. Chrome checked administrator scoped creation and cancel, student read-only readiness navigation, and current enrollment detail and return. |
+| Staff directory and building responsibility | PostgreSQL staff scope and lifecycle tests. Chrome checked a manager's own-building directory and staff detail, plus an ordinary staff member's self-profile. |
+| Catalog, provisioning, claim and bulk import | Profiles regression covered catalog operations, protected references, onboarding, and the administrator import workflow and its owner-scoped results. The personal bulk-import walkthrough remains deferred. |
+
+Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full regression tests. Django's system check and migration consistency check passed.
 
 ### Accommodations
 

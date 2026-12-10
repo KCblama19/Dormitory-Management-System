@@ -1400,6 +1400,63 @@ class StudentDetailTests(TestCase):
         self.assertEqual(readiness["percentage"], 60)
         self.assertFalse(readiness["all_satisfied"])
 
+    def test_incomplete_profile_offers_authorized_academic_next_steps(self):
+        self.student.admission_status = Student.AdmissionStatus.PENDING
+        self.student.eligibility_status = Student.EligibilityStatus.PENDING
+        self.student.save(update_fields=["admission_status", "eligibility_status"])
+        actions = {
+            "enrollment": reverse(
+                "profiles:student-enrollment-create", args=[self.student.pk]
+            ),
+            "campus": reverse(
+                "profiles:student-campus-assignment-create", args=[self.student.pk]
+            ),
+        }
+
+        self.client.force_login(self.admin)
+        response = self.client.get(self.detail_url)
+        checks = {
+            check["key"]: check
+            for check in response.context["profile_readiness"]["checks"]
+        }
+        self.assertEqual(checks["admission"]["review_url"], "#admission-management")
+        self.assertEqual(checks["eligibility"]["review_url"], "#eligibility-management")
+        for key, url in actions.items():
+            with self.subTest(admin_action=key):
+                self.assertEqual(checks[key]["review_url"], url)
+                self.assertEqual(self.client.get(url).status_code, 200)
+
+        self.client.force_login(self.student.user)
+        response = self.client.get(self.detail_url)
+        for anchor in ("academic-information", "campus-information"):
+            self.assertContains(response, f'href="#{anchor}"', count=2)
+            self.assertContains(response, f'id="{anchor}"')
+        self.assertContains(response, "Contact your housing administrator for help.")
+        for key, url in actions.items():
+            with self.subTest(student_action=key):
+                self.assertNotContains(response, f'href="{url}"')
+                self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_current_enrollment_link_opens_for_admin_and_owner_only(self):
+        program, _, year, _ = self.create_academic_records()
+        enrollment = self.create_enrollment(program=program, academic_year=year)
+        enrollment_url = reverse("profiles:enrollment-detail", args=[enrollment.pk])
+
+        for actor in (self.admin, self.student.user):
+            with self.subTest(account_type=actor.account_type):
+                self.client.force_login(actor)
+                response = self.client.get(self.detail_url)
+                self.assertContains(response, 'aria-label="View current enrollment"')
+                self.assertContains(response, f'href="{enrollment_url}"')
+                detail = self.client.get(enrollment_url)
+                self.assertContains(detail, f'href="{self.detail_url}#enrollment-history"')
+
+        self.client.force_login(self.other_student.user)
+        self.assertEqual(self.client.get(enrollment_url).status_code, 404)
+
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(enrollment_url).status_code, 403)
+
 
     def test_profile_readiness_satisfies_all_current_record_checks(self):
 

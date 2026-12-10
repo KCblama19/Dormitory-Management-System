@@ -105,6 +105,16 @@
                             {{ check.description }}
                         </p>
 
+                        {% if check.review_url %}
+                            <a href="{{ check.review_url }}" class="small d-inline-block mt-1">
+                                {{ check.review_label }}
+                            </a>
+                        {% elif not check.passed %}
+                            <p class="small text-muted mt-1 mb-0">
+                                Contact your housing administrator for help.
+                            </p>
+                        {% endif %}
+
                     </div>
 
 
