@@ -864,6 +864,11 @@ def apply_academic_update(
             "changed after the preview was prepared."
         )
 
+    return _apply_academic_changes(actor, student, refreshed, data, source)
+
+
+def _apply_academic_changes(actor, student, refreshed, data, source):
+    """Write academic additions after the caller locks and verifies the plan."""
     if not refreshed.has_changes:
         return student
 

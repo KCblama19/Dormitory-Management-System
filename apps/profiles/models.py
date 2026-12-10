@@ -21,6 +21,9 @@ from apps.profiles.student.models import (
 from apps.profiles.bulk_import.models import (
     ImportBatch,
     ImportBatchRow,
+    ImportUpload,
+    ImportCredentialDownload,
+    ImportCredential,
 )
 
 
@@ -30,6 +33,9 @@ __all__ = [
     "Department",
     "ImportBatch",
     "ImportBatchRow",
+    "ImportUpload",
+    "ImportCredentialDownload",
+    "ImportCredential",
     "Major",
     "Program",
     "Staff",

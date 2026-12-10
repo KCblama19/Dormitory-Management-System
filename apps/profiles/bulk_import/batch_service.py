@@ -2,6 +2,7 @@
 
 import ntpath
 import re
+from hashlib import sha256
 
 from datetime import date, datetime, timedelta
 
@@ -13,8 +14,12 @@ from django.core.exceptions import (
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
-
-from apps.core.exceptions import ValidationError
+from apps.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDenied,
+    ValidationError,
+)
 
 from apps.profiles.bulk_import.defaults import (
     validate_batch_defaults,
@@ -28,6 +33,7 @@ from apps.profiles.bulk_import.models import (
 )
 from apps.profiles.bulk_import.payloads import (
     encode_source_values,
+    restore_import_row,
 )
 from apps.profiles.bulk_import.schema import (
     allowed_columns,
@@ -40,6 +46,14 @@ from apps.profiles.bulk_import.tabular import (
 )
 from apps.profiles.bulk_import.updates import (
     _require_admin,
+)
+from apps.profiles.bulk_import.plan_payloads import (
+    PLAN_SCHEMA_VERSION,
+    canonical_plan_json,
+    serialize_reviewed_plan,
+)
+from apps.profiles.bulk_import.planner import (
+    plan_import,
 )
 
 
@@ -100,6 +114,20 @@ def _history_identifier(value) -> str:
         return ""
 
     return value
+
+
+
+def configuration_digest(batch):
+    configuration = {
+        "schema": batch.schema_version,
+        "kind": batch.kind,
+        "mode": batch.operation_mode,
+        "purpose": batch.onboarding_purpose,
+        "check_in": batch.expected_check_in,
+        "defaults": batch.batch_defaults,
+        "mapping": batch.column_mapping,
+    }
+    return sha256(canonical_plan_json(configuration).encode()).hexdigest()
 
 
 class ImportBatchService:
@@ -269,6 +297,91 @@ class ImportBatchService:
         return batch
 
     @staticmethod
+    def _lock_owned_batch(*, actor, batch_id) -> ImportBatch:
+        """
+        Retrieve an import batch under an exclusive database row lock.
+
+        Administrative authority must already have been refreshed.
+        Actionable import payloads are restricted to their creator,
+        including when another global administrator knows the batch ID.
+        """
+        try:
+            batch = (
+                ImportBatch.objects
+                .select_for_update()
+                .get(pk=batch_id)
+            )
+
+        except (
+            ImportBatch.DoesNotExist,
+            DjangoValidationError,
+            ValueError,
+            TypeError,
+        ) as exc:
+            raise NotFoundError(
+                "The requested import batch was not found."
+            ) from exc
+
+        if batch.created_by_id != actor.pk:
+            raise PermissionDenied(
+                "Only the administrator who created this import "
+                "may modify its preview."
+            )
+
+        return batch
+
+    @staticmethod
+    def _validate_preview_request(
+        *,
+        batch,
+        expected_revision,
+    ) -> None:
+        """Reject expired, stale or immutable import previews."""
+        if (
+            type(expected_revision) is not int
+            or expected_revision != batch.preview_revision
+        ):
+            raise ConflictError(
+                "The import preview has changed. "
+                "Reload the batch before continuing."
+            )
+
+        allowed_statuses = {
+            ImportBatch.Status.DRAFT,
+            ImportBatch.Status.AWAITING_CONFIRMATION,
+            ImportBatch.Status.VALIDATION_FAILED,
+        }
+
+        if batch.status not in allowed_statuses:
+            raise ConflictError(
+                "The import cannot be validated in its current state."
+            )
+
+        if (
+            batch.confirmed_by_id is not None
+            or batch.confirmed_at is not None
+            or batch.confirmed_revision is not None
+            or batch.processed_rows != 0
+        ):
+            raise ConflictError(
+                "A confirmed or processed import cannot be revalidated."
+            )
+
+        if (
+            batch.expires_at is None
+            or batch.expires_at <= timezone.now()
+        ):
+            raise ConflictError(
+                "The import preview has expired. "
+                "Create a new import using the source file."
+            )
+
+        if batch.schema_version != 1:
+            raise ValidationError(
+                "The stored import schema is no longer supported."
+            )
+
+    @staticmethod
     def _validate_defaults(
         *,
         kind,
@@ -303,6 +416,364 @@ class ImportBatchService:
             )
 
         return normalized
+
+    @classmethod
+    @sensitive_variables()
+    @transaction.atomic
+    def validate_batch(
+        cls,
+        *,
+        actor,
+        batch_id,
+        expected_revision: int,
+    ) -> ImportBatch:
+        """
+        Validate a persistent source and save its reviewed row plans.
+
+        The entire preview is published atomically. An interrupted
+        validation cannot leave partially updated plans or counters.
+
+        No institutional records are created or modified here.
+        """
+        actor = _require_admin(actor, lock=True)
+
+        batch = cls._lock_owned_batch(
+            actor=actor,
+            batch_id=batch_id,
+        )
+
+        cls._validate_preview_request(
+            batch=batch,
+            expected_revision=expected_revision,
+        )
+
+        # Lock rows only after locking their parent batch. All batch
+        # lifecycle operations must follow this same ordering.
+        stored_rows = list(
+            batch.rows
+            .select_for_update()
+            .order_by("row_number")
+        )
+
+        if (
+            not stored_rows
+            or len(stored_rows) != batch.total_rows
+            or len(stored_rows) > DEFAULT_IMPORT_LIMITS.max_rows
+        ):
+            raise ConflictError(
+                "The stored source roster is incomplete or invalid."
+            )
+
+        allowed_row_statuses = {
+            ImportBatchRow.Status.PENDING,
+            ImportBatchRow.Status.VALID,
+            ImportBatchRow.Status.INVALID,
+        }
+
+        if any(
+            row.status not in allowed_row_statuses
+            or row.processed_at is not None
+            or row.payload_cleared_at is not None
+            for row in stored_rows
+        ):
+            raise ConflictError(
+                "One or more source rows can no longer be validated."
+            )
+
+        # Reconstruct the original source types and parsing errors
+        # before invoking the institutional planner.
+        source_rows = [
+            restore_import_row(row)
+            for row in stored_rows
+        ]
+
+        next_revision = batch.preview_revision + 1
+
+        batch.status = ImportBatch.Status.VALIDATING
+
+        batch.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ],
+        )
+
+        try:
+            # The planner is read-only. A nested savepoint additionally
+            # isolates any database changes if expected validation fails.
+            with transaction.atomic():
+                plan = plan_import(
+                    actor=actor,
+                    kind=batch.kind,
+                    operation_mode=batch.operation_mode,
+                    rows=source_rows,
+                    defaults=batch.batch_defaults,
+                    purpose=batch.onboarding_purpose,
+                    expected_check_in=batch.expected_check_in,
+                )
+
+        except (ValidationError, DjangoValidationError):
+            # Batch-level configuration failures invalidate the
+            # previous preview. Do not expose arbitrary exception text,
+            # which may contain private values.
+            return cls._record_validation_failure(
+                batch=batch,
+                stored_rows=stored_rows,
+                revision=next_revision,
+            )
+
+        if batch.expires_at <= timezone.now():
+            # Do not publish a preview that expired during validation.
+            # Raising here restores the previously committed batch state.
+            raise ConflictError(
+                "The import expired during validation."
+            )
+
+        planned_rows = {
+            row.number: row
+            for row in plan.rows
+        }
+
+        if (
+            len(plan.rows) != len(stored_rows)
+            or len(planned_rows) != len(stored_rows)
+            or set(planned_rows) != {
+                row.row_number
+                for row in stored_rows
+            }
+        ):
+            raise ConflictError(
+                "The planner returned inconsistent source row results."
+            )
+
+        if (
+            plan.kind != normalize_kind(batch.kind)
+            or plan.operation_mode != batch.operation_mode
+            or plan.purpose != batch.onboarding_purpose
+            or plan.expected_check_in != batch.expected_check_in
+        ):
+            raise ConflictError(
+                "The planner returned an unexpected batch configuration."
+            )
+
+        now = timezone.now()
+
+        for row in stored_rows:
+            planned = planned_rows[row.row_number]
+
+            row.institutional_id = _history_identifier(
+                planned.identifier,
+            )
+
+            row.validation_errors = planned.errors
+            row.warnings = planned.warnings
+            row.result_message = ""
+            row.updated_at = now
+
+            if planned.is_valid:
+                row.status = ImportBatchRow.Status.VALID
+                row.planned_action = planned.action
+
+                row.plan_data = serialize_reviewed_plan(
+                    planned,
+                    revision=next_revision,
+                )
+
+            else:
+                # Invalid rows are preserved for reporting, but must
+                # never retain previously executable instructions.
+                row.status = ImportBatchRow.Status.INVALID
+                row.planned_action = ""
+                row.plan_data = {}
+
+        ImportBatchRow.objects.bulk_update(
+            stored_rows,
+            fields=[
+                "institutional_id",
+                "status",
+                "planned_action",
+                "plan_data",
+                "validation_errors",
+                "warnings",
+                "result_message",
+                "updated_at",
+            ],
+            batch_size=500,
+        )
+
+        batch.reviewed_configuration = configuration_digest(batch)
+        batch.preview_revision = next_revision
+        batch.valid_rows = plan.valid_rows
+        batch.invalid_rows = plan.invalid_rows
+        batch.validation_completed_at = now
+
+        if plan.valid_rows:
+            batch.status = (
+                ImportBatch.Status.AWAITING_CONFIRMATION
+            )
+
+            batch.failure_message = ""
+
+        else:
+            batch.status = ImportBatch.Status.VALIDATION_FAILED
+
+            batch.failure_message = (
+                "No source rows are eligible for processing."
+            )
+
+        batch.save(
+            update_fields=[
+                "reviewed_configuration",
+                "preview_revision",
+                "valid_rows",
+                "invalid_rows",
+                "validation_completed_at",
+                "status",
+                "failure_message",
+                "updated_at",
+            ],
+        )
+
+        return batch
+
+
+    @staticmethod
+    @sensitive_variables()
+    def _record_validation_failure(
+        *,
+        batch,
+        stored_rows,
+        revision,
+    ) -> ImportBatch:
+        """
+        Invalidate a preview when its configuration fails validation.
+
+        This helper runs inside the batch validation transaction.
+        Original source data and parsing errors remain available.
+        """
+        now = timezone.now()
+
+        for row in stored_rows:
+            row.status = ImportBatchRow.Status.PENDING
+            row.planned_action = ""
+            row.plan_data = {}
+            row.validation_errors = {}
+            row.warnings = []
+            row.result_message = ""
+            row.updated_at = now
+
+        ImportBatchRow.objects.bulk_update(
+            stored_rows,
+            fields=[
+                "status",
+                "planned_action",
+                "plan_data",
+                "validation_errors",
+                "warnings",
+                "result_message",
+                "updated_at",
+            ],
+            batch_size=500,
+        )
+
+        batch.status = ImportBatch.Status.VALIDATION_FAILED
+        batch.reviewed_configuration = ""
+        batch.preview_revision = revision
+        batch.valid_rows = 0
+        batch.invalid_rows = 0
+        batch.validation_completed_at = now
+
+        batch.failure_message = (
+            "The import configuration could not be validated. "
+            "Review the selected defaults and onboarding requirements."
+        )
+
+        batch.save(
+            update_fields=[
+                "status",
+                "reviewed_configuration",
+                "preview_revision",
+                "valid_rows",
+                "invalid_rows",
+                "validation_completed_at",
+                "failure_message",
+                "updated_at",
+            ],
+        )
+
+        return batch
+
+    @classmethod
+    @transaction.atomic
+    def confirm(cls, *, actor, batch_id, expected_revision, approve_partial=False):
+        actor = _require_admin(actor, lock=True)
+        batch = cls._lock_owned_batch(actor=actor, batch_id=batch_id)
+        cls._validate_preview_request(batch=batch, expected_revision=expected_revision)
+
+        if batch.status != ImportBatch.Status.AWAITING_CONFIRMATION:
+            raise ConflictError("Validate the import before confirming.")
+        if batch.invalid_rows and approve_partial is not True:
+            raise ValidationError("Acknowledge that only valid rows will be processed.")
+
+        if batch.reviewed_configuration != configuration_digest(batch):
+            raise ConflictError("The batch configuration changed. Validate it again.")
+
+        valid = invalid = 0
+        for row in batch.rows.select_for_update().order_by("row_number"):
+            if (
+                row.status == ImportBatchRow.Status.INVALID
+                and not row.plan_data
+                and not row.planned_action
+                and not row.processed_at
+            ):
+                invalid += 1
+                continue
+
+            plan = row.plan_data
+            if (
+                row.status != ImportBatchRow.Status.VALID
+                or row.processed_at
+                or row.payload_cleared_at
+                or not isinstance(plan, dict)
+                or plan.get("schema_version") != PLAN_SCHEMA_VERSION
+                or plan.get("revision") != expected_revision
+                or plan.get("row_number") != row.row_number
+                or plan.get("identifier") != row.institutional_id
+                or plan.get("action") != row.planned_action
+                or row.planned_action not in ImportBatchRow.PlannedAction.values
+            ):
+                raise ConflictError("The stored preview has changed. Validate it again.")
+            valid += 1
+
+        if (
+            not valid
+            or valid != batch.valid_rows
+            or invalid != batch.invalid_rows
+            or valid + invalid != batch.total_rows
+        ):
+            raise ConflictError("The stored preview totals have changed. Validate it again.")
+
+        batch.confirmed_by = actor
+        batch.confirmed_at = timezone.now()
+        batch.confirmed_revision = expected_revision
+        batch.partial_approved = bool(invalid)
+        batch.status = ImportBatch.Status.QUEUED
+        batch.save()
+        return batch
+
+    @classmethod
+    @transaction.atomic
+    def cancel(cls, *, actor, batch_id, expected_revision):
+        from apps.profiles.bulk_import.retention import purge_payload
+
+        actor = _require_admin(actor, lock=True)
+        batch = cls._lock_owned_batch(actor=actor, batch_id=batch_id)
+        cls._validate_preview_request(batch=batch, expected_revision=expected_revision)
+        batch.status = ImportBatch.Status.CANCELLED
+        batch.completed_at = timezone.now()
+        purge_payload(batch, batch.completed_at)
+        batch.save()
+        return batch
 
     @staticmethod
     def _validate_source(source: ImportSource) -> None:

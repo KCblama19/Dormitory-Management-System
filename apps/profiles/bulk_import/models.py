@@ -65,6 +65,7 @@ class ImportBatch(models.Model):
             "VALIDATION_FAILED",
             _("Validation failed"),
         )
+        QUEUED = "QUEUED", _("Queued")
         PROCESSING = "PROCESSING", _("Processing")
         COMPLETED = "COMPLETED", _("Completed")
         COMPLETED_WITH_ERRORS = (
@@ -191,6 +192,9 @@ class ImportBatch(models.Model):
     )
 
     # Validation and processing summaries.
+    reviewed_configuration = models.CharField(max_length=64, blank=True, default="")
+    partial_approved = models.BooleanField(default=False)
+
     total_rows = models.PositiveIntegerField(default=0)
     valid_rows = models.PositiveIntegerField(default=0)
     invalid_rows = models.PositiveIntegerField(default=0)
@@ -254,6 +258,19 @@ class ImportBatch(models.Model):
         ]
 
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    ~Q(status="QUEUED")
+                    | Q(
+                        confirmed_by__isnull=False,
+                        confirmed_at__isnull=False,
+                        confirmed_revision=F("preview_revision"),
+                        confirmed_revision__isnull=False,
+                        valid_rows__gt=0,
+                    ) & ~Q(reviewed_configuration="")
+                ),
+                name="pimp_queued_confirmed",
+            ),
             models.CheckConstraint(
                 condition=Q(
                     valid_rows__lte=(
@@ -575,3 +592,37 @@ class ImportBatchRow(models.Model):
 
     def __str__(self):
         return f"Import {str(self.batch_id)[:8]} · Row {self.row_number}"
+
+
+class ImportCredential(models.Model):
+    """Time-limited encrypted delivery envelope for an issued row."""
+
+    row = models.OneToOneField(
+        ImportBatchRow, on_delete=models.CASCADE, related_name="credential",
+    )
+    account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    ciphertext = models.BinaryField(editable=False)
+    credential_version = models.CharField(max_length=64, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+
+
+class ImportCredentialDownload(models.Model):
+    """Record when and by whom an import credential file was delivered."""
+
+    batch = models.ForeignKey(ImportBatch, on_delete=models.CASCADE)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+    )
+    downloaded_at = models.DateTimeField(auto_now_add=True)
+    count = models.PositiveIntegerField()
+
+
+class ImportUpload(models.Model):
+    """Private, bounded upload held only between upload and mapping."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    configuration = models.JSONField(encoder=DjangoJSONEncoder)
+    filename = models.CharField(max_length=255)
+    content = models.BinaryField(editable=False)
+    expires_at = models.DateTimeField(db_index=True)

@@ -9,6 +9,7 @@ from django.core.exceptions import (
     ValidationError as DjangoValidationError,
 )
 from django.db.models import Model
+from django.utils.crypto import salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
@@ -248,6 +249,7 @@ def _reference_snapshot(instance):
         "timezone",
         "start_date",
         "end_date",
+        "status",
         "program_type",
         "university_id",
         "campus_id",
@@ -279,6 +281,9 @@ def _account_snapshot(account):
         "is_staff": account.is_staff,
         "is_superuser": account.is_superuser,
         "has_usable_password": account.has_usable_password(),
+        "credential_state": salted_hmac(
+            "profiles.bulk-import.reviewed-account", account.password, algorithm="sha256",
+        ).hexdigest(),
         "last_login": (
             account.last_login.isoformat()
             if account.last_login else None
@@ -847,9 +852,6 @@ def plan_import(
         purpose=purpose,
         expected_check_in=expected_check_in,
     )
-
-    identity_field = _identity_field(kind)
-    allowed = allowed_columns(kind)
 
     identity_field = _identity_field(kind)
     allowed = allowed_columns(kind)

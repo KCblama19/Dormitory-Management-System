@@ -328,6 +328,9 @@ class ProfilesImportService:
     def _create_student_row(
         actor: User,
         data: dict,
+        *,
+        reviewed_account: User | None = None,
+        strict_create: bool = False,
     ) -> _RowOutcome:
         """Provision a student and optional academic records atomically."""
 
@@ -337,7 +340,12 @@ class ProfilesImportService:
         # All new and legacy creation paths use this same lock.
         lock_institutional_identifier(identifier)
 
-        user, temporary_password = _resolve_student_user(data)
+        if strict_create:
+            user, temporary_password = None, ""
+            if reviewed_account is not None:
+                user, temporary_password = _reconcile_claim_account(reviewed_account, data)
+        else:
+            user, temporary_password = _resolve_student_user(data)
 
         if user is not None:
 
@@ -436,6 +444,9 @@ class ProfilesImportService:
     def _create_staff_row(
         actor: User,
         data: dict,
+        *,
+        reviewed_account: User | None = None,
+        strict_create: bool = False,
     ) -> _RowOutcome:
         """Provision a staff identity and its building responsibility."""
 
@@ -443,7 +454,12 @@ class ProfilesImportService:
 
         lock_institutional_identifier(identifier)
 
-        user, temporary_password = _resolve_staff_user(data)
+        if strict_create:
+            user, temporary_password = None, ""
+            if reviewed_account is not None:
+                user, temporary_password = _reconcile_claim_account(reviewed_account, data)
+        else:
+            user, temporary_password = _resolve_staff_user(data)
 
         if user is not None:
 

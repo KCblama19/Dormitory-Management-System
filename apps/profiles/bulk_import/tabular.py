@@ -445,7 +445,7 @@ def _excel_value(cell):
     return cell.value
 
 
-def _read_xlsx(content, sheet, limits):
+def _read_xlsx(content, sheet, limits, *, list_sheets=False):
     from openpyxl import load_workbook
 
     inspected_paths = _inspect_xlsx_archive(
@@ -465,6 +465,9 @@ def _read_xlsx(content, sheet, limits):
             raise ImportFileError(
                 "The workbook does not contain a worksheet."
             )
+
+        if list_sheets:
+            return tuple(worksheet.title for worksheet in workbook.worksheets)
 
         if sheet is None:
             worksheet = workbook.worksheets[0]
@@ -527,7 +530,16 @@ def read_import_source(
     This function performs no institutional database writes.
     """
     path = Path(path)
-    extension = path.suffix.lower()
+    return read_import_content(_read_file_bytes(path, limits), path.name, sheet=sheet, limits=limits)
+
+
+def read_import_content(
+    content, filename, *, sheet=None, limits=DEFAULT_IMPORT_LIMITS, list_sheets=False,
+):
+    """Use the bounded parser directly for private web uploads."""
+    extension = Path(filename).suffix.lower()
+    if not content or len(content) > limits.max_file_bytes:
+        raise ImportFileError("The source is empty or exceeds the import file size limit.")
 
     if extension not in {".csv", ".xlsx"}:
         raise ImportFileError(
@@ -539,10 +551,11 @@ def read_import_source(
             "--sheet applies to .xlsx files."
         )
 
-    content = _read_file_bytes(path, limits)
     selected_sheet = None
 
     try:
+        if list_sheets:
+            return _read_xlsx(content, None, limits, list_sheets=True) if extension == ".xlsx" else ()
         if extension == ".csv":
             headers, rows = _read_csv(content, limits)
 
@@ -583,7 +596,7 @@ def read_import_source(
         ) from exc
 
     return ImportSource(
-        filename=path.name,
+        filename=filename,
         file_format=extension[1:].upper(),
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),

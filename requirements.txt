@@ -15,3 +15,6 @@ openpyxl==3.1.5
 
 # Secure XML parsing for uploaded Excel workbooks
 defusedxml==0.7.1
+
+# Authenticated encryption for bulk import credential delivery
+cryptography==46.0.7
