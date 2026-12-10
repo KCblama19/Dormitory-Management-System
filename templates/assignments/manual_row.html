@@ -1,0 +1,9 @@
+<fieldset class="border rounded p-3 mb-3">
+    <legend class="float-none w-auto fs-6 mb-0 px-1">Selection</legend>
+    {{ row.non_field_errors }}
+    <div class="dms-form-grid">
+        {% for field in row.visible_fields %}
+            {% include "includes/form_field.html" with field=field only %}
+        {% endfor %}
+    </div>
+</fieldset>

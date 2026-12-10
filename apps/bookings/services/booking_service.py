@@ -448,7 +448,7 @@ class BookingService:
             actor=actor,
             booking=booking,
             allocation=allocation,
-            member=[member],
+            members=[member],
             campus=campus,
             building=building,
             beds_by_student={student.pk: hold.bed},

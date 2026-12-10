@@ -18,12 +18,14 @@ class BuildingForm(StyledFormMixin, forms.ModelForm):
             "code",
             "student_population",
             "gender_policy",
+            "allocation_strategy",
             "max_floors",
             "default_bed_configuration",
         )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["allocation_strategy"].required = False
 
         # A building belongs to its original campus. Campus selection is
         # therefore only available when creating a new building.
@@ -55,6 +57,15 @@ class BuildingForm(StyledFormMixin, forms.ModelForm):
 
     def clean_name(self):
         return self.cleaned_data["name"].strip()
+
+    def clean_allocation_strategy(self):
+        return self.cleaned_data["allocation_strategy"] or self.instance.allocation_strategy
+
+    def clean(self):
+        values = super().clean()
+        if self.instance.pk and self.add_prefix("allocation_strategy") not in self.data:
+            values.pop("allocation_strategy", None)
+        return values
 
     def clean_building_number(self):
         return self.cleaned_data["building_number"].strip()

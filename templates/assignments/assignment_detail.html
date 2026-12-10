@@ -1,0 +1,100 @@
+{% extends "layouts/workspace.html" %}
+{% load tz %}
+
+{% block title %}Accommodation assignment{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:assignment-list" as assignments_url %}
+    {% if can_view_staff_details %}
+        {% include "includes/breadcrumbs.html" with parent_label="Assignments" parent_url=assignments_url current_label="Assignment" only %}
+    {% else %}
+        {% include "includes/breadcrumbs.html" with parent_label="My accommodation" parent_url=assignments_url current_label="Assignment" only %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Accommodation assignment</h1>
+            <p class="dms-page-description">{{ assignment.student }} · {{ assignment.get_status_display }}</p>
+        </div>
+        <div class="dms-page-actions flex-wrap">
+            {% if show_student_profile %}
+                <a class="btn btn-outline-secondary" href="{% url 'profiles:student-detail' assignment.student_id %}">Student profile</a>
+            {% endif %}
+            {% if can_view_inventory %}
+                <a class="btn btn-outline-secondary" href="{% url 'accommodation:bed-detail' assignment.bed_id %}">Bed record</a>
+            {% endif %}
+            {% if can_view_staff_details and assignment.allocation_member %}
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:allocation-request-detail' assignment.allocation_member.allocation_request_id %}">Allocation request</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <section class="dms-panel mb-4">
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Accommodation</h2></div>
+        <dl class="row g-3 p-3 mb-0">
+            {% with room=assignment.bed.room floor=assignment.bed.room.floor %}
+                {% include "includes/detail_field.html" with label="University" value=campus.university.name only %}
+                {% include "includes/detail_field.html" with label="Campus" value=campus.name only %}
+                {% include "includes/detail_field.html" with label="Building" value=floor.building.name only %}
+                {% include "includes/detail_field.html" with label="Floor" value=floor.floor_number only %}
+                {% include "includes/detail_field.html" with label="Room" value=room.full_code only %}
+                {% include "includes/detail_field.html" with label="Bed" value=assignment.bed.code only %}
+                {% if assignment.transfer_request_id %}
+                    {% include "includes/detail_field.html" with label="Origin" value="Transfer" only %}
+                {% else %}
+                    {% include "includes/detail_field.html" with label="Origin" value=assignment.allocation_member.allocation_request.get_source_display only %}
+                {% endif %}
+                {% include "includes/detail_field.html" with label="Campus timezone" value=campus.timezone only %}
+            {% endwith %}
+        </dl>
+    </section>
+
+    <section class="dms-panel mb-4">
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Schedule and status</h2></div>
+        <dl class="row g-3 p-3 mb-0">
+            {% include "includes/detail_field.html" with label="Reserved at" value=assignment.reserved_at|timezone:campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Expected check-in" value=assignment.expected_check_in only %}
+            {% include "includes/detail_field.html" with label="Check-in deadline" value=assignment.check_in_deadline only %}
+            {% include "includes/detail_field.html" with label="Grace days" value=assignment.grace_period_days|stringformat:"d" only %}
+            {% include "includes/detail_field.html" with label="Last check-in day (campus-local end of day)" value=last_check_in_date only %}
+            {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
+            {% include "includes/detail_field.html" with label="Actual check-in" value=assignment.actual_check_in|timezone:campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Actual checkout" value=assignment.actual_check_out|timezone:campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Eligibility review" value=assignment.get_review_status_display only %}
+            {% if assignment.reviewed_at %}
+                {% include "includes/detail_field.html" with label="Reviewed at" value=assignment.reviewed_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.cancelled_at %}
+                {% include "includes/detail_field.html" with label="Cancelled at" value=assignment.cancelled_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.terminated_at %}
+                {% include "includes/detail_field.html" with label="Terminated at" value=assignment.terminated_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if can_view_staff_details and assignment.cancellation_reason %}
+                {% include "includes/detail_field.html" with label="Cancellation reason" value=assignment.cancellation_reason only %}
+            {% endif %}
+            {% if can_view_staff_details and assignment.termination_reason %}
+                {% include "includes/detail_field.html" with label="Termination reason" value=assignment.termination_reason only %}
+            {% endif %}
+        </dl>
+    </section>
+
+    {% if pending_extension or pending_checkout or open_transfers %}
+        <section class="dms-panel">
+            <div class="dms-panel-header"><h2 class="dms-panel-title">Open requests</h2></div>
+            <ul class="list-unstyled p-3 mb-0">
+                {% if pending_extension %}
+                    <li>Deadline extension · {{ pending_extension.get_status_display }} · {{ pending_extension.requested_check_in_deadline }}</li>
+                {% endif %}
+                {% if pending_checkout %}
+                    <li>Checkout · {{ pending_checkout.get_status_display }} · {{ pending_checkout.requested_checkout_date }}</li>
+                {% endif %}
+                {% for transfer in open_transfers %}
+                    <li>Transfer · {{ transfer.get_status_display }}</li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+{% endblock %}

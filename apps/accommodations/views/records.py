@@ -130,6 +130,14 @@ class RecordDetailView(HierarchyView):
 
     def building_details(self, building):
         self.campus_parent(building.campus)
+        self.actions.append((
+            reverse("assignments:assignment-list") + "?" + urlencode({"building": building.pk}),
+            "Assignments", False,
+        ))
+        self.actions.append((
+            reverse("assignments:allocation-request-list") + "?" + urlencode({"building": building.pk}),
+            "Allocations", False,
+        ))
         if building.is_active and building.campus.is_active and building.campus.university.is_active:
             self.action(building, "setup", "Set up floors and rooms", Policy.can_create_floor)
         self.action(building, "update", "Edit building", Policy.can_update_building)
@@ -187,6 +195,10 @@ class RecordDetailView(HierarchyView):
 
     def room_details(self, room):
         self.floor_parent(room.floor)
+        self.actions.append((
+            reverse("assignments:assignment-list") + "?" + urlencode({"room": room.pk}),
+            "Assignments", False,
+        ))
         self.action(room, "set-bed-configuration", "Reconfigure room", Policy.can_update_room)
         if room.bed_configuration_override_id:
             self.action(room, "remove-bed-configuration", "Use inherited configuration", Policy.can_update_room, confirmation=True)
@@ -212,6 +224,10 @@ class RecordDetailView(HierarchyView):
 
     def bed_details(self, bed):
         self.floor_parent(bed.floor)
+        self.actions.append((
+            reverse("assignments:assignment-list") + "?" + urlencode({"bed": bed.pk}),
+            "Assignments", False,
+        ))
         self.parents.append((reverse("accommodation:room-detail", args=[bed.room_id]), bed.room.full_code))
         if bed.status != Bed.Status.RETIRED:
             self.action(bed, "update-position", "Edit position", Policy.can_change_bed_position)

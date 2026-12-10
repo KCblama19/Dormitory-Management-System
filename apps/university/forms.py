@@ -48,3 +48,9 @@ class UniversityDetailsForm(UniversityForm):
             "website",
             "default_timezone",
         )
+
+    def clean(self):
+        values = super().clean()
+        if self.instance.pk and self.add_prefix("default_timezone") not in self.data:
+            values.pop("default_timezone", None)
+        return values

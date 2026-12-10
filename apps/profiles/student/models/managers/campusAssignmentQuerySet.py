@@ -42,6 +42,16 @@ class StudentAssignCampusQuerySet(models.QuerySet):
             academic_year_id=academic_year_id,
         )
 
+    def covering_date(self, day):
+        return self.filter(
+            start_date__lte=day,
+            academic_year__start_date__lte=day,
+            academic_year__end_date__gte=day,
+        ).filter(
+            models.Q(status="ACTIVE", end_date__isnull=True)
+            | models.Q(status__in=("ACTIVE", "ENDED", "TRANSFERRED"), end_date__gt=day)
+        )
+
     def current(self):
         """
         Return active campus assignments.
@@ -72,4 +82,3 @@ class StudentAssignCampusQuerySet(models.QuerySet):
             )
 
         return placements
-    

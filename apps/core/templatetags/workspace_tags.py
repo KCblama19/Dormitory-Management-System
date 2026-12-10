@@ -95,6 +95,28 @@ def get_workspace_navigation(context: Context) -> dict:
             "current": current_view == name,
         })
 
+    if admin or AccommodationPolicy.can_view_building(actor, assigned_building):
+        accommodation.append({
+            "label": "Allocations",
+            "url": reverse("assignments:allocation-request-list"),
+            "icon": "bi-diagram-3",
+            "active": current_view.startswith("assignments:") and "allocation" in current_view,
+            "current": current_view == "assignments:allocation-request-list",
+        })
+        assignment_label = "Assignments"
+    elif BasePolicy.is_student_account(actor):
+        assignment_label = "My accommodation"
+    else:
+        assignment_label = ""
+    if assignment_label:
+        accommodation.append({
+            "label": assignment_label,
+            "url": reverse("assignments:assignment-list"),
+            "icon": "bi-journal-check",
+            "active": current_view.startswith("assignments:assignment-"),
+            "current": current_view == "assignments:assignment-list",
+        })
+
     navigation = {
         "accommodation": accommodation,
         "role_label": "Limited workspace",

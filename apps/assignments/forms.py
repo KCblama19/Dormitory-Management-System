@@ -4,25 +4,35 @@ from django.core import signing
 
 # MODELS
 from apps.accommodations.models import Bed, Building
+from apps.core.forms import StyledFormMixin
 from apps.profiles.student.models.student_models import Student
 
 
-class AllocationScheduleForm(forms.Form):
+class AllocationScheduleForm(StyledFormMixin, forms.Form):
     """Collect the building and reservation schedule shared by an allocation."""
 
-    building_id = forms.ModelChoiceField(queryset=Building.objects.none())
-    expected_check_in = forms.DateField(input_formats=["%Y-%m-%d"])
-    check_in_deadline = forms.DateField(input_formats=["%Y-%m-%d"])
+    building_id = forms.ModelChoiceField(queryset=Building.objects.none(), label="Building")
+    expected_check_in = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    check_in_deadline = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="The deadline runs through the end of the campus-local day, plus any grace days.",
+    )
     expected_check_out = forms.DateField(
         input_formats=["%Y-%m-%d"],
         required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
     )
     grace_period_days = forms.IntegerField(min_value=0, required=False)
-    notes = forms.CharField(required=False)
+    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
-    def __init__(self, *args, buildings, **kwargs):
+    def __init__(self, *args, buildings, students=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building_id"].queryset = buildings
+        for key in ("student_id", "students"):
+            if key in self.fields and students is not None:
+                self.fields[key].queryset = students
 
     def clean_grace_period_days(self):
         days = self.cleaned_data["grace_period_days"]
@@ -32,7 +42,7 @@ class AllocationScheduleForm(forms.Form):
 class AutomaticAllocationForm(AllocationScheduleForm):
     """Collect the student for an individual automatic allocation."""
 
-    student_id = forms.ModelChoiceField(queryset=Student.objects.all())
+    student_id = forms.ModelChoiceField(queryset=Student.objects.none(), label="Student")
 
 
 class GroupAllocationOptionsForm(AllocationScheduleForm):
@@ -48,7 +58,7 @@ class AllocationStudentsForm(GroupAllocationOptionsForm):
     """Collect one or more students for a recommendation."""
 
     students = forms.ModelMultipleChoiceField(
-        queryset=Student.objects.order_by("pk"),
+        queryset=Student.objects.none(),
     )
 
 
@@ -64,15 +74,16 @@ class AutomaticGroupAllocationForm(AllocationStudentsForm):
         return students
 
 
-class ManualAllocationRowForm(forms.Form):
+class ManualAllocationRowForm(StyledFormMixin, forms.Form):
     """Record a group member and the bed staff propose for that member."""
 
-    student = forms.ModelChoiceField(queryset=Student.objects.all())
+    student = forms.ModelChoiceField(queryset=Student.objects.none())
     bed = forms.ModelChoiceField(queryset=Bed.objects.none(), required=False)
 
-    def __init__(self, *args, beds, **kwargs):
+    def __init__(self, *args, beds, students, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["bed"].queryset = beds
+        self.fields["student"].queryset = students
 
 
 class BaseManualAllocationFormSet(BaseFormSet):
@@ -88,7 +99,7 @@ class BaseManualAllocationFormSet(BaseFormSet):
         seen_beds = set()
 
         for row in self.forms:
-            if not row.cleaned_data:
+            if not row.cleaned_data or row.cleaned_data.get("DELETE"):
                 continue
 
             student = row.cleaned_data["student"]
@@ -112,6 +123,10 @@ ManualAllocationFormSet = formset_factory(
     formset=BaseManualAllocationFormSet,
     min_num=1,
     validate_min=True,
+    max_num=50,
+    validate_max=True,
+    absolute_max=60,
+    can_delete=True,
     extra=0,
 )
 
@@ -310,7 +325,7 @@ class AllocationProposalApprovalForm(forms.Form):
         }
 
 
-class ManualAllocationRevisionForm(forms.Form):
+class ManualAllocationRevisionForm(StyledFormMixin, forms.Form):
     """Let staff replace bed choices for the request's unfinished members."""
 
     def __init__(self, *args, members, beds, **kwargs):
@@ -325,6 +340,7 @@ class ManualAllocationRevisionForm(forms.Form):
                 queryset=beds,
                 initial=member.assigned_bed_id,
                 required=False,
+                widget=forms.Select(attrs={"class": "form-select"}),
             )
 
     def selected_beds_by_student(self):
@@ -338,10 +354,10 @@ class ManualAllocationRevisionForm(forms.Form):
 
         return selections
     
-class AllocationResolutionForm(forms.Form):
+class AllocationResolutionForm(StyledFormMixin, forms.Form):
     """Collect an optional reason for closing an unfinished allocation."""
 
     reason = forms.CharField(
         required=False,
-        widget=forms.Textarea,
+        widget=forms.Textarea(attrs={"rows": 3}),
     )

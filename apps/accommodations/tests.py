@@ -12,6 +12,7 @@ from apps.accounts.models import User
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
 from apps.accommodations.services.room_service import RoomService
 from apps.accommodations.services.building_setup_service import BuildingSetupService
+from apps.accommodations.services.campus_service import CampusService
 from apps.bookings.models.booking_models import (
     BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
 )
@@ -247,6 +248,16 @@ class HierarchyTests(TestCase):
         review = self.client.post(room_url, selection)
         BookingHold.objects.create(participant=participant, bed=bed)
 
+        campus = self.building.campus
+        response = self.client.post(accommodation_url("campus-update", campus), {
+            "name": campus.name, "code": campus.code, "country": "CN",
+            "region_id": "other", "province": "Shanxi", "place_id": "other",
+            "city": "Taiyuan", "address": "Test campus road", "timezone": "Etc/UTC",
+        })
+        self.assertIn("Resolve housing commitments", str(response.context["form"].non_field_errors()))
+        campus.refresh_from_db()
+        self.assertEqual(campus.timezone, "Asia/Shanghai")
+
         response = self.client.post(room_url, {**selection, "review": review.context["review"]})
         self.assertContains(response, "booking holds")
         response = self.client.post(accommodation_url("bed-set-maintenance", bed))
@@ -351,6 +362,24 @@ class HierarchyTests(TestCase):
             "timezone": "America/Chicago",
         }).status_code, 302)
         self.assertEqual(university.campuses.get(code="OTHER").province, "")
+        inherited = CampusService.create_campus(
+            actor=self.admin, university=university, name="Legacy callers", code="LEGACY",
+            city="Provincetown", address="Test campus road", country="US",
+        )
+        self.assertEqual(inherited.timezone, "America/New_York")
+        university_url = reverse("university:university-update", args=[university.pk])
+        self.assertEqual(self.client.post(university_url, {
+            "name": university.name, "code": university.code,
+        }).status_code, 302)
+        university.refresh_from_db()
+        self.assertEqual(university.default_timezone, "America/New_York")
+        self.assertEqual(self.client.post(reverse("university:university-update", args=[university.pk]), {
+            "name": university.name, "code": university.code, "default_timezone": "",
+        }).status_code, 302)
+        university.refresh_from_db()
+        self.assertEqual(university.default_timezone, "")
+        campus.refresh_from_db()
+        self.assertEqual(campus.timezone, "Asia/Shanghai")
 
 
 class ConcurrentRoomGenerationTests(TransactionTestCase):

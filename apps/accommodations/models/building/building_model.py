@@ -21,7 +21,7 @@ class Building(TimeStampModel):
     class AllocationStrategy(models.TextChoices):
         AUTOMATIC = "AUTOMATIC", _("Automatic")
         RECOMMENDED = "RECOMMENDED", _("Recommended")
-        MANUEL = "MANUEL", _("Manuel")
+        MANUAL = "MANUAL", _("Manual")
     
     campus = models.ForeignKey(
         "accommodations.Campus",
@@ -69,9 +69,9 @@ class Building(TimeStampModel):
             "Determines how accommodation beds are allocated "
             "within this building. "
             "Automatic allocation executes suitable allocations "
-            "directly."
-            "Recommended allocations suggests suitable options "
-            "for authorized staff confirmation; manuel allocation "
+            "directly. "
+            "Recommended allocation suggests suitable options "
+            "for manager confirmation. Manual allocation "
             "allows authorized staff to select rooms and beds"
         )
     )
@@ -115,7 +115,6 @@ class Building(TimeStampModel):
         ]
         
     objects = BuildingQuerySet.as_manager()
-    
+
     def __str__(self):
         return f"{self.name} | Bul-{self.building_number}"
-    

@@ -1,6 +1,6 @@
 # Dormitory Management System — Frontend Functional Inventory
 
-**Status:** Living workflow inventory with Phase 7 accommodation coverage.
+**Status:** Living workflow inventory through Phase 8.
 **Branch:** `feature/frontend-rebuild`  
 **Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
 **Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
@@ -16,7 +16,7 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Accounts — public | Landing, login, POST logout, three-stage account claim | Review current pages, secure next redirect, claim state and error handling; verify actual claim redirect. |
 | Accounts — admin | Individual provisioning and account claim for students and staff | Bulk profile import uses the same provisioning and claim services. |
 | Profiles — bulk import | Global administrator CSV/XLSX mapping, durable preview and confirmation, PostgreSQL worker, owner-scoped reports and encrypted credential receipts, and import history | Run the worker and payload cleanup commands with a dedicated credential key. See [Bulk profile import operations](BULK_PROFILE_IMPORT.md). |
-| University | Directory, create, edit, activate, deactivate and guarded delete | Global administrators can open the campus directory filtered to a university. |
+| University | Directory, create, edit, activate, deactivate and guarded delete | Global administrators can configure an optional IANA default timezone for future campuses and open the university's filtered campus directory. |
 | Academic years | List, create, update, activate, deactivate, set current | Administrators manage academic years and their status. |
 | Student profiles | Directory, provisioning, own profile, profile corrections, admission, eligibility and account lifecycle | Profile readiness links to authorized management or read-only sections. Student ID belongs to Student. |
 | Staff profiles | Directory, provisioning, own profile, corrections, role and building responsibility, lifecycle | Administrators manage institutional roles and transfers. Managers' delegated operations are building-scoped. Staff ID belongs to Staff. |
@@ -29,8 +29,8 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Accommodation — room | Directory, detail, single creation, atomic generation of up to 10 rooms, reviewed reconfiguration and clearing overrides | Room creation generates physical beds. Reconfiguration identifies excess beds and protects commitments. Inherited limit changes retain physical beds. |
 | Accommodation — bed | Directory, detail, add when a position is free, position update and operational status | Inventory distinguishes physical condition, reservation, occupancy and booking hold. Restore applies to out-of-service beds. Retired beds can return through reviewed room expansion. |
 | Accommodation — bed configuration | Directory, detail, create, edit, activate and deactivate | Global administrators own catalog mutations. Active building workers can read the catalog, and managers can select active local overrides. |
-| Allocation | List/detail, automatic individual/group, recommended prepare/refresh/confirm, manual prepare/revise/approve, reject/cancel, withdraw member | Build queue, details and strategy-specific forms; verify actor scope, capacity and concurrency. |
-| Assignment | List/detail, check-in, reservation cancellation, extension request/decision, checkout request/decision, eligibility decision, termination | Build current/history views and status-specific operations; verify deadlines and authorization. |
+| Allocation | Filtered queue/history, details, automatic individual/group, recommended prepare/refresh/confirm, manual prepare/revise/approve, reject/cancel and withdraw member | Building strategy is configurable by an administrator or assigned manager. Student candidates are scoped to the building's campus and filtered by the supplied check-in date. Booking-origin records are read-only in this workspace. |
+| Assignment | Current and historical directory, assignment details, housing schedule and lifecycle summaries | Administrator, assigned building worker or student owner access. Lifecycle forms are reserved for Phase 11. |
 | Transfer | Request, decide, complete, request cancellation, cancel | Integrate within assignment detail and operational queues; verify source/destination state. |
 | Booking — student | List, detail, create solo/group, withdraw, respond to invitation | Build student pages; verify eligibility, booking periods, holds and outcomes. |
 | Roommate groups | List, create, edit | Inspect group form and service for membership invite/accept/reject/leave/remove; add missing entry points only if required. |
@@ -44,9 +44,16 @@ This is an evidence-based starting point, not a claim that every workflow works.
 - Start at **Institution → Universities** and use the campus count link. Follow campus → building → floor → room → bed. Set up an active bed configuration before adding a building. Building workers start at **Accommodation → My building**.
 - Existing campus, building and floor lifecycle services protect references. Physical hierarchy records have no permanent-delete workflow. The university's guarded delete remains available.
 - A configuration sets a per-room limit. Current physical count comes from non-retired beds. Changing inherited limits keeps physical inventory in place. To expand or retire beds, review the impact on an individual room.
-- Building allocation strategy is displayed from the existing model. Grace days belong to allocation and assignment records. Student-specific eligibility and bookability are outside this management inventory.
+- Grace days belong to allocation and assignment records. The inventory distinguishes physical condition and commitments. The allocation service validates student eligibility and bookability.
 - Browser checks used fictional PostgreSQL data. At 1440 px the admin created a room from its floor and inspected both generated beds. A manager saw an over-capacity error with the entered count retained. At 390 px a staff member opened, dismissed and confirmed a floor maintenance dialog by keyboard and button, then inspected the horizontally scrollable bed table.
 - Phase 7 provides shared directory, record, form and inventory templates in `templates/accommodation/`. The original missing-template audit below records the historical baseline for other areas.
+
+### Phase 8 demonstration and boundaries
+
+- Edit a building and choose its allocation strategy. In **Accommodation → Allocations**, select that strategy, choose the building and find a student who has an eligible campus placement on the expected check-in date. Automatic allocation creates reservations immediately. Recommended and manual proposals require review by the assigned manager or a global administrator.
+- Open the resulting assignment from the request or from **Accommodation → Assignments**. Students use **My accommodation** for their own current records and history.
+- Migration `accommodations.0003_canonical_manual_strategy` converts legacy building values to `MANUAL`. Existing requests retain their saved strategy, including pending booking proposals. Booking operations stay within Booking.
+- Phase 8 also installs offline GeoNames reference data and bulk setup. See [Campus and building setup](ACCOMMODATION_SETUP.md) for optional university defaults, data preparation, fallback and generation limits. Phase 9 through Phase 13 remain separate.
 
 ## 3. Template inventory
 
@@ -128,14 +135,13 @@ Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full
 
 | Template path (relative to `templates/`) | Status |
 |---|---|
-| `assignments/allocation_request_detail.html` | Pending |
-| `assignments/allocation_request_list.html` | Pending |
-| `assignments/approve_allocation_proposal_form.html` | Pending |
-| `assignments/assignment_detail.html` | Pending |
-| `assignments/assignment_list.html` | Pending |
-| `assignments/automatic_allocation_form.html` | Pending |
-| `assignments/automatic_group_allocation_form.html` | Pending |
-| `assignments/cancel_allocation_request_form.html` | Pending |
+| `assignments/allocation_request_detail.html` | Phase 8 request details and member outcomes |
+| `assignments/allocation_request_list.html` | Phase 8 queue and history |
+| `assignments/allocation_prepare.html` | Phase 8 automatic, recommended and manual preparation |
+| `assignments/manual_row.html` | Phase 8 manual student and bed formset |
+| `assignments/allocation_action.html` | Phase 8 refresh, revision, approval, rejection, cancellation and withdrawal |
+| `assignments/assignment_detail.html` | Phase 8 read-only assignment detail |
+| `assignments/assignment_list.html` | Phase 8 current and historical assignments |
 | `assignments/cancel_reservation_form.html` | Pending |
 | `assignments/cancel_transfer_form.html` | Pending |
 | `assignments/check_in_form.html` | Pending |
@@ -144,17 +150,11 @@ Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full
 | `assignments/decide_eligibility_form.html` | Pending |
 | `assignments/decide_extension_form.html` | Pending |
 | `assignments/decide_transfer_form.html` | Pending |
-| `assignments/manual_allocation_form.html` | Pending |
-| `assignments/recommended_allocation_form.html` | Pending |
-| `assignments/refresh_allocation_recommendation_form.html` | Pending |
-| `assignments/reject_allocation_request_form.html` | Pending |
 | `assignments/request_checkout_form.html` | Pending |
 | `assignments/request_extension_form.html` | Pending |
 | `assignments/request_transfer_cancellation_form.html` | Pending |
 | `assignments/request_transfer_form.html` | Pending |
-| `assignments/revise_manual_allocation_form.html` | Pending |
 | `assignments/terminate_assignment_form.html` | Pending |
-| `assignments/withdraw_allocation_member_form.html` | Pending |
 
 ### Bookings
 
@@ -204,8 +204,8 @@ Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_p
 
 | ID | Issue | Resolution |
 |---|---|---|
-| DMS-001 | Accommodation test coverage not demonstrated | Accommodation integration |
-| DMS-002 | Allocation and assignment test coverage not demonstrated | Assignment integration |
+| DMS-001 | Accommodation setup verification | PostgreSQL setup contention test and Chrome generation of six floors, 120 rooms and 240 beds. |
+| DMS-002 | Allocation and assignment verification | PostgreSQL reservation contention and HTTP workflow tests, plus Chrome desktop and mobile checks. |
 | DMS-003 | Booking and concurrency test coverage not demonstrated | Booking integration |
 | DMS-004 | Duplicate/legacy model and view modules | Relevant module audit; no blind deletion |
 | DMS-005 | Student identifier lookup (`student_id` versus `pk`) | Profiles integration |
@@ -238,4 +238,4 @@ Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_p
 
 ## 7. Next phase
 
-Finish routing verification and commit separately from baseline. Then define visual direction and shared foundation, beginning with the existing base template and styles. Implement vertical workflows in the agreed order: accounts, profiles, accommodation, allocation/assignment, roommates, booking, remaining lifecycle, dashboards, end-to-end verification. University and academic catalog setup must be accounted for before workflows depending on them. No API framework or separate frontend application is required.
+Phase 9 covers roommate groups. Booking interfaces, assignment lifecycle actions, dashboards and final acceptance are covered by Phases 10–13.

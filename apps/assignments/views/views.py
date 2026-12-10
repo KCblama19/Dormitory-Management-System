@@ -1,4 +1,5 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
@@ -11,8 +12,7 @@ from apps.assignments.models import (
     CheckoutRequest,
     TransferRequest,
 )
-from apps.accommodations.models import Building
-from apps.assignments.models import Assignment
+from apps.assignments.models import AllocationRequest
 
 # ASSIGNMENT FORMS
 from apps.assignments.forms import (
@@ -29,7 +29,7 @@ from apps.assignments.forms import (
 
 # SERVICES
 from apps.assignments.services.allocation_service import AllocationService
-from apps.assignments.services.assignment_service import AssignmentService
+from apps.assignments.services.assignment_service import AssignmentService, _last_check_in_date
 
 # DJANGO EXCEPTIONS
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -46,6 +46,7 @@ from apps.core.exceptions import (
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.core.policies.transfer_policy import TransferPolicy
+from apps.assignments.views.allocation_choices import AllocationChoicesMixin
 
 
 
@@ -84,36 +85,26 @@ class AssignmentServiceFormView(FormView):
             **kwargs,
         )
         
-class AutomaticAllocationView(LoginRequiredMixin, AssignmentServiceFormView):
+class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
     """Allocate one student through the building's automatic workflow."""
 
     form_class = AutomaticAllocationForm
-    template_name = "assignments/automatic_allocation_form.html"
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        actor = self.request.user
-
-        if AllocationPolicy.is_global_admin(actor):
-            kwargs["buildings"] = Building.objects.all()
-            return kwargs
-
-        building = AllocationPolicy.managed_building(actor)
-        if building is None or not AllocationPolicy.can_execute_automatic_allocation(
-            actor, building
-        ):
-            raise DjangoPermissionDenied(
-                "You do not have permission to allocate accommodation."
-            )
-
-        kwargs["buildings"] = Building.objects.filter(pk=building.pk)
-        return kwargs
+    template_name = "assignments/allocation_prepare.html"
+    strategy = AllocationRequest.AllocationStrategy.AUTOMATIC
+    preparation_policy = staticmethod(AllocationPolicy.can_execute_automatic_allocation)
+    extra_context = {"title": "Automatic individual allocation", "submit_label": "Reserve bed"}
 
     def form_valid(self, form):
         data = form.cleaned_data
-        return self.save_assignment(
+
+        def show_reservation(assignment):
+            messages.success(self.request, "Reservation created.")
+            return redirect("assignments:assignment-detail", assignment_id=assignment.pk)
+
+        return self.run_service(
             AllocationService.execute_automatic_allocation,
             form,
+            on_success=show_reservation,
             actor=self.request.user,
             student=data["student_id"],
             building=data["building_id"],
@@ -148,7 +139,8 @@ def assignments_visible_to(actor):
     """Return the Assignments this actor may find through the web views."""
     assignments = Assignment.objects.select_related(
         "student",
-        "bed__room__floor__building",
+        "bed__room__floor__building__campus__university",
+        "allocation_member__allocation_request",
     )
 
     if AssignmentPolicy.is_global_admin(actor):
@@ -161,12 +153,13 @@ def assignments_visible_to(actor):
     if building is not None and AssignmentPolicy.works_in_building(actor, building):
         return assignments.filter(bed__room__floor__building_id=building.pk)
 
-    return assignments.none()
+    raise DjangoPermissionDenied("You do not have permission to view assignments.")
 
 class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView):
     """Show an Assignment, its pending requests, and the actor's actions."""
 
     model = Assignment
+    login_url = "accounts:login"
     template_name = "assignments/assignment_detail.html"
     context_object_name = "assignment"
 
@@ -206,6 +199,12 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
         is_ordinary_reservation = is_reserved and assignment.transfer_request_id is None
 
         context.update(
+            campus=building.campus,
+            last_check_in_date=_last_check_in_date(assignment),
+            can_view_staff_details=AllocationPolicy.can_view_allocation_requests(actor, building),
+            can_view_inventory=AssignmentPolicy.is_global_admin(actor)
+            or AssignmentPolicy.works_in_building(actor, building),
+            show_student_profile=AssignmentPolicy.is_global_admin(actor),
             pending_extension=pending_extension,
             pending_checkout=pending_checkout,
             open_transfers=open_transfers,
@@ -405,6 +404,7 @@ class AssignmentListView(LoginRequiredMixin, ListView):
     """Show current reservations and stays, with an option to see history."""
 
     template_name = "assignments/assignment_list.html"
+    login_url = "accounts:login"
     context_object_name = "assignments"
     paginate_by = 25
 
@@ -423,9 +423,21 @@ class AssignmentListView(LoginRequiredMixin, ListView):
                 ),
             )
 
+        actor = self.request.user
+        for field, lookup in (
+            ("building", "bed__room__floor__building_id"), ("room", "bed__room_id"),
+            ("bed", "bed_id"), ("student", "student_id"),
+        ):
+            value = self.request.GET.get(field, "")
+            if field == "student" and not AssignmentPolicy.is_global_admin(actor):
+                continue
+            if value.isascii() and value.isdecimal() and len(value) <= 18:
+                assignments = assignments.filter(**{lookup: int(value)})
+
         return assignments.order_by("-reserved_at", "-pk")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
+        context["self_service"] = AssignmentPolicy.is_student_account(self.request.user)
         return context

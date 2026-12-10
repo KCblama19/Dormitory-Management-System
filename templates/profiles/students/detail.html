@@ -85,6 +85,13 @@
         <div class="dms-profile-content">
 
             {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
+            {% if can_manage_student %}
+                <p>
+                    <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-list' %}?student={{ student.pk }}&amp;scope=all">
+                        Accommodation assignments
+                    </a>
+                </p>
+            {% endif %}
 
 
             <!-- Administrative operations. -->
