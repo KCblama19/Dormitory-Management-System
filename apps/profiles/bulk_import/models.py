@@ -36,7 +36,20 @@ class ImportBatch(models.Model):
     class OperationMode(models.TextChoices):
         CREATE_ONLY = "CREATE_ONLY", _("Create new profiles")
         UPDATE_ONLY = "UPDATE_ONLY", _("Update existing profiles")
+        CREATE_AND_UPDATE = (
+            "CREATE_AND_UPDATE",
+            _("Create and update profiles"),
+        )
+        
+    class OnboardingPurpose(models.TextChoices):
+        IDENTITY_ONLY = "IDENTITY_ONLY", _(
+            "Register institutional identities"
+        )
 
+        ACCOMMODATION_READY = "ACCOMMODATION_READY", _(
+            "Prepare students for accommodation"
+        )
+        
     class SourceFormat(models.TextChoices):
         CSV = "CSV", _("CSV")
         XLSX = "XLSX", _("Excel workbook")
@@ -90,11 +103,26 @@ class ImportBatch(models.Model):
     )
 
     operation_mode = models.CharField(
-        max_length=16,
+        max_length=20,
         choices=OperationMode.choices,
         default=OperationMode.CREATE_ONLY,
     )
+    
+    onboarding_purpose = models.CharField(
+        max_length=24,
+        choices=OnboardingPurpose.choices,
+        default=OnboardingPurpose.IDENTITY_ONLY,
+    )
 
+    expected_check_in = models.DateField(
+        null=True,
+        blank=True,
+        help_text=_(
+            "Target check-in date used to evaluate "
+            "student accommodation readiness."
+        ),
+    )
+    
     status = models.CharField(
         max_length=24,
         choices=Status.choices,
@@ -249,10 +277,22 @@ class ImportBatch(models.Model):
                     | Q(
                         confirmed_by__isnull=False,
                         confirmed_at__isnull=False,
+                        confirmed_revision__isnull=False,
                         confirmed_revision=F("preview_revision"),
                     )
                 ),
                 name="pimp_confirm_match",
+            ),
+                        
+            models.CheckConstraint(
+                condition=(
+                    Q(onboarding_purpose="IDENTITY_ONLY")
+                    | Q(
+                        kind="STUDENTS",
+                        onboarding_purpose="ACCOMMODATION_READY",
+                    )
+                ),
+                name="pimp_valid_onboarding_purpose",
             ),
         ]
 
