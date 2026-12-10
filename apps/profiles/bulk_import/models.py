@@ -137,6 +137,12 @@ class ImportBatch(models.Model):
         blank=True,
         default="",
     )
+    source_sheet_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=_("The selected worksheet for Excel imports."),
+    )
 
     source_format = models.CharField(
         max_length=4,
@@ -416,6 +422,22 @@ class ImportBatchRow(models.Model):
             "Temporary mapped roster data. Clear after processing."
         ),
     )
+    
+    source_error = models.TextField(
+    blank=True,
+    default="",
+    help_text=_(
+        "An error identified during source parsing or column mapping."
+    ),
+)
+
+    plan_data = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=_(
+            "Temporary server-side representation of the reviewed import plan."
+        ),
+    )
 
     validation_errors = models.JSONField(
         default=dict,
@@ -489,7 +511,10 @@ class ImportBatchRow(models.Model):
             models.CheckConstraint(
                 condition=(
                     Q(payload_cleared_at__isnull=True)
-                    | Q(input_data={})
+                    | Q(
+                        input_data={},
+                        plan_data={},
+                    )
                 ),
                 name="pimprow_purge_consistency",
             ),
@@ -534,10 +559,16 @@ class ImportBatchRow(models.Model):
                     "A staff import row cannot reference a student profile."
                 )
 
-        if self.payload_cleared_at and self.input_data:
-            errors["input_data"] = (
-                "Cleared row payloads must not contain personal data."
-            )
+        if self.payload_cleared_at:
+            if self.input_data:
+                errors["input_data"] = (
+                    "Cleared row payloads must not contain personal data."
+                )
+
+            if self.plan_data:
+                errors["plan_data"] = (
+                    "Cleared row payloads must not contain execution plans."
+                )
 
         if errors:
             raise ValidationError(errors)

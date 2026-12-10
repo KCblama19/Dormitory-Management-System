@@ -38,6 +38,8 @@ DEBUG = True
 ALLOWED_HOSTS = []
 AUTH_USER_MODEL = 'accounts.User'
 
+# Maximum lifetime of an unconfirmed profile import payload.
+PROFILE_IMPORT_PREVIEW_TTL_HOURS = 24
 
 # Application definition
 
