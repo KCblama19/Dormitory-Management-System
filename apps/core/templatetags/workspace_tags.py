@@ -204,6 +204,12 @@ def get_workspace_navigation(context: Context) -> dict:
             "profiles:student-detail",
             "profiles:student-update",
         },
+        "roommate_groups_current": (
+            current_view == "bookings:student_roommate_group_list"
+        ),
+        "roommate_groups_active": current_view.startswith(
+            "bookings:student_roommate_group_"
+        ),
         "show_staff": StaffPolicy.can_view_staff(actor),
 
         "staff_active": (

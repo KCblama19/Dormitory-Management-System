@@ -1,3 +1,4 @@
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import (
     PermissionDenied, 
@@ -11,7 +12,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, FormView, ListView
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q
 
 
 # MODELS
@@ -725,17 +726,33 @@ class StudentBookingInvitationView(StudentBookingMixin, FormView):
             kwargs={"pk": self.booking.pk},
         )
         
-class StudentRoommateGroupListView(StudentBookingMixin, ListView):
+class StudentRoommateGroupMixin(StudentBookingMixin):
+    login_url = "accounts:login"
+
+    def dispatch(self, request, *args, **kwargs):
+        if (
+            BookingPolicy.is_student_account(request.user)
+            and getattr(request.user, "student", None) is None
+        ):
+            raise PermissionDenied("A student profile is required.")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_groups(self):
+        return RoommateGroup.objects.filter(organizer=self.request.user.student)
+
+
+class StudentRoommateGroupListView(StudentRoommateGroupMixin, ListView):
     template_name = "bookings/student/roommate_group_list.html"
     context_object_name = "groups"
+    paginate_by = 25
 
     def get_queryset(self):
-        return RoommateGroup.objects.filter(
-            organizer__user_id=self.request.user.pk,
+        return self.get_groups().annotate(
+            member_count=Count("memberships"),
         ).order_by("name", "pk")
 
 
-class StudentRoommateGroupFormView(StudentBookingMixin, FormView):
+class StudentRoommateGroupFormView(StudentRoommateGroupMixin, FormView):
     template_name = "bookings/student/roommate_group_form.html"
     form_class = RoommateGroupForm
 
@@ -747,9 +764,15 @@ class StudentRoommateGroupFormView(StudentBookingMixin, FormView):
 
         try:
             return get_object_or_404(
-                RoommateGroup,
+                self.get_groups().annotate(
+                    has_live_booking=Exists(
+                        BookingRequest.objects.filter(
+                            roommate_group_id=OuterRef("pk"),
+                            closed_at__isnull=True,
+                        )
+                    ),
+                ),
                 pk=group_pk,
-                organizer__user_id=self.request.user.pk,
             )
         except (ValidationError, ValueError) as exc:
             raise Http404("Roommate group not found.") from exc
@@ -769,7 +792,12 @@ class StudentRoommateGroupFormView(StudentBookingMixin, FormView):
         return initial
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(group=self.group, **kwargs)
+        return super().get_context_data(
+            group=self.group,
+            organizer_number=self.request.user.student.student_id,
+            title="Edit roommate group" if self.group else "Create roommate group",
+            **kwargs,
+        )
 
     def form_valid(self, form):
         try:
@@ -781,6 +809,10 @@ class StudentRoommateGroupFormView(StudentBookingMixin, FormView):
         except DomainError as exc:
             return self.handle_booking_error(form, exc)
 
+        messages.success(
+            self.request,
+            "Roommate group updated." if self.group else "Roommate group created.",
+        )
         return super().form_valid(form)
 
     def get_success_url(self):

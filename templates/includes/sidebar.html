@@ -49,6 +49,19 @@
 
         </a>
 
+        <a
+            href="{% url 'bookings:student_roommate_group_list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.roommate_groups_current %}
+                aria-current="page"
+            {% elif workspace_nav.roommate_groups_active %}
+                aria-current="location"
+            {% endif %}
+        >
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <span>Roommate groups</span>
+        </a>
+
     {% endif %}
 
 

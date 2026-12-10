@@ -1,0 +1,71 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Roommate groups{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Roommate groups" only %}
+{% endblock %}
+
+{% block content %}
+    {% url "bookings:student_roommate_group_create" as create_url %}
+
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Roommate groups</h1>
+            <p class="dms-page-description">
+                Manage the planned rosters you organize. Saving a roster does not send invitations
+                or reserve beds. Each roommate must confirm the actual group booking.
+            </p>
+        </div>
+
+        <div class="dms-page-actions">
+            <a href="{{ create_url }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Create roommate group
+            </a>
+        </div>
+    </header>
+
+    <section class="dms-panel" aria-labelledby="roommate-groups-heading">
+        <div class="dms-panel-header">
+            <h2 class="dms-panel-title" id="roommate-groups-heading">Your planned rosters</h2>
+        </div>
+
+        {% if groups %}
+            <div class="table-responsive">
+                <table class="table table-hover dms-table" aria-labelledby="roommate-groups-heading">
+                    <thead>
+                        <tr>
+                            <th scope="col">Group name</th>
+                            <th scope="col" class="text-end">Members</th>
+                            <th scope="col">Created</th>
+                            <th scope="col" class="d-none d-sm-table-cell">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for group in groups %}
+                            {% url "bookings:student_roommate_group_update" group.pk as edit_url %}
+                            <tr>
+                                <th scope="row">
+                                    <a href="{{ edit_url }}" class="dms-table-primary text-break text-decoration-underline">
+                                        {{ group.name }}
+                                    </a>
+                                </th>
+                                <td class="text-end">{{ group.member_count }}</td>
+                                <td class="text-nowrap">{{ group.created_at|date:"M j, Y" }}</td>
+                                <td class="d-none d-sm-table-cell">
+                                    {% with label="Edit "|add:group.name %}
+                                        {% include "includes/record_action.html" with action_url=edit_url label=label icon="bi-pencil" only %}
+                                    {% endwith %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% include "includes/pagination.html" %}
+        {% else %}
+            {% include "includes/empty_state.html" with title="No roommate groups yet" description="Create a group to plan who you want to apply with." icon="bi-people" only %}
+        {% endif %}
+    </section>
+{% endblock %}

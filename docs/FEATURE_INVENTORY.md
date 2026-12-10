@@ -1,6 +1,6 @@
 # Dormitory Management System — Frontend Functional Inventory
 
-**Status:** Living workflow inventory through Phase 8.
+**Status:** Living workflow inventory through Phase 9.
 **Branch:** `feature/frontend-rebuild`  
 **Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
 **Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
@@ -33,7 +33,7 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Assignment | Current and historical directory, assignment details, housing schedule and lifecycle summaries | Administrator, assigned building worker or student owner access. Lifecycle forms are reserved for Phase 11. |
 | Transfer | Request, decide, complete, request cancellation, cancel | Integrate within assignment detail and operational queues; verify source/destination state. |
 | Booking — student | List, detail, create solo/group, withdraw, respond to invitation | Build student pages; verify eligibility, booking periods, holds and outcomes. |
-| Roommate groups | List, create, edit | Inspect group form and service for membership invite/accept/reject/leave/remove; add missing entry points only if required. |
+| Roommate groups | Paginated list, create, view and edit a planned roster | Active students with a profile use **Roommate groups** in the workspace. Groups are visible and editable only to their organizer. |
 | Booking — staff | Building queue/detail, approve/reject, prepare, confirm, confirm group | Build building-scoped review and allocation flows; verify role permissions and strategy. |
 | Booking periods | List, create, update by building | Build period management; inspect open/close and lifecycle semantics. |
 | Dashboard | One authenticated route; no role-specific context in supplied view | Build four policy-scoped workspaces after modules provide real data. |
@@ -54,6 +54,13 @@ This is an evidence-based starting point, not a claim that every workflow works.
 - Open the resulting assignment from the request or from **Accommodation → Assignments**. Students use **My accommodation** for their own current records and history.
 - Migration `accommodations.0003_canonical_manual_strategy` converts legacy building values to `MANUAL`. Existing requests retain their saved strategy, including pending booking proposals. Booking operations stay within Booking.
 - Phase 8 also installs offline GeoNames reference data and bulk setup. See [Campus and building setup](ACCOMMODATION_SETUP.md) for optional university defaults, data preparation, fallback and generation limits. Phase 9 through Phase 13 remain separate.
+
+### Phase 9 demonstration and boundaries
+
+- Open **Roommate groups**, create a group by entering the other students' exact institutional numbers, then open the group from the list to review or edit the roster. The organizer is included automatically. Group names, member counts and creation dates appear in the list.
+- Saving a planned roster sends no invitations and creates no bookings, holds or assignments. Booking submission snapshots the roster for participant consent. Later roster edits apply to future submissions. The booking interfaces and confirmation workflow belong to Phase 10.
+- Five focused PostgreSQL tests in `apps.bookings.tests` cover create/edit, exact identifiers and deduplication, invalid and atomic edits, organizer and role scope, login, CSRF, data exposure and the real booking snapshot and consent service. Roster and booking lock paths were unchanged.
+- Chrome smoke coverage with fictional PostgreSQL data spans desktop at 1440 px and mobile at 390 px. It includes sign-in, the empty list, keyboard submission, validation and input retention, group creation, mobile sidebar navigation, roster editing and return to the list.
 
 ## 3. Template inventory
 
@@ -170,8 +177,8 @@ Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full
 | `bookings/student/booking_invitation.html` | Pending |
 | `bookings/student/booking_list.html` | Pending |
 | `bookings/student/booking_withdraw.html` | Pending |
-| `bookings/student/roommate_group_form.html` | Pending |
-| `bookings/student/roommate_group_list.html` | Pending |
+| `bookings/student/roommate_group_form.html` | Present and verified on PostgreSQL |
+| `bookings/student/roommate_group_list.html` | Present and verified on PostgreSQL |
 
 ### Shared foundation
 
@@ -223,7 +230,7 @@ Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_p
 | DMS-017 | Booking periods route shadowed | Targeted test passed; full-suite verification pending |
 | DMS-018 | Building configuration routes commented out | Accommodation integration |
 | DMS-019 | Room and bed generation routes unverified | Accommodation integration |
-| DMS-020 | Roommate membership operations unverified | Roommate integration |
+| DMS-020 | Organizer roster workflow | Verified in Phase 9. Booking consent interfaces remain Phase 10. |
 | DMS-021 | Booking period lifecycle operations unverified | Booking integration |
 | DMS-022 | Invalid assignment transfer import discovered on mounting | Latest checks passed; inspect actual diff before commit |
 | DMS-023 | Core test package may conflict with standalone tests.py | Verify full-suite discovery before commit |
@@ -238,4 +245,4 @@ Policy files listed: `base.py`, `academic_policy.py`, `accommodation_migration_p
 
 ## 7. Next phase
 
-Phase 9 covers roommate groups. Booking interfaces, assignment lifecycle actions, dashboards and final acceptance are covered by Phases 10–13.
+Phase 10 covers booking interfaces and consent. Assignment lifecycle actions, dashboards and final acceptance are covered by Phases 11–13.

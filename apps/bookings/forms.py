@@ -239,4 +239,9 @@ class RoommateGroupForm(OperationForm):
         }
         if not numbers:
             raise forms.ValidationError("Enter at least one roommate's student number.")
+        max_length = Student._meta.get_field("student_id").max_length
+        if any(len(number) > max_length for number in numbers):
+            raise forms.ValidationError(
+                f"Each student number must be {max_length} characters or fewer."
+            )
         return numbers
