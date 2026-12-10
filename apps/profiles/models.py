@@ -1,0 +1,39 @@
+
+"""
+Central model registry for the Profiles application.
+
+Django imports this module during application initialization.
+The domain models remain organized in their respective packages.
+"""
+
+from apps.profiles.student.models import (
+    AcademicYear,
+    Degree,
+    Department,
+    Major,
+    Program,
+    Staff,
+    Student,
+    StudentAssignCampus,
+    StudentEnrollment,
+)
+
+from apps.profiles.bulk_import.models import (
+    ImportBatch,
+    ImportBatchRow,
+)
+
+
+__all__ = [
+    "AcademicYear",
+    "Degree",
+    "Department",
+    "ImportBatch",
+    "ImportBatchRow",
+    "Major",
+    "Program",
+    "Staff",
+    "Student",
+    "StudentAssignCampus",
+    "StudentEnrollment",
+]
