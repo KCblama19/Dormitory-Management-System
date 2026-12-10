@@ -34,6 +34,10 @@ from apps.profiles.bulk_import.updates import (
     apply_profile_update,
     plan_profile_update,
 )
+from apps.profiles.bulk_import.academic_updates import (
+    apply_academic_update,
+    plan_academic_update,
+)
 from apps.profiles.student.services.campus_assignment_service import (
     CampusAssignmentService,
 )
@@ -1053,4 +1057,92 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.occupied_assignment.review_status,
             Assignment.ReviewStatus.NOT_REQUIRED,
         )
-        
+
+    def test_bulk_academic_progression_preserves_accommodation(self):
+        """
+        Annual academic onboarding must not modify existing
+        reservations, occupied beds or accommodation history.
+        """
+        enrollment, placement = (
+            self.prepare_student_academic_context()
+        )
+
+        next_year = AcademicYear.objects.create(
+            name="2027/2028",
+            start_date=date(2027, 9, 1),
+            end_date=date(2028, 8, 31),
+            is_active=True,
+            is_current=False,
+        )
+
+        assignment_snapshot = (
+            self.get_student_accommodation_snapshot()
+        )
+
+        previous_enrollment = (
+            StudentEnrollment.objects.values().get(
+                pk=enrollment.pk,
+            )
+        )
+
+        previous_placement = (
+            StudentAssignCampus.objects.values().get(
+                pk=placement.pk,
+            )
+        )
+
+        plan = plan_academic_update(
+            actor=self.admin,
+            row=ImportRow(
+                2,
+                {
+                    "student_id": self.student.student_id,
+                    "academic_year": next_year.name,
+                    "program_code": enrollment.program.code,
+                    "enrollment_start_date": "2027-09-01",
+                    "campus_id": placement.campus_id,
+                    "campus_start_date": "2027-09-01",
+                },
+            ),
+        )
+
+        apply_academic_update(
+            actor=self.admin,
+            plan=plan,
+        )
+
+        self.assertTrue(
+            self.student.enrollments.filter(
+                academic_year=next_year,
+                is_primary=True,
+            ).exists(),
+        )
+
+        self.assertTrue(
+            self.student.campus_assignments.filter(
+                academic_year=next_year,
+                status=(
+                    StudentAssignCampus.AssignmentStatus.ACTIVE
+                ),
+            ).exists(),
+        )
+
+        self.assertEqual(
+            StudentEnrollment.objects.values().get(
+                pk=enrollment.pk,
+            ),
+            previous_enrollment,
+        )
+
+        self.assertEqual(
+            StudentAssignCampus.objects.values().get(
+                pk=placement.pk,
+            ),
+            previous_placement,
+        )
+
+        self.assertEqual(
+            self.get_student_accommodation_snapshot(),
+            assignment_snapshot,
+        )
+           
