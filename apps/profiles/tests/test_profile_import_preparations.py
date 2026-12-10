@@ -77,7 +77,7 @@ class ProfileImportPreparationTests(TestCase):
         cls.placement_start = today + timedelta(days=10)
 
         cls.year = AcademicYear.objects.create(
-            name="Upcoming academic year",
+            name="Upcoming year",
             start_date=today - timedelta(days=30),
             end_date=today + timedelta(days=300),
             is_active=True,

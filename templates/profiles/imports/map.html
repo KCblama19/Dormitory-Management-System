@@ -1,0 +1,43 @@
+{% extends "profiles/imports/base.html" %}
+
+{% block title %}Map roster columns{% endblock %}
+{% block import_title %}Map roster columns{% endblock %}
+{% block import_description %}Review system suggestions and select the columns to import.{% endblock %}
+
+{% block import_content %}
+    {% if has_sheets %}
+        <form method="get" class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            {% include "includes/form_field.html" with field=sheet_form.sheet only %}
+            <button type="submit" class="btn {% if form %}btn-outline-secondary{% else %}btn-primary{% endif %} mt-3">
+                Load worksheet columns
+            </button>
+        </form>
+    {% endif %}
+    {% if file_error %}
+        <p class="alert alert-danger" role="alert">{{ file_error }}</p>
+    {% endif %}
+    {% if form %}
+        <form method="post" class="dms-form-shell">
+            {% csrf_token %}
+            {% if sheet %}
+                <input type="hidden" name="sheet" value="{{ sheet }}">
+            {% endif %}
+            <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+                <h2 class="h5">Source columns</h2>
+                <p class="text-muted">Map the institutional ID and any fields needed for your operation.</p>
+                {{ form.non_field_errors }}
+                <div class="row g-3">
+                    {% for field in form %}
+                        <div class="col-12 col-md-6 col-xl-4">
+                            {% include "includes/form_field.html" with field=field only %}
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+            <button type="submit" class="btn btn-primary">Validate and preview</button>
+        </form>
+    {% endif %}
+    <a class="btn btn-outline-secondary mt-3" href="{% url 'profiles:import-upload' draft.pk %}">
+        Replace roster
+    </a>
+{% endblock %}

@@ -1,0 +1,151 @@
+{% extends "profiles/imports/base.html" %}
+
+{% block title %}{{ batch.get_kind_display }} import{% endblock %}
+{% block import_title %}{{ batch.get_kind_display }} import{% endblock %}
+{% block import_description %}
+    {{ batch.get_operation_mode_display }} &middot; {{ batch.get_status_display }}
+{% endblock %}
+
+{% block import_actions %}
+    <a class="btn btn-outline-secondary" href="{% url 'profiles:import-history' %}">Import history</a>
+{% endblock %}
+
+{% block import_content %}
+    {% if error %}
+        <p class="alert alert-danger" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if in_progress %}
+        <div class="alert alert-info">
+            A profile import worker must be running to process this batch.
+            <a href="{% url 'profiles:import-detail' batch.pk %}">Refresh progress</a>
+        </div>
+    {% endif %}
+    <section class="dms-panel p-3 p-md-4 mb-3" aria-labelledby="batch-summary">
+        <h2 class="h5" id="batch-summary">Batch summary</h2>
+        <dl class="row gy-1 mb-0">
+            <dt class="col-6 col-md-3">Administrator</dt>
+            <dd class="col-6 col-md-9">{{ batch.created_by }}</dd>
+            <dt class="col-6 col-md-3">Started</dt>
+            <dd class="col-6 col-md-9">{{ batch.created_at }}</dd>
+            {% if batch.completed_at %}
+                <dt class="col-6 col-md-3">Finished</dt>
+                <dd class="col-6 col-md-9">{{ batch.completed_at }}</dd>
+            {% endif %}
+            <dt class="col-6 col-md-3">Source rows</dt>
+            <dd class="col-6 col-md-9">{{ batch.total_rows }} total &middot; {{ batch.valid_rows }} valid &middot; {{ batch.invalid_rows }} invalid</dd>
+            {% if private %}
+                <dt class="col-6 col-md-3">Roster</dt>
+                <dd class="col-6 col-md-9 text-break">
+                    {{ batch.source_filename }}
+                    {% if batch.source_sheet_name %}&middot; {{ batch.source_sheet_name }}{% endif %}
+                </dd>
+                <dt class="col-6 col-md-3">Planned</dt>
+                <dd class="col-6 col-md-9">
+                    {{ planned.CREATE|default:0 }} create &middot;
+                    {{ planned.UPDATE|default:0 }} update &middot;
+                    {{ planned.SKIP|default:0 }} skip
+                </dd>
+                {% if batch.kind == "STUDENTS" %}
+                    <dt class="col-6 col-md-3">Readiness</dt>
+                    <dd class="col-6 col-md-9">{{ ready_count }} rows meet academic accommodation prerequisites</dd>
+                {% endif %}
+            {% endif %}
+            <dt class="col-6 col-md-3">Processed</dt>
+            <dd class="col-6 col-md-9">
+                {{ batch.created_rows }} created &middot; {{ batch.updated_rows }} updated &middot;
+                {{ batch.skipped_rows }} skipped &middot; {{ batch.failed_rows }} failed
+            </dd>
+        </dl>
+        {% if private and batch.failure_message %}
+            <p class="mt-3 mb-0 text-danger">{{ batch.failure_message }}</p>
+        {% endif %}
+    </section>
+
+    {% if private %}
+        {% include "profiles/imports/rows.html" %}
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <a class="btn btn-outline-secondary" href="{% url 'profiles:import-report' batch.pk 'summary' %}">
+                Download row summary
+            </a>
+            {% if batch.invalid_rows or batch.failed_rows %}
+                <a class="btn btn-outline-secondary" href="{% url 'profiles:import-report' batch.pk 'correction' %}">
+                    Download correction CSV
+                </a>
+            {% endif %}
+        </div>
+        {% if batch.invalid_rows or batch.failed_rows %}
+            <p class="text-muted">
+                Use the row summary to correct the roster, then start a new import.
+                Import institutional IDs as text when opening the CSV in a spreadsheet.
+            </p>
+        {% endif %}
+    {% elif owner %}
+        <p>Detailed roster data is unavailable after cancellation or expiry.</p>
+    {% endif %}
+
+    {% if can_validate %}
+        <section class="dms-panel p-3 p-md-4 mb-3" aria-labelledby="confirm-heading">
+            <h2 class="h5" id="confirm-heading">Review and process</h2>
+            {% if is_preview %}
+                <p>Confirm revision {{ batch.preview_revision }} to queue the reviewed rows.</p>
+                <form method="post" action="{% url 'profiles:import-action' batch.pk 'confirm' %}" class="mb-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
+                    {% if batch.invalid_rows %}
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="partial" name="approve_partial" required>
+                            <label class="form-check-label" for="partial">
+                                Process the {{ batch.valid_rows }} valid rows and omit the {{ batch.invalid_rows }} invalid rows.
+                            </label>
+                        </div>
+                    {% endif %}
+                    <button class="btn btn-primary" type="submit">Confirm and queue</button>
+                </form>
+            {% endif %}
+            <div class="d-flex flex-wrap gap-2">
+                <form method="post" action="{% url 'profiles:import-action' batch.pk 'validate' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
+                    <button class="btn btn-outline-secondary" type="submit">Validate again</button>
+                </form>
+                <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#cancel-import">
+                    Cancel import
+                </button>
+            </div>
+        </section>
+        <div class="modal fade" id="cancel-import" tabindex="-1" aria-labelledby="cancel-import-title" aria-hidden="true">
+            <div class="modal-dialog">
+                <form class="modal-content" method="post" action="{% url 'profiles:import-action' batch.pk 'cancel' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="cancel-import-title">Cancel this import?</h2>
+                    </div>
+                    <div class="modal-body">
+                        The uploaded row data and preview will be cleared. You can upload the corrected roster in a new import.
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Keep import</button>
+                        <button class="btn btn-danger" type="submit">Cancel import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    {% endif %}
+
+    {% if credential_count %}
+        <section class="dms-panel p-3 p-md-4 mb-3" aria-labelledby="credentials-heading">
+            <h2 class="h5" id="credentials-heading">Temporary credentials</h2>
+            <p>{{ credential_count }} available for download. Re-enter your administrator password to download the receipt.</p>
+            <p>
+                Distribute each password privately to its intended recipient. Once downloaded, the file cannot be recalled.
+                If a credential is unavailable, use the individual reissue action on the profile.
+            </p>
+            <form method="post" action="{% url 'profiles:import-credentials' batch.pk %}" class="dms-form-shell">
+                {% csrf_token %}
+                {% include "includes/form_field.html" with field=reauth_form.password only %}
+                <button class="btn btn-primary mt-3" type="submit">Download credentials</button>
+            </form>
+        </section>
+    {% endif %}
+{% endblock %}

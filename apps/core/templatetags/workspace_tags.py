@@ -116,6 +116,7 @@ def get_workspace_navigation(context: Context) -> dict:
             current_view == "profiles:program-list"
         ),
         "show_students": BasePolicy.is_global_admin(actor),
+        "imports_active": current_view.startswith("profiles:import-"),
 
         "students_active": (
             current_view.startswith("profiles:student-")

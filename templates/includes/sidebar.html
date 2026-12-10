@@ -119,6 +119,17 @@
 
 
         {% if workspace_nav.show_students %}
+            <a
+                class="dms-nav-link"
+                href="{% url 'profiles:import-history' %}"
+                {% if workspace_nav.imports_active %}aria-current="location"{% endif %}
+            >
+                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
+                <span>Bulk imports</span>
+            </a>
+        {% endif %}
+
+        {% if workspace_nav.show_students %}
 
             <a
                 href="{% url 'profiles:student-list' %}"

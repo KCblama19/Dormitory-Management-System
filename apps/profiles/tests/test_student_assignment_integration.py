@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.profiles.student.models.academic_year import AcademicYear
+from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.accommodations.models import (

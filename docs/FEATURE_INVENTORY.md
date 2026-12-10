@@ -14,7 +14,8 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Area | Existing entry points / operations | Integration action |
 |---|---|---|
 | Accounts — public | Landing, login, POST logout, three-stage account claim | Review current pages, secure next redirect, claim state and error handling; verify actual claim redirect. |
-| Accounts — admin | Manager methods for student/staff/superuser, Django admin inspection | Inspect provisioning and bulk import services; establish individual and bulk registration entry points; never expose temporary credentials to unauthorized users. |
+| Accounts — admin | Individual provisioning and account claim for students and staff | Bulk profile import uses the same provisioning and claim services. |
+| Profiles — bulk import | Global administrator CSV/XLSX mapping, durable preview and confirmation, PostgreSQL worker, owner-scoped reports and encrypted credential receipts, and import history | Run the worker and payload cleanup commands with a dedicated credential key. See [Bulk profile import operations](BULK_PROFILE_IMPORT.md). |
 | University | Model, forms, service, views and admin files present; no URLconf | Inspect intended institution scope and actual operations before adding routes. |
 | Academic years | List, create, update, activate, deactivate, set current | Review existing list and form templates; verify POST status actions. |
 | Student profiles | List, self, create, detail, update, eligibility, accept/reject/withdraw, activate/deactivate/suspend/restore account | Build list/detail/form; connect provisioning, policy-based actions and self-service. Student ID belongs to Student. |

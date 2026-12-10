@@ -11,6 +11,8 @@ requests to the intended view without routing conflicts.
 
 from django.urls import path
 
+from apps.profiles.bulk_import import views as import_views
+
 # Academic year views
 from apps.profiles.views.student.academic_year_views import (
     AcademicYearListView,
@@ -111,6 +113,22 @@ app_name = "profiles"
 
 
 urlpatterns = [
+    path("imports/", import_views.history, name="import-history"),
+    path("imports/new/<str:kind>/", import_views.configure, name="import-configure"),
+    path("imports/upload/<uuid:upload_id>/", import_views.upload, name="import-upload"),
+    path("imports/map/<uuid:upload_id>/", import_views.map_roster, name="import-map"),
+    path(
+        "imports/templates/<str:kind>/<str:file_format>/",
+        import_views.template_download, name="import-template",
+    ),
+    path("imports/<uuid:batch_id>/", import_views.detail, name="import-detail"),
+    path("imports/<uuid:batch_id>/actions/<str:action>/", import_views.batch_action,
+         name="import-action"),
+    path("imports/<uuid:batch_id>/reports/<str:report_type>/", import_views.report,
+         name="import-report"),
+    path("imports/<uuid:batch_id>/credentials/", import_views.credentials,
+         name="import-credentials"),
+
     # =========================================================
     # ACADEMIC YEAR MANAGEMENT
     # =========================================================

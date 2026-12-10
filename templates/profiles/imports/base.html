@@ -1,0 +1,33 @@
+{% extends "layouts/workspace.html" %}
+
+{% block workspace_breadcrumbs %}
+    {% url "profiles:import-history" as history_url %}
+    {% if stage %}
+        {% include "includes/breadcrumbs.html" with parent_label="Bulk imports" parent_url=history_url current_label=stage only %}
+    {% else %}
+        {% include "includes/breadcrumbs.html" with current_label="Bulk imports" only %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{% block import_title %}{% endblock %}</h1>
+            <p class="dms-page-description">{% block import_description %}{% endblock %}</p>
+        </div>
+        {% block import_actions %}{% endblock %}
+    </header>
+    <div{% if stage %} class="dms-workflow-layout"{% endif %}>
+        {% if stage %}
+            <div class="d-none d-md-block">
+                {% include "includes/workflow_progress.html" with progress_title="Import progress" current_step=current_step steps=steps only %}
+            </div>
+            <p class="d-md-none mb-0 small text-muted" aria-label="Import progress">
+                Step {{ current_step }} of {{ steps|length }} &middot; <strong>{{ stage }}</strong>
+            </p>
+        {% endif %}
+        <div>
+            {% block import_content %}{% endblock %}
+        </div>
+    </div>
+{% endblock %}

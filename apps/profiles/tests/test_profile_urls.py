@@ -9,6 +9,8 @@ These checks help detect conflicting URL paths, missing
 route parameters and incorrect view registrations.
 """
 
+from uuid import UUID
+
 from django.test import SimpleTestCase, override_settings
 from django.urls import include, path, resolve, reverse
 
@@ -30,6 +32,11 @@ class ProfileURLTests(SimpleTestCase):
         "pk": 1,
         "student_pk": 1,
         "action": "accept",
+        "batch_id": UUID("2514eff1-1cd8-497c-b246-b40b13fc37f2"),
+        "upload_id": UUID("4d250dec-5fa5-4936-8b6a-5f473da4438f"),
+        "kind": "students",
+        "file_format": "xlsx",
+        "report_type": "summary",
     }
 
     def get_route_kwargs(self, pattern) -> dict:
@@ -87,12 +94,8 @@ class ProfileURLTests(SimpleTestCase):
                     route_name,
                 )
 
-                # Verify that the registered class-based view is
-                # responsible for handling the resolved URL.
-                self.assertIs(
-                    resolved.func.view_class,
-                    pattern.callback.view_class,
-                )
+                # Verify the actual URL callback for both view styles.
+                self.assertIs(resolved.func, pattern.callback)
 
                 # Ensure that every supplied route parameter reaches
                 # the resolved view with its expected value.

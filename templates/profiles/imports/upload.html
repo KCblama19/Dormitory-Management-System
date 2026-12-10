@@ -1,0 +1,36 @@
+{% extends "profiles/imports/base.html" %}
+
+{% block title %}Upload roster{% endblock %}
+{% block import_title %}Upload {{ draft.configuration.kind }} roster{% endblock %}
+{% block import_description %}Use a UTF-8 CSV or Excel workbook with column headings in the first row.{% endblock %}
+
+{% block import_content %}
+    <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+        <h2 class="h5">Roster templates</h2>
+        <p>Format institutional IDs as text in your spreadsheet to preserve leading zeros.</p>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary"
+               href="{% url 'profiles:import-template' draft.configuration.kind 'xlsx' %}">
+                Excel template
+            </a>
+            <a class="btn btn-outline-secondary"
+               href="{% url 'profiles:import-template' draft.configuration.kind 'csv' %}">
+                CSV template
+            </a>
+        </div>
+    </section>
+    <form method="post" enctype="multipart/form-data" class="dms-form-shell">
+        {% csrf_token %}
+        <div class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            {{ form.non_field_errors }}
+            {% include "includes/form_field.html" with field=form.roster only %}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary">Continue to mapping</button>
+            <a class="btn btn-outline-secondary"
+               href="{% url 'profiles:import-configure' draft.configuration.kind %}">
+                Restart configuration
+            </a>
+        </div>
+    </form>
+{% endblock %}

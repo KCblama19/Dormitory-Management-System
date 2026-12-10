@@ -21,13 +21,21 @@
             </p>
         </div>
 
-        <a
-            href="{% url 'profiles:student-create' %}"
-            class="btn btn-primary"
-        >
-            <i class="bi bi-person-plus me-1" aria-hidden="true"></i>
-            Provision student
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            {% if workspace_nav.show_students %}
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'profiles:import-configure' 'students' %}">
+                    Bulk import
+                </a>
+            {% endif %}
+            <a
+                href="{% url 'profiles:student-create' %}"
+                class="btn btn-primary"
+            >
+                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>
+                Provision student
+            </a>
+        </div>
     </header>
 
 
