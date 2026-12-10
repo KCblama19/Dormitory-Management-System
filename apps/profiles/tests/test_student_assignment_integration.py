@@ -1,4 +1,3 @@
-
 """Integration tests between student lifecycle and accommodation assignments."""
 
 from datetime import date, timedelta
@@ -30,6 +29,11 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
 from apps.university.models import University
 
+from apps.profiles.bulk_import.tabular import ImportRow
+from apps.profiles.bulk_import.updates import (
+    apply_profile_update,
+    plan_profile_update,
+)
 from apps.profiles.student.services.campus_assignment_service import (
     CampusAssignmentService,
 )
@@ -944,3 +948,109 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_readiness_checks(),
             expected_readiness,
         )
+        
+    def test_bulk_eligibility_update_preserves_reservation(self):
+        """Bulk eligibility changes must trigger ordinary housing review."""
+        original_bed_id = self.reservation.bed_id
+
+        plan = plan_profile_update(
+            actor=self.admin,
+            kind="students",
+            row=ImportRow(
+                2,
+                {
+                    "student_id": self.student.student_id,
+                    "eligibility_status": "INELIGIBLE",
+                },
+            ),
+        )
+
+        apply_profile_update(
+            actor=self.admin,
+            plan=plan,
+        )
+
+        self.student.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.historical_assignment.refresh_from_db()
+
+        self.assertEqual(
+            self.student.eligibility_status,
+            Student.EligibilityStatus.INELIGIBLE,
+        )
+
+        self.assertEqual(
+            self.reservation.review_status,
+            Assignment.ReviewStatus.PENDING,
+        )
+
+        self.assertEqual(
+            self.reservation.status,
+            Assignment.Status.RESERVED,
+        )
+
+        self.assertEqual(
+            self.reservation.bed_id,
+            original_bed_id,
+        )
+
+        self.assertEqual(
+            self.historical_assignment.status,
+            Assignment.Status.CHECKED_OUT,
+        )
+
+        self.assertEqual(
+            self.historical_assignment.review_status,
+            Assignment.ReviewStatus.NOT_REQUIRED,
+        )
+
+    def test_bulk_nationality_update_triggers_population_review(self):
+        """Nationality correction must preserve existing accommodation."""
+        original_bed_id = self.reservation.bed_id
+
+        plan = plan_profile_update(
+            actor=self.admin,
+            kind="students",
+            row=ImportRow(
+                2,
+                {
+                    "student_id": self.student.student_id,
+                    "nationality": "CN",
+                },
+            ),
+        )
+
+        apply_profile_update(
+            actor=self.admin,
+            plan=plan,
+        )
+
+        self.student.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.occupied_assignment.refresh_from_db()
+
+        self.assertEqual(
+            self.student.nationality.code,
+            "CN",
+        )
+
+        self.assertEqual(
+            self.reservation.review_status,
+            Assignment.ReviewStatus.PENDING,
+        )
+
+        self.assertEqual(
+            self.reservation.status,
+            Assignment.Status.RESERVED,
+        )
+
+        self.assertEqual(
+            self.reservation.bed_id,
+            original_bed_id,
+        )
+
+        self.assertEqual(
+            self.occupied_assignment.review_status,
+            Assignment.ReviewStatus.NOT_REQUIRED,
+        )
+        
