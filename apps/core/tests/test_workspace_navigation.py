@@ -110,11 +110,21 @@ class WorkspaceNavigationTests(SimpleTestCase):
     def test_student_has_student_workspace(self) -> None:
         """Students do not receive institutional administration links."""
         actor = self.make_actor("STUDENT")
+        actor.student = SimpleNamespace(pk=1)
 
         navigation = self.get_navigation(actor)
 
         self.assertEqual(navigation["role_label"], "Student")
         self.assertFalse(navigation["show_academic_years"])
+
+    def test_student_without_profile_has_limited_workspace(self) -> None:
+        actor = self.make_actor("STUDENT")
+
+        navigation = self.get_navigation(actor)
+
+        self.assertEqual(navigation["role_label"], "Limited workspace")
+        self.assertFalse(navigation["show_my_profile"])
+        self.assertEqual(navigation["accommodation"], [])
 
     def test_staff_without_profile_has_limited_workspace(self) -> None:
         """A staff account alone does not establish operational authority."""

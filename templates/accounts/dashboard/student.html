@@ -1,0 +1,53 @@
+{% load workspace_tags %}
+<section class="dms-panel mb-4" aria-labelledby="student-links-heading">
+    <div class="dms-panel-body">
+        <h2 id="student-links-heading" class="dms-panel-title mb-2">Housing and profile</h2>
+        {% if not academic_campus %}
+            <p class="text-muted mb-2">Your profile has no current academic campus placement. Check profile readiness for details.</p>
+        {% endif %}
+        <ul class="list-inline mb-0 d-flex flex-wrap gap-3">
+            <li><a href="{% url 'profiles:student-detail' request.user.student.pk %}#profile-readiness">Check profile readiness</a></li>
+            <li><a href="{% url 'bookings:student_booking_create' %}">Find a room</a></li>
+            <li><a href="{% url 'bookings:student_roommate_group_list' %}">Roommate groups you organize ({{ roommate_group_count }})</a></li>
+            <li><a href="{% url 'bookings:student_booking_list' %}?section=history">Booking history</a></li>
+        </ul>
+    </div>
+</section>
+
+<section class="dms-panel mb-4" aria-labelledby="placement-heading">
+    <div class="dms-panel-body">
+        <h2 id="placement-heading" class="dms-panel-title mb-2">Current accommodation</h2>
+        <ul class="list-unstyled mb-2">
+            {% for placement in placements %}
+                {% with bed=placement.bed building=placement.bed.room.floor.building %}
+                    <li class="py-2 border-bottom text-break">
+                        <a class="fw-semibold" href="{% url 'assignments:assignment-detail' placement.pk %}">
+                            {{ building }} · {{ bed.room }} · Bed {{ bed.position }}
+                        </a>
+                        <div>{{ building.campus.name }} · {{ placement.get_status_display }}{% if placement.transfer_request_id %} · Transfer destination{% endif %}</div>
+                        <p class="small text-muted mb-0">
+                            {% if placement.status == "RESERVED" %}
+                                Planned arrival {{ placement.expected_check_in|date:"j M Y" }} · Check-in deadline {{ placement.check_in_deadline|date:"j M Y" }}
+                            {% else %}
+                                {% if placement.actual_check_in %}Checked in {% format_campus_arrival placement.actual_check_in building.campus %}{% endif %}
+                            {% endif %}
+                            {% if placement.expected_check_out %} · Expected checkout {{ placement.expected_check_out|date:"j M Y" }}{% endif %}
+                        </p>
+                    </li>
+                {% endwith %}
+            {% empty %}
+                <li class="text-muted">You have no current reservation or stay. Use Find a room to explore housing.</li>
+            {% endfor %}
+        </ul>
+        <a href="{% url 'assignments:assignment-list' %}">My accommodation</a>
+    </div>
+</section>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        {% include "accounts/dashboard/student_bookings.html" with heading="My applications" section="applications" bookings=applications snapshot_at=snapshot_at only %}
+    </div>
+    <div class="col-lg-6">
+        {% include "accounts/dashboard/student_bookings.html" with heading="Roommate invitations" section="invitations" bookings=invitations snapshot_at=snapshot_at only %}
+    </div>
+</div>

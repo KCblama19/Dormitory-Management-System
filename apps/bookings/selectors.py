@@ -2,7 +2,7 @@
 
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from apps.accommodations.models import Bed, Building, Floor, Room
@@ -11,7 +11,7 @@ from apps.assignments.services.commitment_queries import (
     exclude_committed_beds,
     open_booking_holds,
 )
-from apps.bookings.models import BookingPeriod
+from apps.bookings.models import BookingParticipant, BookingPeriod, BookingRequest
 from apps.profiles.student.models.student_models import Student
 
 
@@ -100,3 +100,23 @@ def discover_rooms(*, students, check_in, now, building_search=""):
         .select_related("floor__building__campus")
         .order_by("floor__building__campus_id", "floor__building_id", "floor_id", "position")
     )
+
+
+BOOKING_QUEUE_STATUSES = {
+    "review": BookingRequest.Status.PENDING_ADMIN_REVIEW,
+    "allocation": BookingRequest.Status.APPROVED,
+    "consent": BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
+}
+
+
+def student_bookings(actor, *, include_invitations):
+    """Read applications and, optionally, invitations from booking snapshots."""
+    participant = BookingParticipant.objects.filter(
+        booking_id=OuterRef("pk"), student__user_id=actor.pk,
+    )
+    visible = Q(applicant__user_id=actor.pk)
+    if include_invitations:
+        visible |= Q(Exists(participant))
+    return BookingRequest.objects.filter(visible).select_related(
+        "room__floor__building__campus", "period", "applicant",
+    ).annotate(my_consent=Subquery(participant.values("consent_status")))

@@ -1,0 +1,36 @@
+{% load workspace_tags %}
+
+<section class="dms-panel h-100" aria-labelledby="{{ section }}-heading">
+    <div class="dms-panel-body">
+        <h2 id="{{ section }}-heading" class="dms-panel-title mb-2">{{ heading }}</h2>
+        <ul class="list-unstyled mb-2">
+            {% for booking in bookings %}
+                {% with campus=booking.room.floor.building.campus %}
+                    <li class="py-2 border-bottom text-break">
+                        <a class="fw-semibold" href="{% url 'bookings:student_booking_detail' booking.pk %}">{{ booking.room.floor.building }} · {{ booking.room }}</a>
+                        <div>{{ booking.get_status_display }}</div>
+                        {% if booking.expires_at <= snapshot_at %}
+                            <div class="small text-muted">Deadline passed · closure pending</div>
+                        {% else %}
+                            <div class="small text-muted">Deadline {% format_campus_arrival booking.expires_at campus %} · {{ booking.expires_at|timeuntil:snapshot_at }} remaining</div>
+                        {% endif %}
+                        {% if booking.status == "AWAITING_STUDENT_CONFIRMATION" %}
+                            <div class="small text-muted">Roommate consent is required before beds can be held.</div>
+                            {% if section == "invitations" and booking.my_consent == "PENDING" %}
+                                <div class="small">Your response is pending.</div>
+                                {% if booking.expires_at > snapshot_at %}
+                                    <a href="{% url 'bookings:student_booking_invitation' booking.pk %}">Respond to invitation for {{ booking.room }}</a>
+                                {% endif %}
+                            {% elif section == "invitations" and booking.my_consent == "ACCEPTED" %}
+                                <div class="small">You accepted this invitation.</div>
+                            {% endif %}
+                        {% endif %}
+                    </li>
+                {% endwith %}
+            {% empty %}
+                <li class="text-muted">There are no open {{ section }}.</li>
+            {% endfor %}
+        </ul>
+        <a href="{% url 'bookings:student_booking_list' %}?section={{ section }}">View {{ section }}</a>
+    </div>
+</section>

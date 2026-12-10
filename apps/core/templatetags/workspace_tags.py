@@ -105,7 +105,7 @@ def get_workspace_navigation(context: Context) -> dict:
             "current": current_view == "assignments:allocation-request-list",
         })
         assignment_label = "Assignments"
-    elif BasePolicy.is_student_account(actor):
+    elif BasePolicy.is_student_account(actor) and getattr(actor, "student", None):
         assignment_label = "My accommodation"
     else:
         assignment_label = ""
@@ -284,15 +284,15 @@ def get_workspace_navigation(context: Context) -> dict:
         navigation["role_label"] = "Global administrator"
         navigation["show_academic_years"] = True
 
-    elif BasePolicy.is_building_manager(actor):
+    elif assigned_building and BasePolicy.is_building_manager(actor):
         navigation["role_label"] = "Building manager"
         navigation["building"] = BasePolicy.managed_building(actor)
 
-    elif BasePolicy.is_building_staff(actor):
+    elif assigned_building and BasePolicy.is_building_staff(actor):
         navigation["role_label"] = "Building staff"
         navigation["building"] = BasePolicy.managed_building(actor)
 
-    elif BasePolicy.is_student_account(actor):
+    elif BasePolicy.is_student_account(actor) and getattr(actor, "student", None):
         navigation["role_label"] = "Student"
 
     return navigation

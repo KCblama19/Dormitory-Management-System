@@ -1,6 +1,6 @@
 # Dormitory Management System — Frontend Functional Inventory
 
-**Status:** Living workflow inventory through Phase 10.
+**Status:** Living workflow inventory through Phase 12.
 **Branch:** `feature/frontend-rebuild`  
 **Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
 **Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
@@ -36,7 +36,7 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Roommate groups | Paginated list, create, view and edit a planned roster | Active students with a profile use **Roommate groups** in the workspace. Groups are visible and editable only to their organizer. |
 | Booking — staff | Building queue/detail, approve/reject, prepare, confirm, confirm group | Scoped building queues and history. Staff can prepare solo proposals. Managers and administrators review and confirm. |
 | Booking periods | List, create, update by building | Campus-local windows, building-scoped reads, manager and administrator edits. |
-| Dashboard | One authenticated route; no role-specific context in supplied view | Build four policy-scoped workspaces after modules provide real data. |
+| Dashboard | Shared Overview for students, building staff, building managers and global administrators | Each role sees its permitted work and records. Building metrics use assigned building scope. |
 | Core | Shared policies, locking, forms, exceptions; no independent UI | Reuse existing implementations; test security and concurrency boundaries. |
 
 ### Phase 7 operating boundaries
@@ -67,6 +67,21 @@ This is an evidence-based starting point, not a claim that every workflow works.
 - Open **Assignments** as a building worker or administrator, or **My accommodation** as a student. Use **Current**, **History**, and the operational **Lifecycle work** filter. The assignment detail shows available transitions and permitted source and destination links.
 - See [assignment operations](ASSIGNMENT_OPERATIONS.md) for the role walkthrough, campus-local deadline command, and deployment scheduling. Checkout approval and termination require resolution of any open transfer. Migration `assignments.0003_allow_transfer_cancellation_request_reason` preserves reasons before and after staff resolution or destination expiry.
 - PostgreSQL lifecycle coverage includes ordinary and early arrival, campus deadlines, extensions, review flags, checkout and termination, guest and scoped authorization, booking-held destination beds, cross-campus academic placement, and independent-connection contention. Chrome checks at 1440 px and 390 px covered staff check-in, keyboard approval of early check-in, student checkout and manager resolution, a student transfer through manager completion, and linked mobile history.
+
+### Phase 12 dashboard coverage
+
+| Workspace | Overview and drill-down |
+| --- | --- |
+| Student | Profile readiness link, current campus and accommodation, bounded booking and invitation previews from saved participants, organized roommate groups and history |
+| Building staff | Assigned building, campus-local date, bed and assignment counts, arrivals and transfer work, booking and allocation queues, and personal profile |
+| Building manager | Building scope with lifecycle review queues, administrative and booking proposal statuses, and booking periods |
+| Global administrator | Organization totals across all statuses, system-wide housing and work counts, and institution, people, academic placement and bulk-import links |
+
+- Physical inventory counts non-retired bed records. Uncommitted availability excludes unusable hierarchy and positions, active assignments and holds that have yet to close. Some legacy inventory views use narrower availability definitions.
+- Assignment work counts use the directory's campus-local filters. Booking review and allocation queue counts include past-deadline open records and identify that subset. Overview does not process deadlines.
+- PostgreSQL verification passed 1,307 tests with four workers. Focused dashboard and authentication checks passed 24 tests, and workspace navigation passed 23 tests.
+- Chrome smoke checks with fictional PostgreSQL data covered student and building staff dashboards at 390 px in empty and populated queue states, and populated manager and administrator dashboards at 1440 px. The mobile staff check followed the review queue by keyboard and returned to Overview. The checked dashboards had no horizontal page overflow.
+- See [Functional walkthrough](DEMO_WALKTHROUGH.md) for the fictional four-role demonstration.
 
 ## 3. Template inventory
 

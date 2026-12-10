@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -37,6 +37,7 @@ from apps.core.exceptions import PermissionDenied as DomainPermissionDenied
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.booking_policy import BookingPolicy
+from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings
 
 
 class StudentBookingMixin(LoginRequiredMixin):
@@ -55,21 +56,7 @@ class StudentBookingMixin(LoginRequiredMixin):
     include_invitations = False
 
     def get_student_bookings(self):
-        user_id = self.request.user.pk
-        visible = Q(applicant__user_id=user_id)
-
-        if self.include_invitations:
-            invitation = BookingParticipant.objects.filter(
-                booking_id=OuterRef("pk"),
-                student__user_id=user_id,
-            )
-            visible |= Q(Exists(invitation))
-
-        return BookingRequest.objects.filter(visible).select_related(
-            "room__floor__building__campus",
-            "period",
-            "applicant",
-        )
+        return student_bookings(self.request.user, include_invitations=self.include_invitations)
 
     @cached_property
     def booking(self):
@@ -108,12 +95,7 @@ class StudentBookingListView(StudentBookingMixin, ListView):
         return section if section in self.filter_labels else "applications"
 
     def get_queryset(self):
-        consent = BookingParticipant.objects.filter(
-            booking_id=OuterRef("pk"), student__user=self.request.user,
-        ).values("consent_status")
-        bookings = self.get_student_bookings().annotate(
-            my_consent=Subquery(consent),
-        ).order_by("-submitted_at", "-pk")
+        bookings = self.get_student_bookings().order_by("-submitted_at", "-pk")
         if self.section == "history":
             return bookings.filter(closed_at__isnull=False)
         if self.section == "invitations":
@@ -491,11 +473,7 @@ class StaffBookingQueueView(StaffBookingMixin, ListView):
         bookings = self.get_building_bookings()
         if self.section == "history":
             return bookings.filter(closed_at__isnull=False).order_by("-closed_at", "-pk")
-        status = {
-            "review": BookingRequest.Status.PENDING_ADMIN_REVIEW,
-            "allocation": BookingRequest.Status.APPROVED,
-            "consent": BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
-        }[self.section]
+        status = BOOKING_QUEUE_STATUSES[self.section]
         return bookings.filter(closed_at__isnull=True, status=status).order_by("submitted_at", "pk")
 
     def get_context_data(self, **kwargs):
