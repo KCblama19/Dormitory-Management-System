@@ -1,0 +1,15 @@
+{% if route == "floor" or route == "bed" %}
+    {% if record.status == "ACTIVE" or record.status == "AVAILABLE" %}
+        {% include "includes/status.html" with label=record.get_status_display tone="success" only %}
+    {% elif record.status == "MAINTENANCE" %}
+        {% include "includes/status.html" with label=record.get_status_display tone="warning" only %}
+    {% else %}
+        {% include "includes/status.html" with label=record.get_status_display tone="neutral" only %}
+    {% endif %}
+{% elif route != "room" %}
+    {% if record.is_active %}
+        {% include "includes/status.html" with label="Active" tone="success" only %}
+    {% else %}
+        {% include "includes/status.html" with label="Inactive" tone="neutral" only %}
+    {% endif %}
+{% endif %}

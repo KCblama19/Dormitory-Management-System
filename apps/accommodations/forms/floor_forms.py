@@ -32,14 +32,6 @@ class CreateFloorForm(StyledFormMixin, forms.Form):
         required=False,
     )
 
-    restriction_note = forms.CharField(
-        required=False,
-        max_length=255,
-        widget=forms.Textarea(attrs={"rows": 3}),
-    )
-
-    is_restricted = forms.BooleanField(required=False)
-
 
 class FloorForm(StyledFormMixin, forms.ModelForm):
     """
@@ -76,7 +68,6 @@ class ChangeFloorGenderForm(StyledFormMixin, forms.Form):
 
 class FloorRestrictionForm(StyledFormMixin, forms.Form):
     restriction_note = forms.CharField(
-        required=False,
         max_length=255,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
@@ -85,5 +76,4 @@ class FloorRestrictionForm(StyledFormMixin, forms.Form):
 class FloorBedConfigurationForm(StyledFormMixin, forms.Form):
     bed_configuration = forms.ModelChoiceField(
         queryset=BedConfiguration.objects.active(),
-        required=False,
     )

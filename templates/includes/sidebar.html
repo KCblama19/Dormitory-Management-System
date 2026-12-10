@@ -251,6 +251,26 @@
 {% endif %}
 
 
+{% if workspace_nav.accommodation %}
+    <section class="dms-nav-group" aria-label="Accommodation">
+        <p class="dms-nav-heading">Accommodation</p>
+        {% for link in workspace_nav.accommodation %}
+            <a
+                href="{{ link.url }}"
+                class="dms-nav-link"
+                {% if link.current %}
+                    aria-current="page"
+                {% elif link.active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi {{ link.icon }}" aria-hidden="true"></i>
+                <span>{{ link.label }}</span>
+            </a>
+        {% endfor %}
+    </section>
+{% endif %}
+
 <!-- Institutional configuration. -->
 
 {% if workspace_nav.show_academic_years or workspace_nav.show_universities %}

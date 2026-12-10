@@ -19,6 +19,7 @@ class CampusForm(StyledFormMixin, forms.ModelForm):
             "city",
             "province",
             "country",
+            "timezone",
             "description",
         )
         widgets = {

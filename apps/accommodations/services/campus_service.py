@@ -1,5 +1,6 @@
 from typing import Any
 
+from django.conf import settings
 from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -164,6 +165,7 @@ class CampusService:
         province: str = "",
         country=None,
         description: str = "",
+        timezone: str | None = None,
     ) -> Campus:
         """
         Create a campus under an existing active University.
@@ -224,6 +226,7 @@ class CampusService:
             province=values["province"],
             country=country,
             description=values["description"],
+            timezone=timezone if timezone is not None else settings.TIME_ZONE,
             is_active=True,
         )
 
@@ -247,6 +250,7 @@ class CampusService:
         province: str = "",
         country=None,
         description: str = "",
+        timezone: str | None = None,
     ) -> Campus:
         """
         Update descriptive and location fields.
@@ -310,6 +314,16 @@ class CampusService:
         campus.province = values["province"]
         campus.country = country
         campus.description = values["description"]
+        if timezone is not None and timezone != campus.timezone:
+            from apps.assignments.services.commitment_queries import (
+                campus_has_unresolved_commitments,
+            )
+
+            if campus_has_unresolved_commitments(campus_id=campus.pk):
+                raise ConflictError(
+                    "Resolve housing commitments before changing the campus timezone."
+                )
+            campus.timezone = timezone
 
         return CampusService._save_campus(campus)
 

@@ -45,6 +45,13 @@
 
         {% endif %}
 
+        {% for url, label in ancestors %}
+            <li class="dms-breadcrumb-item">
+                <i class="bi bi-chevron-right dms-breadcrumb-separator" aria-hidden="true"></i>
+                <a href="{{ url }}" class="dms-breadcrumb-link">{{ label }}</a>
+            </li>
+        {% endfor %}
+
         {% if current_label %}
 
             <li

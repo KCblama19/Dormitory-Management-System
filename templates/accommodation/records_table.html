@@ -1,0 +1,62 @@
+{% if page %}
+    {% if show_commitments %}
+        <p class="px-3 pt-3 small text-muted">
+            Bed condition describes the physical inventory. Reservation, occupancy and booking holds are shown separately.
+        </p>
+    {% endif %}
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Accommodation records">
+        <table class="table table-hover dms-table mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Record</th>
+                    {% if route != "room" %}<th scope="col">Status</th>{% endif %}
+                    {% if show_commitments %}
+                        <th scope="col">Reservation</th>
+                        <th scope="col">Occupancy</th>
+                        <th scope="col">Booking hold</th>
+                    {% else %}
+                        <th scope="col">Details</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for record in page %}
+                    <tr>
+                        <th scope="row">
+                            <a href="{% url detail_route record.pk %}" class="dms-table-primary">
+                                {{ record }}
+                            </a>
+                        </th>
+                        {% if route != "room" %}
+                            <td>{% include "accommodation/status.html" %}</td>
+                        {% endif %}
+                        {% if show_commitments %}
+                            <td>{{ record.reserved|yesno:"Reserved,None" }}</td>
+                            <td>{{ record.occupied|yesno:"Checked in,None" }}</td>
+                            <td>{{ record.held|yesno:"Open,None" }}</td>
+                        {% else %}
+                            <td>
+                                {% if route == "campus" %}
+                                    {{ record.university.name }} · {{ record.timezone }}
+                                {% elif route == "building" %}
+                                    {{ record.code }} · {{ record.campus.name }}
+                                {% elif route == "floor" %}
+                                    {{ record.max_rooms_per_floor }} rooms permitted
+                                    {% if record.is_restricted %} · Restricted{% endif %}
+                                {% elif route == "room" %}
+                                    {{ record.effective_bed_configuration }}
+                                {% elif route == "bed" %}
+                                    Position {{ record.position }}
+                                {% elif route == "bed-configuration" %}
+                                    {{ record.bed_count }} bed{{ record.bed_count|pluralize }} per room
+                                {% endif %}
+                            </td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    {% include "includes/empty_state.html" with title="No records found" description="Change the filters or add a record if creation is available." icon="bi-buildings" only %}
+{% endif %}

@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from django import template
 from django.template import Context
+from django.urls import reverse
 
 from apps.core.policies.base import BasePolicy
 from apps.core.policies import (
@@ -57,7 +58,45 @@ def get_workspace_navigation(context: Context) -> dict:
 
     staff_self_route = current_view == "profiles:staff-self"
 
+    admin = AccommodationPolicy.is_global_admin(actor)
+    assigned_building = AccommodationPolicy.managed_building(actor)
+    accommodation_links = []
+
+    if admin:
+        accommodation_links.extend([
+            ("Campuses", "campus-list", "campus-", "bi-geo-alt", ()),
+            ("Buildings", "building-list", "building-", "bi-building", ()),
+        ])
+    elif AccommodationPolicy.can_view_building(actor, assigned_building):
+        accommodation_links.append((
+            "My building", "building-detail", "building-", "bi-building", (assigned_building.pk,),
+        ))
+
+    if accommodation_links:
+        accommodation_links.extend([
+            ("Floors", "floor-list", "floor-", "bi-layers", ()),
+            ("Rooms", "room-list", "room-", "bi-door-closed", ()),
+            ("Beds", "bed-list", "bed-", "bi-grid", ()),
+        ])
+
+    if AccommodationPolicy.can_view_bed_configurations(actor):
+        accommodation_links.append((
+            "Bed configurations", "bed-configuration-list", "bed-configuration-", "bi-sliders", (),
+        ))
+
+    accommodation = []
+    for label, route, prefix, icon, args in accommodation_links:
+        name = f"accommodation:{route}"
+        accommodation.append({
+            "label": label,
+            "url": reverse(name, args=args),
+            "icon": icon,
+            "active": current_view.startswith(f"accommodation:{prefix}"),
+            "current": current_view == name,
+        })
+
     navigation = {
+        "accommodation": accommodation,
         "role_label": "Limited workspace",
         "building": None,
         "is_overview": current_view == "accounts:dashboard",
@@ -208,7 +247,7 @@ def get_workspace_navigation(context: Context) -> dict:
     return navigation
 
 @register.simple_tag
-def get_workspace_date(building=None) -> dict:
+def get_workspace_date(building=None, campus=None) -> dict:
     """
     Prepare the current date for the workspace topbar.
 
@@ -233,8 +272,10 @@ def get_workspace_date(building=None) -> dict:
 
     # Building-level operations should display dates using
     # the local calendar of the associated campus.
-    if building is not None:
+    if not campus and building is not None:
         campus = getattr(building, "campus", None)
+
+    if campus is not None:
         campus_timezone = getattr(campus, "timezone", None)
 
         if campus_timezone:
@@ -319,3 +360,8 @@ def history_page_url(
     parameters[page_parameter] = str(page_number)
 
     return f"?{parameters.urlencode()}#{section_id}" 
+
+
+@register.simple_tag
+def can_view_accommodation_building(actor, building):
+    return building is not None and AccommodationPolicy.can_view_building(actor, building)

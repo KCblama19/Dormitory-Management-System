@@ -440,9 +440,9 @@ class RoomService:
         Ensure that the Floor is operational before creating a Room.
         """
 
-        if floor.status != Floor.FloorStatus.ACTIVE:
+        if floor.status != Floor.FloorStatus.ACTIVE or not floor.building.is_active:
             raise ValidationError(
-                "Rooms can only be created on active floors."
+                "Rooms can only be created on an active floor in an active building."
             )
 
     # ---------------------------------------------------------
@@ -543,6 +543,23 @@ class RoomService:
 
         return room
 
+    MAX_ROOMS_PER_REQUEST = 10
+
+    @classmethod
+    @transaction.atomic
+    def generate_rooms(cls, *, actor, floor, count, bed_configuration_override=None):
+        """Allocate a bounded batch and roll back every room if creation fails."""
+        if type(count) is not int or not 1 <= count <= cls.MAX_ROOMS_PER_REQUEST:
+            raise ValidationError(f"Enter a room count from 1 to {cls.MAX_ROOMS_PER_REQUEST}.")
+
+        return [
+            cls.create_room(
+                actor=actor, floor=floor,
+                bed_configuration_override=bed_configuration_override,
+            )
+            for _ in range(count)
+        ]
+
     # ---------------------------------------------------------
     # ROOM UPDATE
     # ---------------------------------------------------------
@@ -638,7 +655,7 @@ class RoomService:
             room_id
         )
 
-        if not AccommodationPolicy.can_manage_room_operations(
+        if not AccommodationPolicy.can_update_room(
             actor,
             locked_room,
         ):
@@ -692,7 +709,7 @@ class RoomService:
             room_id
         )
 
-        if not AccommodationPolicy.can_manage_room_operations(
+        if not AccommodationPolicy.can_update_room(
             actor,
             locked_room,
         ):

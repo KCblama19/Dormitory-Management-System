@@ -31,7 +31,7 @@ from apps.core.exceptions import (
 
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
-    floor_has_active_assignments,
+    floor_has_housing_commitments,
 )
 
 
@@ -541,9 +541,9 @@ class FloorService:
                 "You do not have permission to deactivate this floor."
             )
 
-        if floor_has_active_assignments(floor_id=floor.pk):
+        if floor_has_housing_commitments(floor_id=floor.pk):
             raise ConflictError(
-                "This floor has reservations or checked-in students."
+                "This floor has reservations, checked-in stays, or booking holds."
             )
 
         floor.status = Floor.FloorStatus.INACTIVE
@@ -560,9 +560,9 @@ class FloorService:
                 "You do not have permission to set this floor for maintenance."
             )
 
-        if floor_has_active_assignments(floor_id=floor.pk):
+        if floor_has_housing_commitments(floor_id=floor.pk):
             raise ConflictError(
-                "Resolve this floor's reservations and checked-in stays "
+                "Resolve this floor's reservations, checked-in stays, and booking holds "
                 "before placing it into maintenance."
             )
 
@@ -588,14 +588,26 @@ class FloorService:
         if not isinstance(note, str) or not note.strip():
             raise ValidationError("A restriction note is required.")
 
-        if not floor.is_restricted and floor_has_active_assignments(floor_id=floor.pk):
+        if not floor.is_restricted and floor_has_housing_commitments(floor_id=floor.pk):
             raise ConflictError(
-                "Resolve this floor's reservations and checked-in stays "
+                "Resolve this floor's reservations, checked-in stays, and booking holds "
                 "before applying a restriction."
             )
 
         floor.is_restricted = True
         floor.restriction_note = note.strip()
+        return cls._save_floor(floor)
+
+    @classmethod
+    @transaction.atomic
+    def remove_restriction(cls, actor, floor):
+        """Clear the restriction while preserving the floor's operational status."""
+        floor = cls._get_locked_floor(floor)
+        if not AccommodationPolicy.can_remove_floor_restriction(actor, floor):
+            raise PermissionDenied("You do not have permission to clear this restriction.")
+
+        floor.is_restricted = False
+        floor.restriction_note = ""
         return cls._save_floor(floor)
 
     # ---------------------------------------------------------

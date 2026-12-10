@@ -1,0 +1,71 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% if record %}
+        {% include "includes/breadcrumbs.html" with parent_label=record parent_url=cancel_url current_label=title only %}
+    {% else %}
+        {% include "includes/breadcrumbs.html" with current_label=title only %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            {% if description %}<p class="dms-page-description">{{ description }}</p>{% endif %}
+        </div>
+    </header>
+
+    <div class="dms-form-shell">
+        <form method="post" class="dms-panel">
+            {% csrf_token %}
+            {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+            <section class="dms-form-section" aria-label="{{ title }}">
+                {% if record %}<p class="fw-semibold">{{ record }}</p>{% endif %}
+                {% include "includes/form_errors.html" with form=form only %}
+                {% if impact %}
+                    <h2 class="fs-5">Configuration impact</h2>
+                    <p>{{ impact.new_configuration }} will be the room override.</p>
+                    <p>Physical beds now: {{ impact.current_physical_bed_count }}. Target limit: {{ impact.target_bed_count }}.</p>
+                    {% if impact.requires_expansion %}
+                        <p>Missing positions within the target limit are created or restored.</p>
+                    {% elif impact.requires_reduction %}
+                        <p>The following beds will be retired and kept in the inventory history.</p>
+                        <ul>
+                            {% for bed in impact.excess_beds %}
+                                <li>{{ bed.code }} · {{ bed.get_status_display }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p>The existing bed records stay in place.</p>
+                    {% endif %}
+                    {% if impact.blocked %}
+                        <p class="alert alert-warning">Resolve reservations, checked-in stays or open holds on the affected beds before reducing capacity.</p>
+                    {% endif %}
+                    <input type="hidden" name="target_configuration" value="{{ impact.new_configuration.pk }}">
+                    <input type="hidden" name="review" value="{{ review }}">
+                {% else %}
+                    <div class="dms-form-grid">
+                        {% for field in form.visible_fields %}
+                            {% include "includes/form_field.html" with field=field only %}
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </section>
+
+            <div class="dms-form-actions">
+                <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+                {% if impact and not impact.blocked %}
+                    <button type="submit" class="btn btn-primary">Confirm reconfiguration</button>
+                {% elif not impact %}
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                {% endif %}
+                {% if impact %}
+                    <a href="{{ request.path }}" class="btn btn-outline-primary">Change selection</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+{% endblock %}

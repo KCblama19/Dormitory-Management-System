@@ -5,7 +5,7 @@ from apps.core.exceptions import PermissionDenied
 
 class AccommodationMigrationPolicy(BasePolicy):
     
-    @staticmethod
+    @classmethod
     def can_migrate_room(
         cls, actor, room
     ):

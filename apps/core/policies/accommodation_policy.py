@@ -354,39 +354,20 @@ class AccommodationPolicy(BasePolicy):
 
     @classmethod
     def can_view_bed_configurations(cls, actor):
-        return cls.is_staff_account(actor) or cls.is_global_admin(actor)
-
-    @classmethod
-    def can_create_bed_configuration(cls, actor, building):
-        """
-        Bed configurations affect accommodation capacity and are
-        configuration-level operations.
-        """
-        return (
-            cls.is_global_admin(actor)
-            or cls.is_building_manager(actor, building)
+        return cls.is_global_admin(actor) or cls.can_view_building(
+            actor, cls.managed_building(actor),
         )
 
     @classmethod
-    def can_update_bed_configuration(cls, actor, building, configuration):
-        if cls.is_global_admin(actor):
-            return configuration is not None
-
-        return cls.manages_building(actor, building)
+    def can_create_bed_configuration(cls, actor):
+        return cls.is_global_admin(actor)
 
     @classmethod
-    def can_activate_bed_configuration(cls, actor, building, configuration):
-        if cls.is_global_admin(actor):
-            return configuration is not None
+    def can_update_bed_configuration(cls, actor, configuration):
+        return configuration is not None and cls.is_global_admin(actor)
 
-        return cls.manages_building(actor, building)
-
-    @classmethod
-    def can_deactivate_bed_configuration(cls, actor, configuration):
-        if cls.is_global_admin(actor):
-            return configuration is not None
-
-        return cls.is_building_manager(actor)
+    can_activate_bed_configuration = can_update_bed_configuration
+    can_deactivate_bed_configuration = can_update_bed_configuration
 
     # =========================================================
     # Bed

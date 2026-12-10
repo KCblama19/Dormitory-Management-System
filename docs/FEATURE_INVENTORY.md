@@ -1,6 +1,6 @@
 # Dormitory Management System — Frontend Functional Inventory
 
-**Status:** Phase 2 system-level audit, initial living inventory.  
+**Status:** Living workflow inventory with Phase 7 accommodation coverage.
 **Branch:** `feature/frontend-rebuild`  
 **Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
 **Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
@@ -16,19 +16,19 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Accounts — public | Landing, login, POST logout, three-stage account claim | Review current pages, secure next redirect, claim state and error handling; verify actual claim redirect. |
 | Accounts — admin | Individual provisioning and account claim for students and staff | Bulk profile import uses the same provisioning and claim services. |
 | Profiles — bulk import | Global administrator CSV/XLSX mapping, durable preview and confirmation, PostgreSQL worker, owner-scoped reports and encrypted credential receipts, and import history | Run the worker and payload cleanup commands with a dedicated credential key. See [Bulk profile import operations](BULK_PROFILE_IMPORT.md). |
-| University | Model, forms, service, views and admin files present; no URLconf | Inspect intended institution scope and actual operations before adding routes. |
+| University | Directory, create, edit, activate, deactivate and guarded delete | Global administrators can open the campus directory filtered to a university. |
 | Academic years | List, create, update, activate, deactivate, set current | Administrators manage academic years and their status. |
 | Student profiles | Directory, provisioning, own profile, profile corrections, admission, eligibility and account lifecycle | Profile readiness links to authorized management or read-only sections. Student ID belongs to Student. |
 | Staff profiles | Directory, provisioning, own profile, corrections, role and building responsibility, lifecycle | Administrators manage institutional roles and transfers. Managers' delegated operations are building-scoped. Staff ID belongs to Staff. |
 | Academic catalog | Degree, department, major and program management | Dedicated administrator routes and forms preserve referenced academic records. |
 | Enrollments | Directory, detail, creation, corrections, lifecycle, primary designation and progression | Administrators can start from a student profile. Students can open and review their own current and historical enrollment records. |
 | Campus placement | Directory, detail, creation, transfer, end and actual arrival | Administrators can start from a student profile. Students can review their own current and historical placements. |
-| Accommodation — campus | List, create, detail, update, activate, deactivate | Build templates; verify university selection and timezone. |
-| Accommodation — building | List, create, detail, update, activate, deactivate | Build templates; verify configuration, population/gender policy, strategy and grace period. |
-| Accommodation — floor | List, create, detail, update, activate, deactivate, maintenance, set/remove restriction, set/remove bed configuration | Build list/detail/form and operation confirmations. |
-| Accommodation — room | List, create, detail, set/remove bed configuration | Build templates; inspect generation and operational-status capabilities. |
-| Accommodation — bed | List, create, detail, change position, available, maintenance, out of service, restore | Build templates; inspect generation and inventory constraints. |
-| Accommodation — bed configuration | List, create, detail, update, activate, deactivate | Build templates; verify inheritance and configuration changes. |
+| Accommodation — campus | Filtered directory, detail, create, edit, activate and deactivate | Global admin only. Campus timezone uses IANA names and changes are blocked while housing commitments are unresolved. |
+| Accommodation — building | Directory, detail, create, consolidated edit, activate and deactivate | Managers configure their assigned building. Workers see their own inventory. Allocation strategy is displayed from the building record. |
+| Accommodation — floor | Directory, detail, create, edit, status, restrictions and configuration overrides | Clearing restrictions preserves floor status. Action-specific permissions apply. |
+| Accommodation — room | Directory, detail, single creation, atomic generation of up to 10 rooms, reviewed reconfiguration and clearing overrides | Room creation generates physical beds. Reconfiguration identifies excess beds and protects commitments. Inherited limit changes retain physical beds. |
+| Accommodation — bed | Directory, detail, add when a position is free, position update and operational status | Inventory distinguishes physical condition, reservation, occupancy and booking hold. Restore applies to out-of-service beds. Retired beds can return through reviewed room expansion. |
+| Accommodation — bed configuration | Directory, detail, create, edit, activate and deactivate | Global administrators own catalog mutations. Active building workers can read the catalog, and managers can select active local overrides. |
 | Allocation | List/detail, automatic individual/group, recommended prepare/refresh/confirm, manual prepare/revise/approve, reject/cancel, withdraw member | Build queue, details and strategy-specific forms; verify actor scope, capacity and concurrency. |
 | Assignment | List/detail, check-in, reservation cancellation, extension request/decision, checkout request/decision, eligibility decision, termination | Build current/history views and status-specific operations; verify deadlines and authorization. |
 | Transfer | Request, decide, complete, request cancellation, cancel | Integrate within assignment detail and operational queues; verify source/destination state. |
@@ -38,6 +38,15 @@ This is an evidence-based starting point, not a claim that every workflow works.
 | Booking periods | List, create, update by building | Build period management; inspect open/close and lifecycle semantics. |
 | Dashboard | One authenticated route; no role-specific context in supplied view | Build four policy-scoped workspaces after modules provide real data. |
 | Core | Shared policies, locking, forms, exceptions; no independent UI | Reuse existing implementations; test security and concurrency boundaries. |
+
+### Phase 7 operating boundaries
+
+- Start at **Institution → Universities** and use the campus count link. Follow campus → building → floor → room → bed. Set up an active bed configuration before adding a building. Building workers start at **Accommodation → My building**.
+- Existing campus, building and floor lifecycle services protect references. Physical hierarchy records have no permanent-delete workflow. The university's guarded delete remains available.
+- A configuration sets a per-room limit. Current physical count comes from non-retired beds. Changing inherited limits keeps physical inventory in place. To expand or retire beds, review the impact on an individual room.
+- Building allocation strategy is displayed from the existing model. Grace days belong to allocation and assignment records. Student-specific eligibility and bookability are outside this management inventory.
+- Browser checks used fictional PostgreSQL data. At 1440 px the admin created a room from its floor and inspected both generated beds. A manager saw an over-capacity error with the entered count retained. At 390 px a staff member opened, dismissed and confirmed a floor maintenance dialog by keyboard and button, then inspected the horizontally scrollable bed table.
+- Phase 7 provides shared directory, record, form and inventory templates in `templates/accommodation/`. The original missing-template audit below records the historical baseline for other areas.
 
 ## 3. Template inventory
 
@@ -82,7 +91,7 @@ Legend: **Present** = listed in tracked root templates; **Pending** = absent fro
 
 Phase 6.12 verification on PostgreSQL passed 1,141 Profiles tests and 1,239 full regression tests. Django's system check and migration consistency check passed.
 
-### Accommodations
+### Accommodations at the initial audit
 
 | Template path (relative to `templates/`) | Status |
 |---|---|

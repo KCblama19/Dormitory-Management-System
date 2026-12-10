@@ -1,3 +1,306 @@
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from threading import Barrier
 
-# Create your tests here.
+from django.db import connection, connections
+from django.test import TestCase, TransactionTestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
+from apps.accommodations.services.room_service import RoomService
+from apps.bookings.models.booking_models import (
+    BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
+)
+from apps.core.exceptions import DomainError
+from apps.core.models.gender_model import Gender
+from apps.profiles.staff.models.staff_models import Staff
+from apps.profiles.student.models.student_models import Student
+from apps.university.models import University
+
+
+def accommodation_url(name, record=None):
+    return reverse(f"accommodation:{name}", args=[record.pk] if record else None)
+
+
+def make_hierarchy():
+    university = University.objects.create(name="Fictional University", code="FICTION")
+    campus = Campus.objects.create(
+        university=university, name="River Campus", code="RIVER", country="CN",
+        timezone="Asia/Shanghai",
+    )
+    configuration = BedConfiguration.objects.create(name="Twin", bed_count=2)
+    building = Building.objects.create(
+        campus=campus, name="Birch Hall", code="BIRCH", building_number="11",
+        student_population=Building.StudentPopulation.INTERNATIONAL,
+        gender_policy=Building.GenderPolicy.MIXED,
+        max_floors=4, default_bed_configuration=configuration,
+    )
+    return Floor.objects.create(building=building, floor_number=1, max_rooms_per_floor=3)
+
+
+class HierarchyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="phase7-admin@example.test", password="TestFixturesOnly123!")
+        cls.floor = make_hierarchy()
+        cls.building = cls.floor.building
+        cls.configuration = cls.building.default_bed_configuration
+        cls.room = RoomService.create_room(actor=cls.admin, floor=cls.floor)
+        cls.bed = cls.room.beds.get(position=1)
+        cls.other_building = Building.objects.create(
+            campus=cls.building.campus, name="Cedar Hall", code="CEDAR", building_number="12",
+            student_population=cls.building.student_population,
+            gender_policy=cls.building.gender_policy,
+            max_floors=4, default_bed_configuration=cls.configuration,
+        )
+        cls.other_floor = Floor.objects.create(
+            building=cls.other_building, floor_number=1, max_rooms_per_floor=3,
+        )
+        cls.other_room = RoomService.create_room(actor=cls.admin, floor=cls.other_floor)
+
+    def make_staff(self, identifier, role=Staff.Role.BUILDING_STAFF, status=Staff.Status.ACTIVE):
+        user = User.objects.create_staff(date_of_birth=date(1990, 1, 1))
+        user.is_claimed = True
+        user.save(update_fields=["is_claimed"])
+        gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        Staff.objects.create(
+            user=user, staff_id=identifier, first_name="Test", last_name="Worker",
+            gender=gender, building=self.building, role=role, status=status,
+        )
+        return user
+
+    def post_and_follow(self, name, values, record=None, *, namespace="accommodation"):
+        url = reverse(f"{namespace}:{name}", args=[record.pk] if record else None)
+        response = self.client.post(url, values)
+        self.assertEqual(response.status_code, 302, getattr(response, "context", None))
+        self.assertEqual(self.client.get(response.url).status_code, 200)
+
+    def test_admin_creates_hierarchy_from_university_through_generated_beds(self):
+        self.client.force_login(self.admin)
+        self.post_and_follow("university-create", {
+            "name": "Phase Seven University", "code": "PSEVEN", "website": "",
+        }, namespace="university")
+        university = University.objects.get(code="PSEVEN")
+        self.post_and_follow("campus-create", {
+            "university": university.pk, "name": "Garden Campus", "code": "GARDEN",
+            "address": "College Road", "postal_code": "", "city": "Taiyuan",
+            "province": "Shanxi", "country": "CN", "timezone": "Asia/Shanghai",
+        })
+        campus = university.campuses.get()
+        self.assertContains(self.client.get(accommodation_url("campus-list"), {
+            "university": university.pk, "status": "active", "q": "Garden",
+        }), campus.name)
+        self.assertNotContains(self.client.get(accommodation_url("campus-list"), {
+            "university": university.pk,
+        }), self.building.campus.name)
+        self.post_and_follow("bed-configuration-create", {"name": "Triple", "bed_count": 3})
+        configuration = BedConfiguration.objects.get(name="Triple")
+        self.post_and_follow("building-create", {
+            "campus": campus.pk, "name": "Maple Hall", "code": "MAPLE",
+            "building_number": "13", "student_population": self.building.student_population,
+            "gender_policy": self.building.gender_policy, "max_floors": 2,
+            "default_bed_configuration": configuration.pk,
+        })
+        building = campus.buildings.get()
+        self.post_and_follow("floor-create", {"building": building.pk, "max_rooms_per_floor": 2})
+        floor = building.floors.get()
+        response = self.client.get(accommodation_url("room-create"), {"floor": floor.pk})
+        self.assertEqual(response.context["form"].initial["floor"], floor.pk)
+        self.post_and_follow("room-create", {"floor": floor.pk})
+        room = floor.rooms.get()
+        self.assertEqual(list(room.beds.values_list("position", flat=True)), [1, 2, 3])
+        self.assertContains(self.client.get(accommodation_url("room-detail", room)), "Booking hold")
+        self.assertContains(self.client.get(accommodation_url("bed-detail", room.beds.first())), "Position")
+
+    def test_scope_and_forged_write(self):
+        manager = self.make_staff("TESTMGR", Staff.Role.BUILDING_MANAGER)
+        self.client.force_login(manager)
+        self.assertContains(self.client.get(accommodation_url("building-list")), "My building")
+        self.assertNotContains(self.client.get(accommodation_url("building-list")), "Cedar Hall")
+        self.assertNotContains(self.client.get(accommodation_url("room-list")), self.other_room.full_code)
+        for name, record in (
+            ("building-update", self.other_building),
+            ("floor-remove-restriction", self.other_floor),
+            ("room-set-bed-configuration", self.other_room),
+            ("bed-set-maintenance", self.other_room.beds.first()),
+        ):
+            with self.subTest(name=name):
+                url = accommodation_url(name, record)
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.assertEqual(self.client.post(url).status_code, 404)
+        response = self.client.post(accommodation_url("room-create"), {"floor": self.other_floor.pk})
+        self.assertTrue(response.context["form"].has_error("floor", "invalid_choice"))
+        self.assertEqual(self.other_floor.rooms.count(), 1)
+        self.post_and_follow("floor-update", {"max_rooms_per_floor": 4}, self.floor)
+        self.assertEqual(Floor.objects.get(pk=self.floor.pk).max_rooms_per_floor, 4)
+
+    def test_anonymous_and_ineligible_staff_and_students(self):
+        url = accommodation_url("building-list")
+        self.assertRedirects(self.client.get(url), f"{reverse('accounts:login')}?next={url}")
+        accounts = (
+            User.objects.create_student(date_of_birth=date(2000, 1, 1)),
+            User.objects.create_staff(date_of_birth=date(1990, 1, 1)),
+            self.make_staff("INACTIVE", status=Staff.Status.INACTIVE),
+            self.make_staff("UNKNOWN", role="CAMPUS_STAFF"),
+        )
+        for account in accounts:
+            account.is_claimed = True
+            account.save(update_fields=["is_claimed"])
+            self.client.force_login(account)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.get(accommodation_url("bed-configuration-list")).status_code, 403)
+
+    def test_staff_operational_permissions_and_floor_status_preservation(self):
+        self.client.force_login(self.make_staff("OPERATOR"))
+        for name, obj in (
+            ("floor-create", None), ("floor-update", self.floor), ("floor-activate", self.floor),
+            ("bed-update-position", self.bed), ("bed-configuration-update", self.configuration),
+            ("bed-configuration-create", None), ("bed-configuration-activate", self.configuration),
+            ("bed-configuration-deactivate", self.configuration),
+        ):
+            with self.subTest(name=name):
+                url = accommodation_url(name, obj)
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url).status_code, 403)
+
+        self.post_and_follow("floor-set-restriction", {"restriction_note": "Repairs"}, self.floor)
+        self.post_and_follow("floor-maintenance", {}, self.floor)
+        self.post_and_follow("floor-remove-restriction", {}, self.floor)
+        self.floor.refresh_from_db()
+        self.assertFalse(self.floor.is_restricted)
+        self.assertFalse(self.floor.restriction_note)
+        self.assertEqual(self.floor.status, Floor.FloorStatus.MAINTENANCE)
+        confirmation = self.client.get(accommodation_url("bed-set-maintenance", self.bed))
+        self.assertContains(confirmation, "Confirm change")
+        self.bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.AVAILABLE)
+        self.post_and_follow("bed-set-maintenance", {}, self.bed)
+        self.bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.MAINTENANCE)
+
+    def test_catalog_protects_referenced_configurations(self):
+        self.client.force_login(self.admin)
+        for route, data in (
+            ("bed-configuration-deactivate", {}),
+            ("bed-configuration-update", {"name": "Twin", "bed_count": 1}),
+        ):
+            response = self.client.post(accommodation_url(route, self.configuration), data)
+            self.assertTrue(response.context["form"].non_field_errors())
+        self.configuration.refresh_from_db()
+        self.assertTrue(self.configuration.is_active)
+        self.assertEqual(self.configuration.bed_count, 2)
+
+    def test_reconfiguration_reviews_and_preserves_retired_bed_records(self):
+        self.client.force_login(self.make_staff("ROOMMGR", Staff.Role.BUILDING_MANAGER))
+        target = BedConfiguration.objects.create(name="Single", bed_count=1)
+        url = accommodation_url("room-set-bed-configuration", self.room)
+        selection = {"target_configuration": target.pk}
+        review = self.client.post(url, selection)
+        excess_bed = self.room.beds.get(position=2)
+        self.assertContains(review, excess_bed.code)
+        self.assertEqual(Bed.objects.get(pk=excess_bed.pk).status, Bed.Status.AVAILABLE)
+        confirmation = {**selection, "review": review.context["review"]}
+        self.assertRedirects(self.client.post(url, confirmation), accommodation_url("room-detail", self.room))
+        excess_bed.refresh_from_db()
+        self.assertEqual(excess_bed.status, Bed.Status.RETIRED)
+        for route in ("bed-set-maintenance", "bed-set-available", "bed-restore"):
+            response = self.client.post(accommodation_url(route, excess_bed))
+            self.assertTrue(response.context["form"].non_field_errors())
+        stale = self.client.post(url, confirmation)
+        self.assertContains(stale, "inventory changed")
+
+        selection = {"target_configuration": self.configuration.pk}
+        review = self.client.post(url, selection)
+        self.assertRedirects(
+            self.client.post(url, {**selection, "review": review.context["review"]}),
+            accommodation_url("room-detail", self.room),
+        )
+        excess_bed.refresh_from_db()
+        self.assertEqual(excess_bed.status, Bed.Status.AVAILABLE)
+
+    def test_open_booking_hold_blocks_retirement_and_maintenance(self):
+        self.client.force_login(self.admin)
+        bed = self.room.beds.get(position=2)
+        gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        student = Student.objects.create(
+            user=User.objects.create_student(date_of_birth=date(2000, 1, 1)),
+            student_id="TESTHOLD", first_name="Fictional", last_name="Student",
+            gender=gender, nationality="CN",
+        )
+        now = timezone.now()
+        period = BookingPeriod.objects.create(
+            building=self.building, name="Test booking window",
+            opens_at=now - timedelta(days=1), closes_at=now + timedelta(days=1),
+        )
+        booking = BookingRequest.objects.create(
+            applicant=student, room=self.room, period=period,
+            planned_check_in=now.date(), expires_at=now + timedelta(hours=1),
+        )
+        participant = BookingParticipant.objects.create(booking=booking, student=student)
+        target = BedConfiguration.objects.create(name="Single", bed_count=1)
+        room_url = accommodation_url("room-set-bed-configuration", self.room)
+        selection = {"target_configuration": target.pk}
+        review = self.client.post(room_url, selection)
+        BookingHold.objects.create(participant=participant, bed=bed)
+
+        response = self.client.post(room_url, {**selection, "review": review.context["review"]})
+        self.assertContains(response, "booking holds")
+        response = self.client.post(accommodation_url("bed-set-maintenance", bed))
+        self.assertContains(response, "open booking hold")
+        response = self.client.post(accommodation_url("floor-maintenance", self.floor))
+        self.assertContains(response, "booking holds")
+        bed.refresh_from_db()
+        self.assertEqual(bed.status, Bed.Status.AVAILABLE)
+        self.assertNotContains(self.client.get(accommodation_url("bed-detail", bed)), student.full_name)
+
+    def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
+        self.client.force_login(self.admin)
+        url = accommodation_url("room-generate")
+        for count in (0, 11, 3):
+            response = self.client.post(url, {"floor": self.floor.pk, "count": count})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.context["form"].errors)
+        self.assertEqual(self.floor.rooms.count(), 1)
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 2)
+        response = self.client.post(accommodation_url("bed-update-position", self.bed), {"position": 99})
+        self.assertTrue(response.context["form"].non_field_errors())
+        self.assertEqual(Bed.objects.get(pk=self.bed.pk).position, 1)
+
+    def test_batch_creates_rooms_and_beds_together(self):
+        self.client.force_login(self.admin)
+        self.post_and_follow("room-generate", {"floor": self.floor.pk, "count": 2})
+        self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), [1, 2, 3])
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
+
+
+class ConcurrentRoomGenerationTests(TransactionTestCase):
+    def test_competing_batches_allocate_unique_positions_and_roll_back_loser(self):
+        self.assertEqual(connection.vendor, "postgresql")
+        actor = User.objects.create_superuser(email="phase7-concurrency@example.test", password="TestFixturesOnly123!")
+        floor = make_hierarchy()
+        start = Barrier(2, timeout=5)
+
+        def create_batch():
+            try:
+                with connections["default"].cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                start.wait()
+                try:
+                    rooms = RoomService.generate_rooms(actor=actor, floor=floor, count=2)
+                except DomainError as error:
+                    return error.message
+                return [room.position for room in rooms]
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            requests = [executor.submit(create_batch) for _ in range(2)]
+            results = [request.result(timeout=20) for request in requests]
+
+        self.assertIn([1, 2], results)
+        self.assertEqual(sum(isinstance(result, str) for result in results), 1)
+        self.assertEqual(list(Room.objects.filter(floor=floor).values_list("position", flat=True)), [1, 2])
+        self.assertEqual(Bed.objects.for_floor(floor).count(), 4)

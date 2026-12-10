@@ -1,0 +1,105 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with parent_label=directory_label parent_url=directory_url ancestors=parents current_label=title only %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            {% include "accommodation/status.html" %}
+            {% if description %}
+                <p class="dms-page-description mt-2">{{ description }}</p>
+            {% endif %}
+        </div>
+        <div class="dms-page-actions flex-wrap">
+            {% for url, label, confirmation in actions %}
+                {% if confirmation %}
+                    <a
+                        href="{{ url }}"
+                        class="btn btn-outline-secondary"
+                        data-bs-toggle="modal"
+                        data-bs-target="#accommodation-action-{{ forloop.counter }}"
+                    >
+                        {{ label }}
+                    </a>
+                {% else %}
+                    <a href="{{ url }}" class="btn btn-outline-secondary">{{ label }}</a>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </header>
+
+    {% for url, label, confirmation in actions %}
+        {% if confirmation %}
+            <div
+                class="modal fade"
+                id="accommodation-action-{{ forloop.counter }}"
+                tabindex="-1"
+                aria-labelledby="accommodation-action-title-{{ forloop.counter }}"
+                aria-hidden="true"
+            >
+                <div class="modal-dialog modal-dialog-centered">
+                    <form method="post" action="{{ url }}" class="modal-content">
+                        {% csrf_token %}
+                        <div class="modal-header">
+                            <h2 class="modal-title fs-5" id="accommodation-action-title-{{ forloop.counter }}">
+                                {{ label }}
+                            </h2>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="mb-0">{{ record }}</p>
+                            {% if route == "room" %}
+                                <p class="mb-0 mt-2">Existing physical beds are retained.</p>
+                            {% endif %}
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                                Cancel
+                            </button>
+                            <button type="submit" class="btn btn-primary">Confirm change</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+    {% endfor %}
+
+    <section class="dms-panel mb-4" aria-labelledby="record-details">
+        <div class="dms-panel-header">
+            <h2 class="dms-panel-title" id="record-details">Record details</h2>
+        </div>
+        <dl class="row g-3 p-3 mb-0">
+            {% for label, value in facts %}
+                {% include "includes/detail_field.html" with label=label value=value only %}
+            {% endfor %}
+        </dl>
+    </section>
+
+    {% if children %}
+        <section class="dms-panel" aria-labelledby="child-records">
+            <div class="dms-panel-header flex-wrap gap-2">
+                <h2 class="dms-panel-title" id="child-records">{{ children.label }}</h2>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ children.directory }}" class="btn btn-outline-secondary">Browse {{ children.label|lower }}</a>
+                    {% if children.extra %}
+                        <a href="{{ children.extra }}" class="btn btn-outline-primary">Generate rooms</a>
+                    {% endif %}
+                    {% if children.create %}
+                        <a href="{{ children.create }}" class="btn btn-primary">{{ children.create_label }}</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% if children.route == "bed" %}
+                {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route show_commitments=True %}
+            {% else %}
+                {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route %}
+            {% endif %}
+            {% include "includes/pagination.html" with page_obj=children.page %}
+        </section>
+    {% endif %}
+{% endblock %}

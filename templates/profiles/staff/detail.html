@@ -74,7 +74,7 @@
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/staff/includes/building_responsibility.html" with staff_member=staff_member can_manage_staff_responsibility=can_manage_staff_responsibility only %}
+                    {% include "profiles/staff/includes/building_responsibility.html" with staff_member=staff_member actor=request.user can_manage_staff_responsibility=can_manage_staff_responsibility only %}
                 </div>
 
                 <div class="col-12 col-xl-6">
