@@ -1,5 +1,13 @@
 # CampusDorm visual system
 
+## V7 accommodation discovery and bookings
+
+Discovery uses a dated search and a three-track building grid. Navy top borders, green availability badges and paired metric wells distinguish each card. Counts cover compatible rooms across the eligible building results. The card action preserves the planned date and exact building ID.
+
+Booking uses a numbered selection rail and a right-side summary on desktop. The summary follows the viewport when its full height fits. On small screens it follows the room list, and room links jump to it. A navy outline and a text label identify the selected room. Anonymous capacity tiles express counts, and the booking service determines the exact beds.
+
+Booking queues use the shared tabs, filter toolbar and table. Group consent comes from the submitted participant snapshot. Temporary holds use contextual bed labels and recorded acquisition and closure times in the existing booking ticket. The booking status and linked assignment communicate the actual outcome. [V7 design and verification](V7_BOOKING_ROOMMATE_DESIGN.md)
+
 ## V6 allocation, assignment and booking tickets
 
 Housing directories group the search, filters, table and result count into one surface. Record identity combines a readable primary label with campus and building context. Status pills carry the actual lifecycle label. Queue and Current have independent meanings, while History includes all scoped records.

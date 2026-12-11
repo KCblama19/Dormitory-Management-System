@@ -1,6 +1,5 @@
 {% extends "layouts/workspace.html" %}
 {% load workspace_tags %}
-{% load tz %}
 
 {% block title %}Booking reviews{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -11,23 +10,33 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">Booking reviews</h1>
-            <p class="dms-page-description">{{ building.name }} · {{ building.campus }} · {{ building.campus.timezone|timezone_offset }}</p>
+            <p class="dms-page-description">{{ building.name }} · {{ building.campus.name }}</p>
         </div>
         <div class="dms-page-actions">
+            {% if can_choose_building %}<a href="{% url 'bookings:staff_booking_entry' %}" class="btn btn-outline-secondary">Change building</a>{% endif %}
             <a href="{% url 'bookings:staff_booking_period_list' building.pk %}" class="btn btn-outline-secondary">Booking periods</a>
         </div>
     </header>
     {% include "bookings/includes/tabs.html" with filter_label="Booking review views" %}
-    {% if bookings %}
-        <div class="dms-panel table-responsive">
+    <section class="dms-panel" aria-label="Building bookings">
+        <form method="get" class="dms-form-section booking-filter" aria-label="Filter bookings">
+            <input type="hidden" name="section" value="{{ section }}">
+            {% for field in filters %}
+                <div data-enhanced-select>{% include "includes/form_field.html" with field=field only %}</div>
+            {% endfor %}
+            <button type="submit" class="btn btn-primary">Apply filters</button>
+            <a class="btn btn-outline-secondary" href="?section={{ section }}">Clear filters</a>
+        </form>
+        <div class="table-responsive">
             <table class="table dms-table" aria-label="Building bookings">
                 <thead>
                     <tr>
                         <th scope="col">Applicant</th>
                         <th scope="col">Room</th>
+                        <th scope="col">Group consent</th>
                         <th scope="col">Status</th>
                         <th scope="col">Planned check-in</th>
-                        <th scope="col">Stored deadline</th>
+                        <th scope="col">{% if section == "history" %}Closed{% elif section == "consent" %}Response deadline{% else %}Hold deadline{% endif %}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -35,19 +44,20 @@
                         <tr>
                             <th scope="row">
                                 <a data-record-drawer href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ booking.applicant.full_name }}</a>
-                                <div class="small text-muted">{% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}</div>
+                                <div class="small text-muted">{{ booking.applicant.student_id }} · {% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}</div>
                             </th>
-                            <td>{{ booking.room }}</td>
+                            <td>{{ booking.room.full_code }}<div class="small text-muted">{{ booking.period.name }}</div></td>
+                            <td>{% if booking.roommate_group_id %}{{ booking.consent_accepted }} of {{ booking.participant_total }} accepted{% else %}—{% endif %}</td>
                             <td>{% include "bookings/includes/status.html" %}</td>
                             <td>{{ booking.planned_check_in }}</td>
-                            <td>{{ booking.expires_at|timezone:building.campus.timezone }}</td>
+                            <td>{% if booking.closed_at %}{% format_campus_arrival booking.closed_at building.campus %}{% else %}{% format_campus_arrival booking.expires_at building.campus %}{% endif %}</td>
                         </tr>
+                    {% empty %}
+                        <tr><td colspan="6">No bookings match this view.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
         {% include "includes/pagination.html" %}
-    {% else %}
-        {% include "includes/empty_state.html" with title="No bookings in this queue" only %}
-    {% endif %}
+    </section>
 {% endblock %}

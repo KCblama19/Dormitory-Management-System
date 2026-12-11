@@ -1,0 +1,53 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}Find accommodation{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:student_booking_list" as list_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Bookings" parent_url=list_url current_label="Find accommodation" only %}
+{% endblock %}
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <p class="booking-eyebrow">Student portal</p>
+            <h1 class="dms-page-title">Find accommodation</h1>
+            <p class="dms-page-description">{% if is_group %}See buildings with rooms that fit your roommate group on the planned check-in date.{% else %}See buildings with rooms that match your eligibility and planned check-in.{% endif %}</p>
+        </div>
+        <div class="dms-page-actions">
+            <a class="btn btn-primary" href="{% querystring selection %}"><i class="bi bi-door-open me-1" aria-hidden="true"></i>Start booking</a>
+        </div>
+    </header>
+    <form method="get" class="dms-panel dms-form-section mb-3">
+        <input type="hidden" name="stage" value="discover">
+        <div class="booking-filter">
+            {% for field in discovery %}
+                <div data-enhanced-select>{% include "includes/form_field.html" with field=field only %}</div>
+            {% endfor %}
+            <button class="btn btn-primary" type="submit">Find buildings</button>
+        </div>
+        <p class="text-muted mt-2 mb-0">Campus eligibility follows your placement on the planned check-in date.</p>
+    </form>
+    {% if discovery_valid and page_obj.object_list %}
+        <div class="booking-building-grid">
+            {% for building in page_obj %}
+                <article class="dms-panel booking-building-card">
+                    <div class="booking-option-heading">
+                        <h2 class="h5 mb-0">{{ building.name }}</h2>
+                        <span class="dms-status" data-tone="success">{{ building.available_places }} available</span>
+                    </div>
+                    <p class="text-muted mb-0"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ building.campus.name }}</p>
+                    <dl class="booking-card-metrics">
+                        <div><dt>Available beds</dt><dd>{{ building.available_places }}</dd></div>
+                        <div><dt>Operational beds</dt><dd>{{ building.operational_places }}</dd></div>
+                    </dl>
+                    <p class="small text-muted mb-0">Capacity in {{ building.compatible_rooms }} compatible room{{ building.compatible_rooms|pluralize }}</p>
+                    <a class="btn btn-primary mt-auto" href="{% querystring selection building_id=building.pk %}" aria-label="Select rooms at {{ building.name }}, {{ building.campus.name }}">Select rooms</a>
+                </article>
+            {% endfor %}
+        </div>
+        {% include "includes/pagination.html" %}
+        <p class="dms-panel booking-discovery-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Availability reflects the time of your search. Only room capacity is shown to students browsing.</p>
+    {% elif discovery_valid %}
+        {% include "includes/empty_state.html" with title="No compatible buildings" description="Try a different date or building name. Results require an eligible placement, an open period and available space." only %}
+    {% else %}
+        {% include "includes/empty_state.html" with title="Start with your check-in date" description="Search to see eligible buildings and their available capacity." icon="bi-calendar3" only %}
+    {% endif %}
+{% endblock %}

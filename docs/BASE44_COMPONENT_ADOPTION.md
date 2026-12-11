@@ -1,5 +1,17 @@
 # CampusDorm V2 component adoption
 
+## V7 adoption
+
+| Shared component | V7 consumers |
+| --- | --- |
+| Page header, form fields, statuses and pagination | Discovery, room selection, roommate rosters, student bookings, building review queue and booking periods |
+| Enhanced native single-select | Administrator building chooser, building and group selection, booking period and staff filters, and existing proposal fields |
+| Booking mode links, step sections and review summary | Individual and group selection with Django GET and POST |
+| Compact directory and contextual record labels | Student history, consent queue, holds in staff details and review forms |
+| Left record drawer and canonical detail | Student and staff booking lists, with bound operations on dedicated forms |
+
+[V7 reference comparison and verification](V7_BOOKING_ROOMMATE_DESIGN.md)
+
 ## V6 adoption
 
 | Component | Consumers |

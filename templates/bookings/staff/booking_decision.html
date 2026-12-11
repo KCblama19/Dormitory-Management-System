@@ -1,5 +1,5 @@
 {% extends "layouts/workspace.html" %}
-{% load workspace_tags %}
+{% load workspace_tags housing_labels %}
 
 {% block title %}{{ heading }}{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -14,6 +14,8 @@
             <p class="dms-page-description">{{ booking.applicant.full_name }} · {{ building.name }} · {{ booking.room }}</p>
         </div>
     </header>
+    <div class="booking-layout">
+    <div>
     <section class="dms-panel dms-form-section mb-3" aria-label="Booking and proposal">
         <p>Planned check-in {{ booking.planned_check_in }} · {{ building.campus.timezone|timezone_offset }}</p>
         {% if booking.allocation_request %}
@@ -26,15 +28,19 @@
             <p>Current building strategy {{ building.get_allocation_strategy_display }}</p>
         {% endif %}
         {% if group_confirmation %}
-            <h2 class="h5">Proposed reservations</h2>
+            <h2 class="h5">Proposed bed assignments</h2>
+            <p>Confirm to create reservations for the entire group.</p>
             <ul class="mb-0">
                 {% for member in proposed_members %}
-                    <li>{{ member.student.full_name }} · {{ member.assigned_bed }}</li>
+                    <li>{{ member.student.full_name }} · {{ member.assigned_bed|housing_bed }}</li>
                 {% endfor %}
             </ul>
         {% elif proposed_bed %}
-            <p class="mb-0">Proposed bed {{ proposed_bed }}</p>
+            <p>Confirm to create the reservation for {{ proposed_bed|housing_bed }}.</p>
         {% endif %}
     </section>
+    {% include "bookings/includes/booking_holds.html" %}
+    </div>
     {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label=heading %}
+    </div>
 {% endblock %}

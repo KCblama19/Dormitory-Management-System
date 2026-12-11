@@ -8,17 +8,8 @@
             <p class="dms-page-description">Choose a building to review bookings or manage its booking periods.</p>
         </div>
     </header>
-    <section class="dms-panel dms-form-section" aria-label="Buildings">
-        <ul class="list-group list-group-flush">
-            {% for building in buildings %}
-                <li class="list-group-item">
-                    <a href="{% url 'bookings:staff_booking_queue' building.pk %}">{{ building.name }}</a>
-                    <span class="text-muted"> · {{ building.campus }}</span>
-                </li>
-            {% empty %}
-                <li class="list-group-item">No buildings are configured.</li>
-            {% endfor %}
-        </ul>
-        {% include "includes/pagination.html" %}
-    </section>
+    <form method="get" class="dms-panel dms-form-section booking-filter" aria-label="Find a building">
+        <div data-enhanced-select>{% include "includes/form_field.html" with field=form.building_id only %}</div>
+        <button type="submit" class="btn btn-primary">Open booking queue</button>
+    </form>
 {% endblock %}

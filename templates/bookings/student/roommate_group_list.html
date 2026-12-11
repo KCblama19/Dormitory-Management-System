@@ -19,12 +19,9 @@
         </div>
 
         <div class="dms-page-actions">
-            {% if groups %}
-                <a href="{% url 'bookings:student_group_booking_create' %}" class="btn btn-outline-secondary">Book with roommates</a>
-            {% endif %}
             <a href="{{ create_url }}" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Create roommate group
+                Add roommate group
             </a>
         </div>
     </header>
@@ -40,9 +37,10 @@
                     <thead>
                         <tr>
                             <th scope="col">Group name</th>
+                            <th scope="col">Organizer</th>
                             <th scope="col" class="text-end">Members</th>
                             <th scope="col">Created</th>
-                            <th scope="col" class="d-none d-sm-table-cell">Actions</th>
+                            <th scope="col">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -53,13 +51,20 @@
                                     <a href="{{ edit_url }}" class="dms-table-primary text-break text-decoration-underline">
                                         {{ group.name }}
                                     </a>
+                                    {% if group.has_live_booking %}<div class="small text-muted">Edits apply to future bookings</div>{% endif %}
                                 </th>
+                                <td>{{ group.organizer.full_name }}</td>
                                 <td class="text-end">{{ group.member_count }}</td>
                                 <td class="text-nowrap">{{ group.created_at|date:"M j, Y" }}</td>
-                                <td class="d-none d-sm-table-cell">
-                                    {% with label="Edit "|add:group.name %}
-                                        {% include "includes/record_action.html" with action_url=edit_url label=label icon="bi-pencil" only %}
-                                    {% endwith %}
+                                <td>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <a href="{{ edit_url }}" class="btn btn-sm btn-outline-secondary" aria-label="Edit {{ group.name }}">Edit</a>
+                                        {% if not group.has_live_booking %}
+                                            <a class="btn btn-sm btn-outline-primary" href="{% url 'bookings:student_group_booking_create' %}?group_id={{ group.pk }}">Book with roommates</a>
+                                        {% else %}
+                                            <a class="btn btn-sm btn-outline-primary" href="{% url 'bookings:student_booking_list' %}">My bookings</a>
+                                        {% endif %}
+                                    </div>
                                 </td>
                             </tr>
                         {% endfor %}

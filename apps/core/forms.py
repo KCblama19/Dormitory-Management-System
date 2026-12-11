@@ -29,7 +29,7 @@ class StyledFormMixin:
                 existing = widget.attrs.get("class", "")
                 widget.attrs["class"] = f"{existing} form-select".strip()
 
-            else:
+            elif not isinstance(widget, forms.RadioSelect):
                 existing = widget.attrs.get("class", "")
                 widget.attrs["class"] = f"{existing} form-control".strip()
 

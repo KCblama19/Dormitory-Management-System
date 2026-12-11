@@ -1,6 +1,6 @@
 <nav class="dms-summary-strip mb-3" aria-label="{{ filter_label }}">
     {% for value, label in filter_labels.items %}
-        <a href="?section={{ value }}" class="dms-summary-item"
+        <a href="{% querystring section=value page=None %}" class="dms-summary-item"
            {% if section == value %}aria-current="page"{% endif %}>
             {{ label }}
         </a>
