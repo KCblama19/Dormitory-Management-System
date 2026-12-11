@@ -15,10 +15,15 @@
         <p class="alert alert-danger" role="alert">{{ error }}</p>
     {% endif %}
     {% if in_progress %}
-        <div class="alert alert-info">
-            A profile import worker must be running to process this batch.
-            <a href="{% url 'profiles:import-detail' batch.pk %}">Refresh progress</a>
-        </div>
+        <section class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <h2 class="dms-panel-title">{{ batch.get_status_display }}</h2>
+                <p class="mb-0">A profile import worker must be running to process this batch.</p>
+            </div>
+            <a class="btn btn-outline-secondary" href="{% url 'profiles:import-detail' batch.pk %}">
+                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Refresh progress
+            </a>
+        </section>
     {% endif %}
     <section class="dms-panel p-3 p-md-4 mb-3" aria-labelledby="batch-summary">
         <h2 class="h5" id="batch-summary">Batch summary</h2>

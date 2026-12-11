@@ -1,5 +1,15 @@
 # CampusDorm visual system
 
+## V4 People and academic records
+
+Use one directory surface for the filter toolbar, table, result count, and paging. Lead with the person's name and show the institutional ID and registered email when available. Keep operational states separate and display their source labels. A filtered empty directory retains the columns and offers Reset.
+
+Use **Add**, **Edit**, and **Save** with the shared plus, pencil, and save icons when the page or dialog supplies the object. Give repeated row actions an accessible name that includes the record. Keep explicit verbs for lifecycle operations, credential delivery, and import confirmation.
+
+Ordinary People and catalog forms share their field partials between standalone pages and Bootstrap dialogs. Wide dialogs use three student columns or two staff columns, then reflow to a single mobile column. The form body scrolls independently of the title and footer. Present institutional facts in a read-only disclosure below the editable fields. A server rejection reopens the bound form with field errors in its originating workspace. Provisioning submits directly to its existing protected receipt.
+
+Profiles use a shared identity header and a compact section index beside the details on desktop. Narrow views keep those same anchor links in a wrapping row. Academic and campus records use the shared facts and history panels. Bulk import retains the six-stage desktop progress rail and uses a compact current-step card on narrow screens. See the [V4 implementation report](V4_PEOPLE_ACADEMIC_DESIGN.md).
+
 V1 applies to the authenticated workspace. The reference is the twelve-image CampusDorm package. The implementation uses the Phase 12 Django views, policies, forms and services for live data and actions.
 
 ## Shared styles

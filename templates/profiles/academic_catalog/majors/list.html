@@ -24,16 +24,16 @@
         </div>
 
         <div class="dms-page-actions">
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" data-workspace-dialog aria-haspopup="dialog" aria-label="Add major" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Add major
+                Add
             </a>
         </div>
 
     </header>
 
 
-    <section class="dms-panel" aria-labelledby="major-heading">
+    <section class="dms-panel dms-directory-panel" aria-labelledby="major-heading">
 
         <div class="dms-panel-header">
             <div>
@@ -89,7 +89,7 @@
 
         {% if majors %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="major-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -173,7 +173,7 @@
 
                                         {% url 'profiles:major-update' major.pk as action_url %}
                                         {% with label="Edit "|add:major.name %}
-                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" only %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" workspace_dialog=True only %}
                                         {% endwith %}
 
                                         {% if major.is_active %}
@@ -278,5 +278,7 @@
         </p>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

@@ -188,6 +188,22 @@ a.dms-summary-item:hover {
     box-shadow: var(--dms-control-shadow);
 }
 .dms-panel > .dms-filter-bar { margin: 10px; }
+.dms-directory-panel > .dms-filter-bar {
+    margin: 0;
+    padding: var(--dms-space-3) var(--dms-space-4);
+    border: 0;
+    border-bottom: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg) var(--dms-radius-lg) 0 0;
+    box-shadow: none;
+}
+.dms-directory-panel .dms-table tbody :is(td, th) { padding-block: var(--dms-space-3); }
+.dms-directory-panel .dms-table :is(.dms-table-primary, .dms-table-secondary) { overflow-wrap: anywhere; }
+.dms-directory-panel .dms-empty-state { padding-block: clamp(2rem, 5vw, 4rem); }
+@media (min-width: 1200px) {
+    .dms-directory-panel > .dms-filter-bar > .dms-form-field:not(.dms-directory-search, .dms-filter-quiet-label) {
+        flex-basis: 116px;
+    }
+}
 .dms-filter-bar > .dms-form-field { flex: 1 1 170px; min-width: 0; }
 .dms-filter-bar > .dms-directory-search { flex: 4 1 210px; min-width: 0; }
 .dms-filter-bar .dms-form-field > label { font-size: var(--dms-text-xs); }
@@ -545,6 +561,7 @@ a.dms-table-primary:hover {
     margin-bottom: var(--dms-space-1);
 
     font-size: var(--dms-text-base);
+    font-weight: var(--dms-weight-semibold);
 }
 
 .dms-workflow-progress-meta {
@@ -640,6 +657,20 @@ a.dms-table-primary:hover {
     font-size: var(--dms-text-sm);
 }
 
+.dms-workflow-compact {
+    display: grid;
+    gap: var(--dms-space-2);
+    padding: var(--dms-space-3);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+    background: var(--dms-surface);
+}
+
+.dms-workflow-compact .dms-workflow-progress-bar { margin: 0; }
+
+.dms-workflow-stage { min-width: 0; }
+.dms-workflow-stage > .dms-form-shell { max-width: none; }
+
 /* Native progress element showing the current step position. */
 
 .dms-workflow-progress-bar {
@@ -692,6 +723,37 @@ a.dms-table-primary:hover {
     min-width: 0;
 }
 
+.dms-profile-content [id] {
+    scroll-margin-block-start: 5rem;
+}
+
+.dms-profile-avatar {
+    display: grid;
+    flex: 0 0 3.25rem;
+    height: 3.25rem;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--dms-primary);
+    background: var(--dms-primary-soft);
+    font-size: 1.125rem;
+    font-weight: var(--dms-weight-semibold);
+}
+
+.dms-profile-identity > .border-top { background: var(--dms-surface-subtle); }
+.dms-record-summary { border-inline-start: 3px solid var(--dms-primary); }
+
+.dms-record-reference {
+    padding: var(--dms-space-3) var(--dms-space-4);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+    background: var(--dms-surface-subtle);
+}
+
+.dms-record-reference > summary { font-weight: var(--dms-weight-semibold); }
+.dms-record-reference > dl { margin-top: var(--dms-space-3); }
+.dms-form-section + .dms-record-reference { margin: 0 var(--dms-space-4) var(--dms-space-4); }
+.dms-record-dialog .dms-form-section + .dms-record-reference { margin: 0; }
+
 .dms-profile-navigation {
     min-width: 0;
     align-self: start;
@@ -699,7 +761,7 @@ a.dms-table-primary:hover {
 
 .dms-profile-navigation .nav-link {
     border-radius: var(--dms-radius-md);
-    padding: 0.75rem;
+    padding: 0.625rem 0.75rem;
     transition: background-color 150ms ease;
 }
 
@@ -711,9 +773,9 @@ a.dms-table-primary:hover {
 /* Place section navigation beside the profile on desktop.
    Smaller screens retain the existing horizontal navigation. */
 
-@media (min-width: 1200px) {
+@media (min-width: 992px) {
     .dms-profile-layout {
-        grid-template-columns: 220px minmax(0, 1fr);
+        grid-template-columns: 11rem minmax(0, 1fr);
     }
 
     .dms-profile-navigation .nav-link {
@@ -976,7 +1038,26 @@ a.dms-table-primary:hover {
 .dms-workspace-dialog .modal-body { padding-block: 8px 16px; }
 .dms-workspace-dialog .modal-header, .dms-workspace-dialog .modal-footer { border: 0; }
 .dms-workspace-dialog .modal-xl { --bs-modal-width: 896px; }
-.dms-workspace-dialog .modal-dialog:not(.modal-xl) { --bs-modal-width: 520px; }
+.dms-workspace-dialog:not(.dms-record-dialog) .modal-dialog:not(.modal-xl) { --bs-modal-width: 520px; }
+.dms-record-dialog .dms-dialog-staff { --bs-modal-width: 700px; }
+.dms-record-dialog .dms-dialog-student { --bs-modal-width: 880px; }
+.dms-record-dialog .dms-dialog-compact { --bs-modal-width: 620px; }
+.dms-record-dialog .modal-body { overscroll-behavior: contain; }
+.dms-record-dialog .dms-form-section { padding: 0 0 var(--dms-space-4); }
+.dms-record-dialog .dms-form-section + .dms-form-section {
+    padding-top: var(--dms-space-4);
+    border-top: 1px solid var(--dms-border);
+}
+.dms-record-dialog .modal-footer { border-top: 1px solid var(--dms-border); }
+
+@media (min-width: 768px) {
+    .dms-dialog-student .dms-form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 575.98px) {
+    .dms-record-dialog .modal-dialog { margin: 0.5rem; }
+    .dms-record-dialog .modal-dialog-scrollable { height: calc(100% - 1rem); }
+}
 
 .dms-feedback[data-enhanced] { position: fixed; z-index: 1040; }
 .dms-feedback:empty { display: none; }

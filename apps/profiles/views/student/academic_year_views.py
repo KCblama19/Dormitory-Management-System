@@ -11,6 +11,8 @@ from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 
@@ -52,10 +54,12 @@ class AcademicYearListView(AcademicYearAdminMixin, ListView):
         )
 
 
-class AcademicYearFormView(AcademicYearAdminMixin, FormView):
+class AcademicYearFormView(ProfileFormDialogMixin, AcademicYearAdminMixin, FormView):
     """Render an academic year form and delegate persistence to the service."""
 
     form_class = AcademicYearDetailsForm
+    dialog_directory = "profiles:academic-year-list"
+    dialog_size = "compact"
     template_name = "profiles/academic_year/form.html"
     success_url = reverse_lazy("profiles:academic-year-list")
     success_message = "Academic year saved successfully."

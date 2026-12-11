@@ -32,9 +32,9 @@
 
         <div class="dms-page-actions">
 
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" data-workspace-dialog aria-haspopup="dialog" aria-label="Add program" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Add program
+                Add
             </a>
 
         </div>
@@ -43,7 +43,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="program-heading"
     >
 
@@ -119,7 +119,7 @@
 
         {% if programs %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="program-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -292,7 +292,7 @@
 
                                         {% url 'profiles:program-update' program.pk as action_url %}
                                         {% with label="Edit "|add:program.name %}
-                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" only %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" workspace_dialog=True only %}
                                         {% endwith %}
 
 
@@ -409,5 +409,7 @@
         </p>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

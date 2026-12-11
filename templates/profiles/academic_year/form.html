@@ -38,60 +38,7 @@
 
             {% csrf_token %}
 
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="academic-year-details-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="academic-year-details-heading">
-                        Academic year details
-                    </h2>
-
-                    <p>
-                        Define the calendar period used for
-                        institutional academic records.
-                    </p>
-
-                </div>
-
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.start_date only %}
-
-                    {% include "includes/form_field.html" with field=form.end_date only %}
-
-                </div>
-
-
-                <div class="d-flex align-items-start gap-2 mt-4 text-muted small">
-
-                    <i
-                        class="bi bi-info-circle"
-                        aria-hidden="true"
-                    ></i>
-
-                    <p class="mb-0">
-                        Academic year status is managed separately
-                        from calendar details.
-                    </p>
-
-                </div>
-
-            </section>
-
+            {% include "profiles/academic_year/form_fields.html" %}
 
             <div class="dms-form-actions">
 
@@ -102,11 +49,7 @@
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary">
-
-                    Save academic year
-
-                </button>
+                {% include "includes/save_button.html" only %}
 
             </div>
 

@@ -1,6 +1,7 @@
 """Integration and query-performance tests for the staff directory."""
 
 from datetime import date
+from urllib.parse import urlencode
 from unittest.mock import patch
 from dataclasses import asdict
 
@@ -179,6 +180,37 @@ class StaffDirectoryTests(TestCase):
 
     def setUp(self):
         self.list_url = reverse("profiles:staff-list")
+
+    def test_staff_edit_dialog_checks_building_scope_and_returns_with_filters(self):
+        origin = self.list_url + "?q=Grace&page=1"
+        edit = reverse("profiles:staff-update", args=[self.staff_member.pk])
+        url = f"{edit}?{urlencode({'dialog_origin': origin})}"
+        data = {
+            "workspace-dialog-first_name": "Grace",
+            "workspace-dialog-last_name": "Harper",
+            "workspace-dialog-gender": self.gender.pk,
+        }
+
+        self.client.force_login(self.other_manager.user)
+        self.assertEqual(self.client.get(url, HTTP_X_WORKSPACE_DIALOG="1").status_code, 404)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+
+        self.client.force_login(self.manager.user)
+        self.assertTemplateUsed(self.client.get(edit), "profiles/staff/edit.html")
+        fragment = self.client.get(url, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertTemplateUsed(fragment, "includes/workspace_form_dialog.html")
+        self.assertContains(fragment, f'<option value="{self.gender.pk}" selected>Male</option>', html=True)
+        response = self.client.post(url, data)
+        self.assertRedirects(response, origin)
+        self.staff_member.refresh_from_db()
+        self.assertEqual(self.staff_member.last_name, "Harper")
+        self.assertEqual(self.staff_member.building, self.building)
+
+        untrusted = f"{edit}?{urlencode({'dialog_origin': '//example.test/'})}"
+        self.assertTemplateUsed(
+            self.client.get(untrusted, HTTP_X_WORKSPACE_DIALOG="1"),
+            "profiles/staff/edit.html",
+        )
 
     def assert_matching_staff(self, filters, expected):
         response = self.client.get(self.list_url, filters)
@@ -2423,5 +2455,4 @@ class StaffDirectoryTests(TestCase):
 
         self.assertFalse(
             User.objects.filter(pk=user_pk).exists()
-        ) 
-                     
+        )

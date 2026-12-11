@@ -57,7 +57,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="enrollment-directory-heading"
     >
 
@@ -125,7 +125,7 @@
 
         {% if enrollments %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="enrollment-directory-heading">
 
                 <table
                     class="table table-hover dms-table"

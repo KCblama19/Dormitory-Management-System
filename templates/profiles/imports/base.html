@@ -19,14 +19,18 @@
     </header>
     <div{% if stage %} class="dms-workflow-layout"{% endif %}>
         {% if stage %}
-            <div class="d-none d-md-block">
+            <div class="d-none d-lg-block">
                 {% include "includes/workflow_progress.html" with progress_title="Import progress" current_step=current_step steps=steps only %}
             </div>
-            <p class="d-md-none mb-0 small text-muted" aria-label="Import progress">
-                Step {{ current_step }} of {{ steps|length }} &middot; <strong>{{ stage }}</strong>
-            </p>
+            <section class="dms-workflow-compact d-lg-none" aria-label="Import progress">
+                <p class="mb-0 small text-muted">
+                    Step {{ current_step }} of {{ steps|length }} &middot; <strong>{{ stage }}</strong>
+                </p>
+                <progress class="dms-workflow-progress-bar" value="{{ current_step }}"
+                          max="{{ steps|length }}" aria-label="Current workflow step position"></progress>
+            </section>
         {% endif %}
-        <div>
+        <div class="dms-workflow-stage">
             {% block import_content %}{% endblock %}
         </div>
     </div>

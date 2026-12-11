@@ -15,6 +15,8 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
@@ -34,6 +36,7 @@ from apps.profiles.student.services.student_service import StudentService
 
 from apps.profiles.provisioning.views import (
     credential_management_context,
+    render_credential_receipt,
 )
 
 
@@ -210,6 +213,7 @@ class StudentListView(StudentAdminMixin, ListView):
         context = super().get_context_data(**kwargs)
 
         context["filter_form"] = self.filter_form
+        context["can_edit_students"] = StudentPolicy.can_manage_student(self.request.user, None)
 
         context["search_term"] = (
             self.filter_form.cleaned_data.get("q", "")
@@ -617,6 +621,8 @@ class StudentFormMixin:
                 form.add_error(None, exc.message)
             return self.form_invalid(form)
 
+        if self.dialog_origin:
+            return redirect(self.dialog_origin)
         return redirect("profiles:student-detail", pk=student.pk)
 
     def save_student(self, form: BaseForm) -> Student:
@@ -625,14 +631,16 @@ class StudentFormMixin:
 
 
 @method_decorator(never_cache, name="dispatch")
-class StudentCreateView(StudentAdminMixin, FormView):
+class StudentCreateView(ProfileFormDialogMixin, StudentAdminMixin, FormView):
     """Provision a complete student identity through one web form."""
 
+    dialog_directory = "profiles:student-list"
+    dialog_size = "student"
     template_name = "profiles/students/provision.html"
     form_class = StudentProvisioningForm
 
     extra_context = {
-        "title": "Provision student",
+        "title": "Add student",
     }
 
     def test_func(self) -> bool:
@@ -676,37 +684,21 @@ class StudentCreateView(StudentAdminMixin, FormView):
 
             return self.form_invalid(form)
 
-        response = render(
-            self.request,
-            "profiles/provisioning/receipt.html",
-            {
-                "title": "Student provisioned successfully",
-                "profile_type": "Student",
-                "full_name": result.profile.full_name,
-                "institutional_id": result.profile.student_id,
-                "temporary_password": result.temporary_password,
-                "profile_url": reverse(
-                    "profiles:student-detail",
-                    kwargs={"pk": result.profile.pk},
-                ),
-                "provision_url": reverse(
-                    "profiles:student-create",
-                ),
-            },
-        )
+        return render_credential_receipt(self.request, result=result)
 
-        # A credential-bearing response must not be cached or indexed.
-        # The never_cache decorator also applies to the entire view.
-        response["Referrer-Policy"] = "no-referrer"
-        response["X-Robots-Tag"] = "noindex, nofollow"
 
-        return response
 
-class StudentUpdateView(StudentObjectMixin,StudentFormMixin,
+class StudentUpdateView(
+    ProfileFormDialogMixin,
+    StudentObjectMixin,
+    StudentFormMixin,
     UpdateView,
 ):
     """Edit the permitted fields of an authorized student profile."""
 
+    dialog_directory = "profiles:student-list"
+    dialog_size = "student"
+    dialog_detail = "profiles:student-detail"
     template_name = "profiles/students/edit.html"
     form_class = EditStudentProfileForm
 

@@ -1,0 +1,109 @@
+{% for hidden in form.hidden_fields %}
+    {{ hidden }}
+{% endfor %}
+
+<!-- Editable personal information -->
+
+<section
+    class="dms-form-section"
+    aria-labelledby="personal-details-heading"
+>
+
+    <div class="dms-form-section-heading">
+
+        <h2 id="personal-details-heading">
+            Personal details
+        </h2>
+
+        <p>
+            Keep the student's personal information
+            accurate and up to date.
+        </p>
+
+    </div>
+
+    {% include "includes/form_errors.html" with form=form only %}
+
+    <div class="dms-form-grid">
+
+        {% if can_change_nationality %}
+
+            {% include "includes/form_field.html" with field=form.first_name only %}
+
+            {% include "includes/form_field.html" with field=form.last_name only %}
+
+            {% include "includes/form_field.html" with field=form.middle_name only %}
+
+            {% include "includes/form_field.html" with field=form.nationality full_width=True only %}
+
+        {% endif %}
+
+        {% include "includes/form_field.html" with field=form.bio full_width=True only %}
+
+    </div>
+
+    {% if not can_manage_student %}
+
+        <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
+
+            <i
+                class="bi bi-lock"
+                aria-hidden="true"
+            ></i>
+
+            <p class="mb-0">
+                Contact your university administrator
+                if your institutional identity,
+                nationality or other protected
+                information requires correction.
+            </p>
+
+        </div>
+
+    {% else %}
+
+        <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
+
+            <i
+                class="bi bi-info-circle"
+                aria-hidden="true"
+            ></i>
+
+            <p class="mb-0">
+                Personal information changes do not
+                directly modify admission, account
+                or housing eligibility statuses.
+                Use the corresponding administrative
+                operations to manage those states.
+            </p>
+
+        </div>
+
+    {% endif %}
+
+</section>
+
+<details class="dms-record-reference">
+    <summary>Institutional identity</summary>
+    <dl class="row g-3 mb-0">
+
+        {% include "includes/detail_field.html" with label="Student ID" value=student.student_id only %}
+
+        {% include "includes/detail_field.html" with label="Gender" value=student.gender.name only %}
+
+        {% include "includes/detail_field.html" with label="Date of birth" value=student.user.date_of_birth|date:"j F Y" only %}
+
+        {% if not can_change_nationality %}
+
+            {% include "includes/detail_field.html" with label="First name" value=student.first_name only %}
+
+            {% include "includes/detail_field.html" with label="Middle name" value=student.middle_name|default:"Not provided" only %}
+
+            {% include "includes/detail_field.html" with label="Last name" value=student.last_name only %}
+
+            {% include "includes/detail_field.html" with label="Nationality" value=student.nationality.name only %}
+
+        {% endif %}
+
+    </dl>
+</details>

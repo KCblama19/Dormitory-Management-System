@@ -139,8 +139,28 @@ if (dialogHost && window.bootstrap) {
         if (!dialog) return false;
         const modal = bootstrap.Modal.getOrCreateInstance(dialog);
         dialog.addEventListener("shown.bs.modal", () => {
-            dialog.querySelector("[aria-invalid=true], .modal-body input:not([type=hidden]), .modal-footer .btn")?.focus();
+            const target = dialog.querySelector("[data-form-error]") ||
+                dialog.querySelector("[aria-invalid=true]") ||
+                dialog.querySelector(".modal-body input:not([type=hidden]), .modal-body select, .modal-body textarea") ||
+                dialog.querySelector(".modal-footer .btn");
+            target?.focus();
         }, {once: true});
+        dialog.addEventListener("keydown", event => {
+            if (event.key !== "Tab") return;
+            const controls = [...dialog.querySelectorAll(
+                "a[href], button, input, select, textarea, summary, [tabindex]"
+            )].filter(control => control.tabIndex >= 0 && !control.matches(":disabled") &&
+                control.getClientRects().length && getComputedStyle(control).visibility === "visible");
+            const first = controls[0];
+            const last = controls.at(-1);
+            if (event.shiftKey && event.target === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && event.target === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
         dialog.addEventListener("hidden.bs.modal", () => {
             modal.dispose();
             dialog.remove();
@@ -148,6 +168,7 @@ if (dialogHost && window.bootstrap) {
             else location.replace(dialogHost.dataset.fallbackUrl);
         }, {once: true});
         modal.show();
+        document.querySelector("[data-dialog-fallback]")?.remove();
         return true;
     }
 
@@ -160,7 +181,11 @@ if (dialogHost && window.bootstrap) {
         if (loading) return;
         loading = true;
         const url = new URL(link.href);
-        url.searchParams.set("dialog", "1");
+        if (dialogHost.hasAttribute("data-dialog-origin")) {
+            url.searchParams.set("dialog_origin", location.pathname + location.search);
+        } else {
+            url.searchParams.set("dialog", "1");
+        }
         try {
             const response = await fetch(url, {headers: {"X-Workspace-Dialog": "1"}});
             if (!response.ok || response.redirected) throw new Error("Dialog unavailable");
@@ -175,5 +200,23 @@ if (dialogHost && window.bootstrap) {
         } finally {
             loading = false;
         }
+    });
+
+    dialogHost.addEventListener("submit", event => {
+        const form = event.target;
+        if (!form.matches("[data-workspace-record-form]")) return;
+        if (form.dataset.submitting) {
+            event.preventDefault();
+            return;
+        }
+        form.dataset.submitting = "true";
+        form.setAttribute("aria-busy", "true");
+    });
+
+    window.addEventListener("pageshow", () => {
+        const form = dialogHost.querySelector("[data-submitting]");
+        if (!form) return;
+        delete form.dataset.submitting;
+        form.removeAttribute("aria-busy");
     });
 }

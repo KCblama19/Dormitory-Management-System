@@ -31,10 +31,10 @@
             {% endif %}
             <a
                 href="{% url 'profiles:student-create' %}"
-                class="btn btn-primary"
+                class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog" aria-label="Add student"
             >
-                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>
-                Provision student
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add
             </a>
         </div>
     </header>
@@ -46,7 +46,7 @@
         {% include "includes/metric.html" with label="Pending eligibility" value=student_summary.pending_eligibility detail="Awaiting housing eligibility review" icon="bi-person-x" tone="warning" only %}
     </section>
 
-    <section class="dms-panel" aria-labelledby="student-directory-heading">
+    <section class="dms-panel dms-directory-panel" aria-labelledby="student-directory-heading">
         <h2 class="visually-hidden" id="student-directory-heading">Student directory</h2>
         <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-filter-bar">
             {% if filter_form.errors %}
@@ -58,12 +58,10 @@
             {% include "includes/form_field.html" with field=filter_form.account_status quiet_label=True only %}
             {% include "includes/form_field.html" with field=filter_form.claim_status quiet_label=True only %}
             <div class="dms-filter-actions">
-                <button type="submit" class="btn btn-primary">Apply filters</button>
+                <button type="submit" class="btn btn-primary">Apply</button>
                 {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary">Reset</a>{% endif %}
             </div>
         </form>
-
-        {% if students %}
 
             <div class="table-responsive" tabindex="0" role="region" aria-labelledby="student-directory-heading">
 
@@ -91,31 +89,20 @@
 
                                 <th scope="row">
 
-                                    <div class="d-flex align-items-center gap-2">
 
-                                        <span
-                                            class="dms-account-avatar flex-shrink-0"
-                                            aria-hidden="true"
-                                        >
-                                            {{ student.first_name|first|upper }}{{ student.last_name|first|upper }}
-                                        </span>
+                                    <a
+                                        href="{% url 'profiles:student-detail' student.pk %}"
+                                        class="dms-table-primary"
+                                    >
+                                        {{ student.full_name }}
+                                    </a>
 
-                                        <div>
-
-                                            <a
-                                                href="{% url 'profiles:student-detail' student.pk %}"
-                                                class="dms-table-primary"
-                                            >
-                                                {{ student.full_name }}
-                                            </a>
-
-                                            <span class="dms-table-secondary">
-                                                {{ student.student_id }}
-                                            </span>
-
-                                        </div>
-
-                                    </div>
+                                    <span class="dms-table-secondary">
+                                        {{ student.student_id }}
+                                    </span>
+                                    {% if student.user.email %}
+                                        <span class="dms-table-secondary">{{ student.user.email }}</span>
+                                    {% endif %}
 
                                 </th>
 
@@ -186,16 +173,19 @@
                                 </td>
 
 
-                                <td class="text-end">
-
-                                    <a
-                                        href="{% url 'profiles:student-detail' student.pk %}"
-                                        class="btn dms-record-action text-nowrap"
-                                        aria-label="View profile for {{ student.full_name }}"
-                                    >
-                                        <i class="bi bi-person-vcard" aria-hidden="true"></i>
-                                    </a>
-
+                                <td>
+                                    <div class="d-flex justify-content-end gap-1">
+                                        {% url "profiles:student-detail" student.pk as detail_url %}
+                                        {% with action_label="View profile for "|add:student.full_name %}
+                                            {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label=action_label only %}
+                                        {% endwith %}
+                                        {% if can_edit_students %}
+                                            {% url "profiles:student-update" student.pk as edit_url %}
+                                            {% with action_label="Edit profile for "|add:student.full_name %}
+                                                {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil" label=action_label workspace_dialog=True only %}
+                                            {% endwith %}
+                                        {% endif %}
+                                    </div>
                                 </td>
 
                             </tr>
@@ -208,11 +198,9 @@
 
             </div>
 
-            {% if page_obj.has_other_pages %}
-                {% include "includes/pagination.html" %}
-            {% else %}
-                <div class="dms-directory-count">{{ paginator.count }} record{{ paginator.count|pluralize }}</div>
-            {% endif %}
+        <div class="dms-directory-count">{{ paginator.count }} record{{ paginator.count|pluralize }}</div>
+        {% if students %}
+            {% include "includes/pagination.html" %}
 
 
         {% elif filter_form.errors %}
@@ -244,5 +232,7 @@
         </p>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

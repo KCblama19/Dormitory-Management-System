@@ -23,6 +23,8 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -80,10 +82,12 @@ class DegreeListView(DegreeAdminMixin, ListView):
         return context
 
 
-class DegreeFormView(DegreeAdminMixin, FormView):
+class DegreeFormView(ProfileFormDialogMixin, DegreeAdminMixin, FormView):
     """Validate input and delegate persistence to DegreeService."""
 
     form_class = DegreeDetailsForm
+    dialog_directory = "profiles:degree-list"
+    dialog_size = "compact"
     template_name = "profiles/academic_catalog/degrees/form.html"
     success_url = reverse_lazy("profiles:degree-list")
 

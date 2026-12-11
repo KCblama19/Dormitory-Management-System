@@ -26,10 +26,10 @@
         </div>
     </form>
 
-    <section class="dms-panel" aria-labelledby="history-heading">
+    <section class="dms-panel dms-directory-panel" aria-labelledby="history-heading">
         <h2 id="history-heading" class="h5 p-3 mb-0">Import history</h2>
         {% if page_obj %}
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="history-heading">
                 <table class="table dms-table mb-0">
                     <thead>
                         <tr>

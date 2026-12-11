@@ -23,9 +23,9 @@
                 <input type="hidden" name="sheet" value="{{ sheet }}">
             {% endif %}
             <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
-                <h2 class="h5">Source columns</h2>
+                <h2 class="dms-panel-title mb-2">Source columns</h2>
                 <p class="text-muted">Map the institutional ID and any fields needed for your operation.</p>
-                {{ form.non_field_errors }}
+                {% include "includes/form_errors.html" with form=form only %}
                 <div class="row g-3">
                     {% for field in form %}
                         <div class="col-12 col-md-6 col-xl-4">

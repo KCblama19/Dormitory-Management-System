@@ -13,6 +13,7 @@
 
     <header class="dms-page-header">
         <div>
+            <p class="dms-page-eyebrow">People</p>
             <h1 class="dms-page-title">Staff</h1>
             <p class="dms-page-description">
                 {% if managed_building %}
@@ -31,10 +32,10 @@
             {% endif %}
             <a
                 href="{% url 'profiles:staff-create' %}"
-                class="btn btn-primary"
+                class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog" aria-label="Add staff"
             >
-                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>
-                Provision staff
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+                Add
             </a>
         </div>
     </header>
@@ -46,19 +47,9 @@
         {% include "includes/metric.html" with label="Active staff" value=staff_summary.active detail="Active profiles with enabled accounts" icon="bi-shield-check" tone="success" only %}
     </section>
 
-    <section class="dms-panel" aria-labelledby="staff-directory-heading">
+    <section class="dms-panel dms-directory-panel" aria-labelledby="staff-directory-heading">
 
-        <div class="dms-panel-header">
-            <div>
-                <h2 class="dms-panel-title" id="staff-directory-heading">
-                    Staff directory
-                </h2>
-                <p class="dms-panel-description">
-                    Find staff members and inspect their institutional
-                    identity, responsibility and account status.
-                </p>
-            </div>
-        </div>
+        <h2 class="visually-hidden" id="staff-directory-heading">Staff directory</h2>
 
         <form
             method="get"
@@ -77,24 +68,18 @@
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">
                     <i class="bi bi-funnel me-1" aria-hidden="true"></i>
-                    Apply filters
+                    Apply
                 </button>
 
                 {% if has_filters %}
                     <a href="{{ list_url }}" class="btn btn-outline-secondary">
-                        Reset filters
+                        Reset
                     </a>
                 {% endif %}
             </div>
         </form>
-        <div class="dms-directory-count">
-            {{ paginator.count }}
-            matching record{{ paginator.count|pluralize }}
-        </div>
 
-        {% if staff_members %}
-
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="staff-directory-heading">
                 <table
                     class="table table-hover dms-table"
                     aria-labelledby="staff-directory-heading"
@@ -106,7 +91,7 @@
                             <th scope="col">Role</th>
                             <th scope="col">Profile status</th>
                             <th scope="col">Account</th>
-                            <th scope="col">Actions</th>
+                            <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
 
@@ -114,26 +99,18 @@
                         {% for staff_member in staff_members %}
                             <tr>
                                 <th scope="row">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span
-                                            class="dms-account-avatar flex-shrink-0"
-                                            aria-hidden="true"
-                                        >
-                                            {{ staff_member.first_name|first|upper }}{{ staff_member.last_name|first|upper }}
-                                        </span>
-
-                                        <div>
-                                            <a
-                                                href="{% url 'profiles:staff-detail' staff_member.pk %}"
-                                                class="dms-table-primary"
-                                            >
-                                                {{ staff_member.full_name }}
-                                            </a>
-                                            <span class="dms-table-secondary">
-                                                {{ staff_member.staff_id }}
-                                            </span>
-                                        </div>
-                                    </div>
+                                    <a
+                                        href="{% url 'profiles:staff-detail' staff_member.pk %}"
+                                        class="dms-table-primary"
+                                    >
+                                        {{ staff_member.full_name }}
+                                    </a>
+                                    <span class="dms-table-secondary">
+                                        {{ staff_member.staff_id }}
+                                    </span>
+                                    {% if staff_member.user.email %}
+                                        <span class="dms-table-secondary">{{ staff_member.user.email }}</span>
+                                    {% endif %}
                                 </th>
 
                                 <td>
@@ -168,7 +145,7 @@
                                 </td>
 
                                 <td>
-                                    <div class="d-flex align-items-center gap-2">
+                                    <div class="d-flex justify-content-end align-items-center gap-1">
 
                                         {% url "profiles:staff-detail" staff_member.pk as detail_url %}
 
@@ -181,7 +158,7 @@
                                             {% url "profiles:staff-update" staff_member.pk as edit_url %}
 
                                             {% with action_label="Edit profile for "|add:staff_member.full_name %}
-                                                {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil-square" label=action_label only %}
+                                                {% include "includes/record_action.html" with action_url=edit_url icon="bi-pencil" label=action_label workspace_dialog=True only %}
                                             {% endwith %}
 
                                         {% endif %}
@@ -194,6 +171,11 @@
                 </table>
             </div>
 
+        <div class="dms-directory-count">
+            {{ paginator.count }}
+            matching record{{ paginator.count|pluralize }}
+        </div>
+        {% if staff_members %}
             {% include "includes/pagination.html" %}
 
         {% elif filter_form.errors %}
@@ -210,5 +192,7 @@
 
         {% endif %}
     </section>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

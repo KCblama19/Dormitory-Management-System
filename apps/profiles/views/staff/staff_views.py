@@ -15,6 +15,8 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.profiles.provisioning.service import IdentityProvisioningService
 
 from apps.accounts.models import User
@@ -464,14 +466,16 @@ class StaffSelfView(LoginRequiredMixin, View):
 
 
 @method_decorator(never_cache, name="dispatch")
-class StaffCreateView(StaffAccessMixin, FormView):
+class StaffCreateView(ProfileFormDialogMixin, StaffAccessMixin, FormView):
     """Provision a complete staff identity within the actor's authority."""
 
+    dialog_directory = "profiles:staff-list"
+    dialog_size = "staff"
     template_name = "profiles/staff/provision.html"
     form_class = StaffProvisioningForm
 
     extra_context = {
-        "title": "Provision staff",
+        "title": "Add staff",
     }
 
     def get_initial(self) -> dict:
@@ -515,6 +519,7 @@ class StaffCreateView(StaffAccessMixin, FormView):
             .queryset.exists()
         )
 
+        context["disable_save"] = not context["has_available_buildings"]
         return context
 
     @sensitive_variables()
@@ -572,9 +577,12 @@ class StaffTargetFormView(StaffFormView):
         return context
 
 
-class StaffUpdateView(StaffTargetFormView):
+class StaffUpdateView(ProfileFormDialogMixin, StaffTargetFormView):
     """Correct institutional staff information within the actor's authority."""
 
+    dialog_directory = "profiles:staff-list"
+    dialog_size = "staff"
+    dialog_detail = "profiles:staff-detail"
     template_name = "profiles/staff/edit.html"
     form_class = StaffDetailsForm
     extra_context = {"title": "Edit staff profile"}
@@ -587,6 +595,12 @@ class StaffUpdateView(StaffTargetFormView):
                 self.staff_member,
             )
         )
+
+    def form_valid(self, form: BaseForm) -> HttpResponse:
+        response = super().form_valid(form)
+        if response.status_code == 302 and self.dialog_origin:
+            return redirect(self.dialog_origin)
+        return response
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()

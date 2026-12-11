@@ -1,5 +1,18 @@
 # CampusDorm V2 component adoption
 
+## V4 adoption
+
+| Shared component | V4 consumers |
+| --- | --- |
+| Joined directory toolbar and table | Students, staff, degrees, departments, majors, programs, academic years, enrollments, campus placements, and import history |
+| Record form dialog, host, and existing workspace loader | Student and staff create/edit, student self-edit, and create/edit for all four catalogs and academic years |
+| Save button | People and academic modal and standalone forms, and the existing university form dialog |
+| Record action | Directory view and edit links. Edit links can open a dialog and retain their direct URL |
+| Profile identity and section navigation | Student and staff administrative and self-service detail pages |
+| Record summary and fact fields | Enrollment, campus placement, and profile detail. Existing lifecycle, history, and credential controls retain their dedicated partials |
+| Workflow progress | Configure, Upload, Map, Review, Process, and Results share the existing vertical progress rail and compact narrow layout |
+| Error feedback and secure receipt | Dialogs and standalone forms use existing inline errors. Student and staff provisioning use the same protected receipt renderer |
+
 The table lists every repository template and its direct component usages. Parent layouts provide the page assets, shared button and control styles, operation feedback and the signed-in shell. Included templates have their own rows. The table records source adoption; see [visual system verification](BASE44_VISUAL_SYSTEM.md#v2-verification) for rendered evidence.
 
 | Component | Shared definition |

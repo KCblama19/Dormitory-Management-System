@@ -1,5 +1,8 @@
 from django import forms
-from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
+from apps.profiles.provisioning.forms import (
+    InstitutionalProvisioningForm,
+    ProvisioningGenderChoiceField,
+)
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
@@ -49,6 +52,7 @@ class StaffDetailsForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Staff
         fields = ("first_name", "middle_name", "last_name", "gender")
+        field_classes = {"gender": ProvisioningGenderChoiceField}
 
 
 class StaffRoleForm(OperationForm):
@@ -310,4 +314,3 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
             self.fields["role"].help_text = (
                 "Only global administrators can appoint building managers."
             )
-              
