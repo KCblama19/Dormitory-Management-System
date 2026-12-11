@@ -13,76 +13,98 @@
 {% block content %}
     <header class="dms-page-header">
         <div>
-            <h1 class="dms-page-title">{% if self_service %}My accommodation{% else %}Assignments{% endif %}</h1>
-            <p class="dms-page-description">Review reservations, current stays and past assignments.</p>
+            <p class="dms-page-eyebrow">{% if self_service %}Student portal{% else %}Accommodation{% endif %}</p>
+            <h1 class="dms-page-title">{% if self_service %}My accommodation{% elif work_title %}{{ work_title }}{% else %}Assignments{% endif %}</h1>
+            <p class="dms-page-description">{% if work_item == 'transfers' %}Review open moves. Building managers handle same-building transfers. Moves between buildings require a global administrator.{% elif show_history %}Browse current and past accommodation records.{% elif work_item == 'arrivals' %}Ordinary reservations within their campus-local arrival window, including early arrivals.{% elif work_item == 'overdue' %}Reservations past their check-in deadline, including those awaiting expiry.{% else %}Review reservations, current stays and housing requests.{% endif %}</p>
         </div>
     </header>
     <nav class="nav nav-tabs mb-3" aria-label="Assignment scope">
-        <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Current</a>
+        <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None work=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Current</a>
         <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' work=None page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
-    <section class="dms-panel dms-directory-panel">
-        <form method="get" class="dms-filter-bar" data-enhanced-select>
-            {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
-            {% if request.GET.building and not show_building_filter %}<input type="hidden" name="building" value="{{ request.GET.building }}">{% endif %}
-            {% if request.GET.room %}<input type="hidden" name="room" value="{{ request.GET.room }}">{% endif %}
-            {% if request.GET.bed %}<input type="hidden" name="bed" value="{{ request.GET.bed }}">{% endif %}
-            {% if request.GET.student and show_building_filter %}<input type="hidden" name="student" value="{{ request.GET.student }}">{% endif %}
-            {% for field in filters %}
-                {% if field.name == "q" %}
-                    {% include "includes/form_field.html" with field=field search=True only %}
-                {% else %}
-                    {% include "includes/form_field.html" with field=field only %}
-                {% endif %}
+    {% if work_options and not show_history %}
+        <nav class="v8-work-nav" aria-label="Lifecycle work">
+            <a class="btn btn-sm btn-outline-secondary" href="{% querystring work=None page=None %}"{% if not work_item %} aria-current="page"{% endif %}>All current</a>
+            {% for key, label in work_options.items %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% querystring work=key page=None %}"{% if work_item == key %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
-            {% if work_options and not show_history %}
-                <div class="dms-form-field">
-                    <label for="assignment-work">Lifecycle work</label>
-                    <select class="form-select" name="work" id="assignment-work">
-                        <option value="">All lifecycle work</option>
-                        {% for key, label in work_options.items %}
-                            <option value="{{ key }}"{% if request.GET.work == key %} selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-            {% endif %}
-            {% include "assignments/includes/filter_actions.html" %}
-        </form>
+        </nav>
+    {% endif %}
+    {% if self_service and not show_history %}
+        {% include "assignments/includes/student_residences.html" %}
+        <section class="dms-panel dms-directory-panel mt-3" aria-label="Filter current accommodation">
+            {% include "assignments/includes/directory_filters.html" %}
+            {% if is_paginated %}{% include "assignments/includes/directory_count.html" %}{% endif %}
+        </section>
+    {% else %}
+    <section class="dms-panel dms-directory-panel" aria-label="Assignment filters and results">
+        {% include "assignments/includes/directory_filters.html" %}
         {% if request.GET.room or request.GET.bed or request.GET.student and show_building_filter %}
             <p class="px-3 text-muted">Filtered by a linked {% if request.GET.bed %}bed{% elif request.GET.room %}room{% else %}student{% endif %} record.</p>
         {% endif %}
-        <div class="table-responsive">
+        {% if self_service %}
+            {% include "assignments/includes/student_history.html" %}
+        {% elif work_item == 'transfers' %}
+            {% include "assignments/includes/transfer_table.html" %}
+        {% else %}
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Accommodation assignments">
             <table class="table dms-table mb-0">
                 <caption class="visually-hidden">Accommodation assignments</caption>
                 <thead>
                     <tr>
-                        {% if not self_service %}<th scope="col">Student</th>{% endif %}
+                        <th scope="col">Student</th>
                         <th scope="col">Accommodation</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Expected check-in</th>
-                        <th scope="col">Details</th>
+                        <th scope="col">{% if show_history %}Recorded dates{% elif work_item == 'extensions' %}Deadline extension{% elif work_item == 'checkout' %}Requested departure{% else %}Schedule{% endif %}</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for assignment in assignments %}
                         {% with floor=assignment.bed.room.floor %}
                             <tr>
-                                {% if not self_service %}<th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>{% endif %}
+                                <th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>
                                 <td>
-                                    <strong>Room {{ assignment.bed.room.full_code }} · {{ assignment.bed.code }}</strong>
-                                    <div class="text-muted">{{ floor.building.name }} · {{ floor.building.campus.name }} · {{ floor.building.code }}</div>
+                                    {% include "assignments/includes/location.html" with bed=assignment.bed only %}
                                 </td>
-                                <td>{% include "assignments/includes/status.html" with record=assignment only %}</td>
-                                <td>{{ assignment.expected_check_in }}</td>
-                                <td class="dms-record-actions"><a href="{% url 'assignments:assignment-detail' assignment.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> assignment for {{ assignment.student.full_name }}</span></a></td>
+                                <td>
+                                    {% include "assignments/includes/status.html" with record=assignment only %}
+                                    {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}<div class="text-muted small">Transfer destination</div>{% endif %}
+                                    {% if assignment.awaiting_expiry %}<div class="text-warning-emphasis small">Awaiting expiry</div>{% elif assignment.overdue %}<div class="text-warning-emphasis small">Overdue · within grace</div>{% endif %}
+                                    {% if work_item == 'eligibility' %}<div class="text-warning-emphasis small">Review pending</div>{% endif %}
+                                </td>
+                                <td class="small">
+                                    {% if work_item == 'extensions' %}
+                                        <div>Current {{ assignment.check_in_deadline }}</div>
+                                        {% for item in assignment.open_extensions %}<div class="text-muted">Requested {{ item.requested_check_in_deadline }}</div>{% endfor %}
+                                    {% elif work_item == 'checkout' %}
+                                        {% for item in assignment.open_checkouts %}{{ item.requested_checkout_date }}{% endfor %}
+                                    {% elif show_history %}
+                                        {% include "assignments/includes/recorded_dates.html" with assignment=assignment campus=floor.building.campus only %}
+                                    {% elif assignment.status == 'RESERVED' %}
+                                        <div>Expected {{ assignment.expected_check_in }}</div>
+                                        <div class="text-muted">Deadline {{ assignment.check_in_deadline }}</div>
+                                        <div class="text-muted">Last day {{ assignment.last_check_in_date }}</div>
+                                    {% elif assignment.expected_check_out %}
+                                        <div>Checkout expected {{ assignment.expected_check_out }}</div>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    {% if not show_history and assignment.can_check_in %}
+                                        <a class="btn btn-sm btn-primary text-nowrap" href="{% url 'assignments:assignment-check-in' assignment.pk %}">Check in</a>
+                                    {% endif %}
+                                    <a class="btn btn-sm btn-outline-secondary text-nowrap" href="{% url 'assignments:assignment-detail' assignment.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> assignment for {{ assignment.student.full_name }}</span></a>
+                                </td>
                             </tr>
                         {% endwith %}
                     {% empty %}
-                        <tr><td colspan="{% if self_service %}4{% else %}5{% endif %}" class="dms-empty-state">{% if request.GET.q or request.GET.campus or request.GET.status or request.GET.building or request.GET.room or request.GET.bed or request.GET.student or request.GET.work %}No assignments match these filters.{% elif show_history %}No assignments in your scope.{% else %}No current reservations or stays.{% endif %}</td></tr>
+                        <tr><td colspan="5" class="dms-empty-state">{% if request.GET.q or request.GET.campus or request.GET.status or request.GET.building or request.GET.room or request.GET.bed or request.GET.student %}No assignments match these filters.{% elif work_item %}No assignments in this work view.{% elif show_history %}No assignments in your scope.{% else %}No current reservations or stays.{% endif %}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+        {% endif %}
         {% include "assignments/includes/directory_count.html" %}
     </section>
+    {% endif %}
 {% endblock %}

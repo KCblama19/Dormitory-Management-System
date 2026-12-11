@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load housing_labels workspace_tags %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -8,70 +9,88 @@
 {% endblock %}
 
 {% block content %}
+    {% url 'assignments:assignment-detail' assignment.pk as detail_url %}
     <header class="dms-page-header">
         <div>
+            <p class="dms-page-eyebrow">Accommodation</p>
             <h1 class="dms-page-title">{{ title }}</h1>
-            <p class="dms-page-description">{{ assignment.student }} · {{ assignment.bed }} · {{ assignment.get_status_display }}</p>
+            <p class="dms-page-description">{{ assignment.student|housing_student }}</p>
         </div>
     </header>
-    <div class="dms-form-shell">
+    {% if state_error %}<p class="alert alert-warning" role="alert">{{ state_error }}</p>{% endif %}
+
+    {% if destination_rooms %}
+        <form method="get" class="dms-panel dms-filter-bar mb-3" data-enhanced-select aria-label="Filter compatible destinations">
+            <div class="dms-form-field">
+                <label for="destination-room">Filter destinations by room</label>
+                <select class="form-select" name="destination_room" id="destination-room">
+                    <option value="">All compatible rooms</option>
+                    {% for room in destination_rooms %}
+                        {% with building=room.floor.building %}
+                            <option value="{{ room.pk }}"{% if selected_room == room.pk|stringformat:"s" %} selected{% endif %}>{{ building.campus.name }} · {{ building.name }} ({{ building.code }}) · Floor {{ room.floor.floor_number }} · Room {{ room.full_code }}</option>
+                        {% endwith %}
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="btn btn-outline-secondary" type="submit">Filter rooms</button>
+        </form>
+    {% endif %}
+
+    {% if transfer_operation %}
         {% if state_error %}
-            <p class="alert alert-warning" role="alert">{{ state_error }}</p>
-            <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}">Back to assignment</a>
+            {% include "assignments/includes/transfer_comparison.html" %}
         {% else %}
-            {% if destination_rooms %}
-                <form method="get" class="dms-panel p-3 mb-3">
-                    <label class="form-label" for="destination-room">Filter destinations by room</label>
-                    <div class="d-flex flex-wrap gap-2">
-                        <select class="form-select w-auto mw-100" name="destination_room" id="destination-room">
-                            <option value="">All compatible rooms</option>
-                            {% for room in destination_rooms %}
-                                <option value="{{ room.pk }}"{% if selected_room == room.pk|stringformat:"s" %} selected{% endif %}>
-                                    {{ room.floor.building.campus.name }} · {{ room.floor.building.name }} · Floor {{ room.floor.floor_number }} · {{ room.room_number }}
-                                </option>
-                            {% endfor %}
-                        </select>
-                        <button class="btn btn-outline-secondary" type="submit">Filter</button>
-                    </div>
+            <section class="dms-panel v8-ticket mb-4">
+                <form method="post" data-enhanced-select>
+                    {% csrf_token %}
+                    {% include "assignments/includes/transfer_comparison.html" %}
+                    {% include "assignments/includes/operation_fields.html" %}
+                </form>
+            </section>
+        {% endif %}
+    {% else %}
+        <div class="v8-rails v8-operation">
+            <aside class="dms-panel dms-form-section v8-ticket v8-rail" aria-labelledby="operation-record">
+                <div class="v8-ticket-heading">
+                    <h2 class="dms-page-eyebrow m-0" id="operation-record"><i class="bi bi-house-door" aria-hidden="true"></i> Assignment</h2>
+                    {% include "assignments/includes/status.html" with record=assignment only %}
+                </div>
+                {% include "assignments/includes/location.html" with bed=assignment.bed title_class="h5 mb-1" only %}
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% if assignment.status == 'RESERVED' %}
+                        {% include "assignments/includes/arrival_facts.html" %}
+                    {% elif assignment.status == 'CHECKED_IN' %}
+                        {% format_campus_arrival assignment.actual_check_in campus as actual_check_in %}
+                        {% include "includes/detail_field.html" with label="Actual check-in" value=actual_check_in only %}
+                        {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
+                    {% endif %}
+                    {% include "includes/detail_field.html" with label="Eligibility review" value=assignment.get_review_status_display only %}
+                </dl>
+            </aside>
+            {% if not state_error %}
+                <form method="post" class="dms-panel" data-enhanced-select>
+                    {% csrf_token %}
+                    {% if workflow_request.requested_check_in_deadline or workflow_request.requested_checkout_date or workflow_request.reason %}
+                        <div class="dms-form-section v8-context">
+                            <h2 class="h6">Request details</h2>
+                            <dl class="dms-form-grid mb-0">
+                                {% if workflow_request.requested_check_in_deadline %}
+                                    {% include "includes/detail_field.html" with label="Current deadline" value=assignment.check_in_deadline only %}
+                                    {% include "includes/detail_field.html" with label="Requested deadline" value=workflow_request.requested_check_in_deadline only %}
+                                {% endif %}
+                                {% if workflow_request.requested_checkout_date %}
+                                    {% include "includes/detail_field.html" with label="Requested departure" value=workflow_request.requested_checkout_date only %}
+                                {% endif %}
+                                {% if workflow_request.reason %}
+                                    {% include "includes/detail_field.html" with label="Reason" value=workflow_request.reason column_class="col-12" only %}
+                                {% endif %}
+                            </dl>
+                        </div>
+                    {% endif %}
+                    {% include "assignments/includes/operation_fields.html" %}
                 </form>
             {% endif %}
-            <form method="post" class="dms-panel">
-                {% csrf_token %}
-                <section class="dms-form-section" aria-label="{{ title }}">
-                    {% if description %}<p>{{ description }}</p>{% endif %}
-                    {% if workflow_request.destination_bed %}
-                        <p>Destination {{ workflow_request.destination_bed.room.floor.building.name }} · {{ workflow_request.destination_bed }}</p>
-                        {% if workflow_request.approved_move_date %}
-                            <p>Approved move date {{ workflow_request.approved_move_date }}</p>
-                        {% endif %}
-                    {% endif %}
-                    {% if workflow_request.requested_check_in_deadline %}
-                        <p>Current deadline {{ assignment.check_in_deadline }} · Requested deadline {{ workflow_request.requested_check_in_deadline }}</p>
-                    {% endif %}
-                    {% if workflow_request.requested_checkout_date %}
-                        <p>Requested departure {{ workflow_request.requested_checkout_date }}</p>
-                    {% endif %}
-                    {% if workflow_request.reason %}<p>{{ workflow_request.reason }}</p>{% endif %}
-                    {% if workflow_request.cancellation_requested_at %}
-                        <p>Student’s cancellation reason: {{ workflow_request.cancellation_reason }}</p>
-                    {% endif %}
-                    {% if approval_block %}<p class="alert alert-warning">{{ approval_block }}</p>{% endif %}
-                    {% if form.destination_bed and not destination_rooms %}
-                        <p class="alert alert-warning">No compatible destination beds are available.</p>
-                    {% endif %}
-                    {% include "includes/form_errors.html" with form=form only %}
-                    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
-                    <div class="dms-form-grid">
-                        {% for field in form.visible_fields %}
-                            {% include "includes/form_field.html" with field=field full_width=True only %}
-                        {% endfor %}
-                    </div>
-                </section>
-                <div class="dms-form-actions">
-                    <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}">Back to assignment</a>
-                    <button type="submit" class="btn btn-primary">{{ title }}</button>
-                </div>
-            </form>
-        {% endif %}
-    </div>
+        </div>
+    {% endif %}
+    {% if state_error %}<a class="btn btn-outline-secondary mt-3" href="{{ detail_url }}">Back to assignment</a>{% endif %}
 {% endblock %}

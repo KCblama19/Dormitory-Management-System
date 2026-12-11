@@ -1,0 +1,6 @@
+{% with room=bed.room floor=bed.room.floor building=bed.room.floor.building %}
+    <div class="v8-bed-location">
+        <div class="{{ title_class|default:'fw-semibold' }}">Room {{ room.full_code }} · Bed {{ bed.code }}</div>
+        <div class="text-muted small">{{ building.name }} ({{ building.code }}) · {{ building.campus.name }} · Floor {{ floor.floor_number }}</div>
+    </div>
+{% endwith %}

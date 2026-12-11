@@ -1,0 +1,20 @@
+<section class="dms-form-section" aria-label="{{ title }}">
+    {% if description %}<p class="v8-consequence{% if destructive %} v8-consequence-destructive{% endif %}">{{ description }}</p>{% endif %}
+    {% if workflow_request.transfer_reason %}<p><strong>Transfer reason</strong><br>{{ workflow_request.transfer_reason }}</p>{% endif %}
+    {% if workflow_request.cancellation_requested_at %}<p><strong>Student’s cancellation reason</strong><br>{{ workflow_request.cancellation_reason }}</p>{% endif %}
+    {% if approval_block %}<p class="alert alert-warning">{{ approval_block }}</p>{% endif %}
+    {% if form.destination_bed and not destination_rooms %}<p class="alert alert-warning">No compatible destination beds are available.</p>{% endif %}
+    {% include "includes/form_errors.html" with form=form only %}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    <div class="dms-form-grid">
+        {% for field in form.visible_fields %}
+            {% if field.name != 'destination_bed' %}
+                {% include "includes/form_field.html" with field=field full_width=True only %}
+            {% endif %}
+        {% endfor %}
+    </div>
+</section>
+<div class="dms-form-actions">
+    <a class="btn btn-outline-secondary" href="{{ detail_url }}">Back to assignment</a>
+    <button type="submit" class="btn {% if destructive %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>
+</div>

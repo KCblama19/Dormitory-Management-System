@@ -472,6 +472,47 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     def setUpTestData(cls):
         cls.make_lifecycle_fixtures()
 
+    def test_student_current_distinguishes_a_proposal_from_a_destination_reservation(self):
+        source = self.occupied()
+        transfer = self.transfer(source)
+        directory = allocation_url("assignment-list")
+        self.client.force_login(self.student.user)
+        pending = self.client.get(directory)
+        self.assertContains(pending, "Current residence")
+        self.assertContains(pending, "Proposed destination")
+        self.assertNotContains(pending, "Transfer destination reservation")
+
+        TransferService.approve_transfer(
+            actor=self.manager, transfer_request=transfer, approved_move_date=self.day,
+        )
+        destination = Assignment.objects.get(transfer_request=transfer)
+        approved = self.client.get(directory)
+        self.assertEqual([row.pk for row in approved.context["assignments"]], [source.pk, destination.pk])
+        self.assertContains(approved, "Current residence", count=1)
+        self.assertContains(approved, "Transfer destination reservation", count=1)
+        self.assertContains(approved, allocation_url("assignment-detail", destination.pk))
+        self.assertNotContains(approved, allocation_url("assignment-check-in", destination.pk))
+
+    def test_transfer_work_action_follows_actor_and_transfer_state(self):
+        source = self.occupied()
+        transfer = self.transfer(source)
+        directory = allocation_url("assignment-list")
+        review = allocation_url("transfer-decide", source.pk, transfer.pk)
+        complete = allocation_url("transfer-complete", source.pk, transfer.pk)
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(directory, {"work": "transfers"}), review)
+        self.client.force_login(self.manager)
+        response = self.client.get(directory, {"work": "transfers"})
+        self.assertContains(response, review)
+        self.assertContains(response, "Same building")
+        self.assertNotContains(response, complete)
+        TransferService.approve_transfer(
+            actor=self.manager, transfer_request=transfer, approved_move_date=self.day,
+        )
+        response = self.client.get(directory, {"work": "transfers"})
+        self.assertContains(response, complete)
+        self.assertNotContains(response, review)
+
     def test_normal_check_in_scope_csrf_and_repeat(self):
         assignment = self.reserve()
         url = allocation_url("assignment-check-in", assignment.pk)
@@ -865,6 +906,12 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(self.client.get(ask).status_code, 403)
         self.client.force_login(self.staff)
         self.assertNotContains(self.client.get(source_detail), "West Hall")
+        directory = allocation_url("assignment-list")
+        self.assertNotContains(self.client.get(directory, {"work": "transfers"}), "West Hall")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(directory, {"work": "transfers"}), "Cross-campus")
+        self.assertContains(self.client.get(directory, {"work": "transfers"}), "West Hall")
+        self.client.force_login(self.staff)
         self.assertEqual(self.client.get(cancel).status_code, 403)
         self.assertEqual(self.client.post(cancel, {"reason": "Outside scope"}).status_code, 403)
         self.assertEqual(self.client.get(destination_detail).status_code, 404)

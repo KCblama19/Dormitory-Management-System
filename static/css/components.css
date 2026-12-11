@@ -1417,6 +1417,114 @@ select.dms-select-native[hidden] { display: none !important; }
     color: var(--dms-text-muted);
     font-size: var(--dms-text-sm);
 }
+/* Housing tickets and lifecycle work use the same panels, forms and badges as bookings. */
+.v8-rails {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+}
+.v8-rails > :only-child { grid-column: 1 / -1; }
+.v8-operation { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.v8-residences, .v8-side-stack { display: grid; gap: 1rem; }
+.v8-side-stack:empty { display: none; }
+.v8-ticket { border-block-start: 3px solid var(--dms-text); }
+.v8-ticket-occupied { border-block-start-color: var(--dms-primary); }
+.v8-ticket.dms-form-section, .v8-rail.dms-form-section {
+    display: grid;
+    justify-items: start;
+    gap: .85rem;
+}
+.v8-ticket.dms-form-section > *, .v8-rail.dms-form-section > * { max-width: 100%; }
+.v8-ticket-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    width: 100%;
+}
+.v8-location-title {
+    font-size: var(--dms-text-xl);
+    line-height: 1.2;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+.v8-bed-location { min-width: 0; overflow-wrap: anywhere; }
+.v8-ticket.dms-form-section .v8-bed-location > .small { margin-top: .35rem; }
+.v8-ticket-facts {
+    margin-block: .15rem 0;
+    padding-block: .85rem 0;
+    border-block-start: 1px solid var(--dms-border);
+    width: 100%;
+}
+.v8-ticket-facts > div { width: auto; min-width: 0; }
+.v8-action-list { display: grid; gap: .5rem; }
+.v8-history-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    gap: .65rem 1rem;
+    align-items: start;
+    padding: 1rem;
+}
+.v8-history-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem 1rem;
+}
+.v8-work-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin-bottom: 1rem;
+}
+.v8-work-nav [aria-current="page"] {
+    background-color: var(--dms-primary-soft);
+    border-color: var(--dms-primary);
+    color: var(--dms-primary-hover);
+}
+.v8-transfer-table td, .v8-transfer-table th { vertical-align: middle; }
+.v8-table-route {
+    display: grid;
+    grid-template-columns: 2.4rem minmax(0, 1fr);
+    gap: .25rem;
+    line-height: 1.35;
+}
+.v8-table-route + .v8-table-route { margin-top: .35rem; }
+.v8-transfer-comparison {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    border-bottom: 1px solid var(--dms-border);
+}
+.v8-location {
+    display: grid;
+    gap: .6rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.v8-transfer-arrow {
+    align-self: center;
+    color: var(--dms-text-muted);
+    font-size: var(--dms-text-lg);
+}
+.v8-context { border-bottom: 1px solid var(--dms-border); }
+.v8-consequence {
+    background: var(--dms-surface-subtle);
+    border-inline-start: 3px solid var(--dms-primary);
+    padding: .75rem 1rem;
+}
+.v8-consequence-destructive { border-inline-start-color: var(--dms-danger); }
+
+@media (max-width: 767.98px) {
+    .v8-rails, .v8-operation, .v8-transfer-comparison, .v8-history-entry { grid-template-columns: minmax(0, 1fr); }
+    .v8-transfer-comparison { gap: .65rem; }
+    .v8-transfer-arrow { transform: rotate(90deg); justify-self: start; }
+    .v8-ticket .btn { min-height: 44px; }
+}
+
 .booking-eyebrow {
     color: var(--dms-text-muted);
     font-size: var(--dms-text-sm);

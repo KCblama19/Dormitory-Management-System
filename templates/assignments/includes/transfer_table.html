@@ -1,0 +1,43 @@
+{% load workspace_tags %}
+<div class="table-responsive" tabindex="0" role="region" aria-label="Open transfers">
+    <table class="table dms-table mb-0 v8-transfer-table">
+        <caption class="visually-hidden">Open transfers</caption>
+        <thead><tr><th scope="col">Student</th><th scope="col">Type</th><th scope="col">Route</th><th scope="col">Status</th><th scope="col">Requested</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+            {% for assignment in assignments %}
+                {% for transfer in assignment.open_transfers %}
+                    {% with source=assignment.bed.room.floor.building destination=transfer.destination_bed.room.floor.building %}
+                        <tr>
+                            <th scope="row"><a class="text-reset" href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }}</a><div class="text-muted small fw-normal">{{ assignment.student.student_id }}</div></th>
+                            <td>{% if source.pk == destination.pk %}Same building{% elif source.campus_id == destination.campus_id %}Cross-building{% else %}Cross-campus{% endif %}</td>
+                            <td>
+                                <div class="v8-table-route"><span class="text-muted small">From</span>{% include "assignments/includes/location.html" with bed=assignment.bed only %}</div>
+                                <div class="v8-table-route"><span class="text-muted small">To</span>{% include "assignments/includes/location.html" with bed=transfer.destination_bed only %}</div>
+                            </td>
+                            <td>
+                                {% include "assignments/includes/status.html" with record=transfer only %}
+                                {% if transfer.cancellation_requested_at %}<div class="text-muted small mt-1">Cancellation requested</div>{% endif %}
+                            </td>
+                            <td><span class="small">{% format_campus_arrival transfer.created_at destination.campus %}</span>
+                                {% if transfer.requested_move_date %}<div class="text-muted small">Move {{ transfer.requested_move_date|date:"d M Y" }}</div>{% endif %}
+                            </td>
+                            <td class="text-end">
+                                {% if transfer.available_actions.decide %}
+                                    <a class="btn btn-sm btn-primary" href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}">Review</a>
+                                {% elif transfer.available_actions.complete %}
+                                    <a class="btn btn-sm btn-primary" href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}">Complete move</a>
+                                {% elif transfer.cancellation_requested_at and transfer.available_actions.cancel %}
+                                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}">Review cancellation</a>
+                                {% else %}
+                                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}#housing-requests">View</a>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endwith %}
+                {% endfor %}
+            {% empty %}
+                <tr><td colspan="6" class="dms-empty-state">No open transfers match this view.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

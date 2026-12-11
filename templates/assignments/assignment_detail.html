@@ -17,8 +17,7 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{% if assignment.status == "RESERVED" %}Accommodation reservation{% else %}Accommodation assignment{% endif %}</h1>
-            <p class="dms-page-description">{{ assignment.student|housing_student }} · Room {{ assignment.bed.room.full_code }}</p>
-            {% include "assignments/includes/status.html" with record=assignment only %}
+            <p class="dms-page-description">{{ assignment.student|housing_student }}</p>
         </div>
         <div class="dms-page-actions flex-wrap">
             {% if show_student_profile %}
@@ -42,39 +41,66 @@
         </div>
     </header>
 
-    {% if assignment.status == "RESERVED" %}
-        <section class="dms-panel dms-form-section mb-3" aria-labelledby="reservation-arrival">
-            <h2 class="h5" id="reservation-arrival">Arrival schedule</h2>
-            {% if awaiting_expiry %}
-                <p class="alert alert-warning mb-3">The grace period has ended. Deadline processing is pending.</p>
-            {% elif overdue %}
-                <p class="alert alert-warning mb-3">Arrival is overdue. The reservation is still within its grace period.</p>
-            {% endif %}
-            <dl class="dms-form-grid mb-0">
-                {% include "includes/detail_field.html" with label="Expected check-in" value=assignment.expected_check_in only %}
-                {% include "includes/detail_field.html" with label="Check-in deadline" value=assignment.check_in_deadline only %}
-                {% include "includes/detail_field.html" with label="Last check-in day (campus-local end of day)" value=last_check_in_date only %}
-            </dl>
-        </section>
-    {% endif %}
-
-    {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate %}
-        <section class="dms-panel mb-4" aria-labelledby="assignment-actions">
-            <div class="dms-panel-header"><h2 class="dms-panel-title" id="assignment-actions">Assignment actions</h2></div>
-            <div class="d-flex flex-wrap gap-2 p-3">
-                {% if actions.check_in %}<a class="btn btn-primary" href="{% url 'assignments:assignment-check-in' assignment.pk %}"><i class="bi bi-check2" aria-hidden="true"></i> Check in</a>{% endif %}
-                {% if actions.cancel_reservation %}<a class="btn btn-outline-secondary" href="{% url 'assignments:reservation-cancel' assignment.pk %}">Cancel reservation</a>{% endif %}
-                {% if actions.request_extension %}<a class="btn btn-outline-secondary" href="{% url 'assignments:extension-request' assignment.pk %}">Request deadline extension</a>{% endif %}
-                {% if actions.request_checkout %}<a class="btn btn-outline-secondary" href="{% url 'assignments:checkout-request' assignment.pk %}">Request checkout</a>{% endif %}
-                {% if actions.request_transfer %}<a class="btn btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Request transfer</a>{% endif %}
-                {% if actions.decide_eligibility %}<a class="btn btn-outline-secondary" href="{% url 'assignments:eligibility-decide' assignment.pk %}">Decide eligibility review</a>{% endif %}
-                {% if actions.terminate %}<a class="btn btn-outline-danger" href="{% url 'assignments:assignment-terminate' assignment.pk %}">Terminate assignment</a>{% endif %}
+    <div class="v8-rails mb-4">
+        <section class="dms-panel dms-form-section v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="assignment-ticket">
+            <div class="v8-ticket-heading">
+                <h2 class="dms-page-eyebrow m-0" id="assignment-ticket"><i class="bi {% if assignment.transfer_request_id %}bi-arrow-left-right{% else %}bi-house-door{% endif %}" aria-hidden="true"></i>
+                    {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}Transfer destination reservation{% elif assignment.status == 'RESERVED' %}Arrival schedule{% elif assignment.status == 'CHECKED_IN' %}Current stay{% else %}Accommodation record{% endif %}
+                </h2>
+                {% include "assignments/includes/status.html" with record=assignment only %}
             </div>
+            {% include "assignments/includes/location.html" with bed=assignment.bed title_class="v8-location-title" only %}
+            {% if assignment.status == 'RESERVED' %}
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% if assignment.transfer_request_id and transfer_source %}
+                        {% include "includes/detail_field.html" with label="Approved move date (destination campus)" value=assignment.transfer_request.approved_move_date only %}
+                    {% endif %}
+                    {% include "assignments/includes/arrival_facts.html" %}
+                </dl>
+                {% include "assignments/includes/arrival_state.html" %}
+                {% if transfer_source %}<p class="mb-0"><a href="{% url 'assignments:assignment-detail' transfer_source.pk %}">View source assignment</a></p>{% endif %}
+            {% elif assignment.status == 'CHECKED_IN' %}
+                {% format_campus_arrival assignment.actual_check_in campus as arrived %}
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% include "includes/detail_field.html" with label="Actual check-in" value=arrived only %}
+                    {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
+                </dl>
+            {% endif %}
         </section>
-    {% endif %}
-    {% if departure_blocked and can_view_staff_details %}
-        <p class="alert alert-warning">Resolve the open transfer before completing checkout or terminating this stay.</p>
-    {% endif %}
+
+        {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate or actions.decide_extension or actions.decide_checkout or departure_blocked and can_view_staff_details or open_transfer_rows %}
+            <aside class="v8-side-stack" aria-label="Assignment actions and requests">
+                {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate or actions.decide_extension or actions.decide_checkout %}
+                    <section class="dms-panel v8-rail" aria-labelledby="assignment-actions">
+                        <div class="dms-panel-header"><h2 class="dms-panel-title" id="assignment-actions">Available actions</h2></div>
+                        <div class="v8-action-list p-3">
+                            {% if actions.decide_extension %}<a class="btn btn-primary" href="{% url 'assignments:extension-decide' assignment.pk pending_extension.pk %}">Review extension</a>{% endif %}
+                            {% if actions.decide_checkout %}<a class="btn btn-primary" href="{% url 'assignments:checkout-decide' assignment.pk pending_checkout.pk %}">Review checkout</a>{% endif %}
+                            {% if actions.check_in %}<a class="btn btn-primary" href="{% url 'assignments:assignment-check-in' assignment.pk %}"><i class="bi bi-check2" aria-hidden="true"></i> Check in</a>{% endif %}
+                            {% if actions.cancel_reservation %}<a class="btn btn-outline-secondary" href="{% url 'assignments:reservation-cancel' assignment.pk %}">Cancel reservation</a>{% endif %}
+                            {% if actions.request_extension %}<a class="btn btn-outline-secondary" href="{% url 'assignments:extension-request' assignment.pk %}">Request deadline extension</a>{% endif %}
+                            {% if actions.request_checkout %}<a class="btn btn-outline-secondary" href="{% url 'assignments:checkout-request' assignment.pk %}">Request checkout</a>{% endif %}
+                            {% if actions.request_transfer %}<a class="btn btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Request transfer</a>{% endif %}
+                            {% if actions.decide_eligibility %}<a class="btn btn-outline-secondary" href="{% url 'assignments:eligibility-decide' assignment.pk %}">Decide eligibility review</a>{% endif %}
+                            {% if actions.terminate %}<a class="btn btn-outline-danger" href="{% url 'assignments:assignment-terminate' assignment.pk %}">Terminate assignment</a>{% endif %}
+                        </div>
+                    </section>
+                {% endif %}
+                {% if departure_blocked and can_view_staff_details %}
+                    <p class="alert alert-warning">Resolve the open transfer before completing checkout or terminating this stay.</p>
+                {% endif %}
+
+                {% for row in open_transfer_rows %}
+                    <section class="dms-panel dms-form-section v8-rail">
+                        <div class="v8-ticket-heading"><h2 class="h6 m-0">Open transfer</h2>{% include "assignments/includes/status.html" with record=row.record only %}</div>
+                        {% include "assignments/includes/location.html" with bed=row.record.destination_bed only %}
+                        <a href="#transfer-{{ row.record.pk }}">View transfer <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                    </section>
+                {% endfor %}
+            </aside>
+        {% endif %}
+    </div>
+    {% include "assignments/lifecycle_history.html" %}
 
     <section class="dms-panel mb-4">
         <div class="dms-panel-header"><h2 class="dms-panel-title">Accommodation</h2></div>
@@ -137,5 +163,4 @@
         </dl>
     </section>
 
-    {% include "assignments/lifecycle_history.html" %}
 {% endblock %}

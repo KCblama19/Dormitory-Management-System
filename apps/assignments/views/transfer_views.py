@@ -10,6 +10,7 @@ from apps.assignments.forms import (
 )
 from apps.assignments.models import Assignment, TransferRequest
 from apps.assignments.selectors import transfer_destination_beds
+from apps.assignments.services.assignment_service import _last_check_in_date
 from apps.assignments.services.transfer_service import TransferService
 from apps.assignments.views.views import (
     AssignmentActionView,
@@ -59,12 +60,14 @@ class TransferRequestView(AssignmentActionView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["transfer_operation"] = True
         if not kwargs.get("state_error"):
             rooms = {}
             for bed in transfer_destination_beds(self.request.user, self.assignment):
                 rooms.setdefault(bed.room_id, bed.room)
             context["destination_rooms"] = rooms.values()
             context["selected_room"] = self.request.GET.get("destination_room", "")
+            context["selected_destination"] = getattr(context["form"], "cleaned_data", {}).get("destination_bed")
         return context
 
     def form_valid(self, form):
@@ -87,6 +90,17 @@ class TransferWorkflowView(AssignmentWorkflowDecisionView):
     request_argument = "transfer_request"
     assignment_lookup = "source_assignment_id"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        destination = getattr(self.workflow_request, "destination_assignment", None)
+        context.update(
+            transfer_operation=True,
+            selected_destination=self.workflow_request.destination_bed,
+            destination_assignment=destination,
+            destination_last_day=_last_check_in_date(destination) if destination else None,
+        )
+        return context
+
     def state_error(self):
         self.workflow_request.source_assignment = self.assignment
         if not transfer_action_state(self.workflow_request, self.action):
@@ -106,9 +120,10 @@ class TransferDecisionView(TransferWorkflowView):
 
     form_class = TransferDecisionForm
     title = "Decide transfer"
+    submit_label = "Record transfer decision"
     action = "decide"
     success_message = "Transfer decision recorded."
-    description = "Approval reserves the destination while the current bed remains occupied."
+    description = "Approval reserves the destination while the current bed remains occupied. Rejection closes the request."
     action_policy = staticmethod(TransferPolicy.can_approve_transfer)
 
     def form_valid(self, form):
@@ -138,7 +153,7 @@ class TransferCompletionView(TransferWorkflowView):
     title = "Complete transfer"
     action = "complete"
     success_message = "Transfer completed."
-    description = "Confirm that the student has vacated the source and moved into the destination. An early move requires explicit approval."
+    description = "Confirm that the student has vacated the source and moved into the destination. Completion closes the source stay and checks the student into the destination. An early move requires explicit approval."
     action_policy = staticmethod(TransferPolicy.can_complete_transfer)
     operation = staticmethod(TransferService.complete_transfer)
 
@@ -160,6 +175,7 @@ class TransferCancellationView(TransferWorkflowView):
 
     form_class = TransferCancellationForm
     title = "Cancel transfer"
+    destructive = True
     action = "cancel"
     success_message = "Transfer cancelled."
     description = "Cancelling releases any destination reservation. The source stay continues."

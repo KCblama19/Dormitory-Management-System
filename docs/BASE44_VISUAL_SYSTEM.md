@@ -115,3 +115,8 @@ The student dashboard uses one primary action, a current accommodation panel, fo
 ## V5 accommodation hierarchy
 
 The joined directory and ordinary form dialog extend to accommodation. Record details group overview, configuration and operational facts with authorized actions and parent or child links. Floor detail adds responsive room cards with text-labelled bed states and preserves the paginated room table. Campus forms in either presentation use the same geography and native IANA timezone controls. Dedicated inventory workflows show inheritance, limits, estimates and signed impact. See the [V5 accommodation design and evidence](V5_ACCOMMODATION_DESIGN.md).
+## V8 housing lifecycle
+
+My accommodation leads with the occupied residence or arrival schedule. The full-page assignment ticket gives room and bed the strongest emphasis, with role-scoped actions and open requests nearby. The same heading, location, fact fields and status badges carry into decision forms. Transfer forms place the source stay and destination side by side on desktop and stack them in that order on mobile. The transfer queue uses the existing assignment work filter and the compact directory table treatment.
+
+Consequences appear before the form controls. Cancellation and termination use destructive emphasis on the final submission. Physical confirmations begin with an empty selection. Read [the V8 design record](V8_HOUSING_LIFECYCLE_DESIGN.md).

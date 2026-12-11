@@ -1,0 +1,19 @@
+<ul class="list-group list-group-flush" aria-label="Accommodation history">
+    {% for assignment in assignments %}
+        <li class="list-group-item v8-history-entry">
+            <div>
+                {% include "assignments/includes/location.html" with bed=assignment.bed only %}
+                {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}<div class="text-muted small">Transfer destination reservation</div>{% endif %}
+            </div>
+            <div class="small">
+                {% include "assignments/includes/recorded_dates.html" with assignment=assignment campus=assignment.bed.room.floor.building.campus only %}
+            </div>
+            <div class="v8-history-action">
+                {% include "assignments/includes/status.html" with record=assignment only %}
+                <a href="{% url 'assignments:assignment-detail' assignment.pk %}">View details <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+            </div>
+        </li>
+    {% empty %}
+        <li class="dms-empty-state list-group-item">{% if request.GET.status or request.GET.room or request.GET.bed or request.GET.building %}No records match these filters.{% else %}No accommodation records yet.{% endif %}</li>
+    {% endfor %}
+</ul>

@@ -236,3 +236,13 @@ All four roles compose the existing shared metric, panel, button, status and nav
 | Dedicated workflow form with shared feedback | Building setup, floor room generation, room impact review and protected operations |
 
 University keeps its existing directory, campus link and protected operation components. The previous template inventory describes adoption at the earlier checkpoint. See [route and verification coverage](V5_ACCOMMODATION_DESIGN.md).
+## V8 housing lifecycle adoption
+
+| Shared component | V8 consumers |
+| --- | --- |
+| Workspace shell, breadcrumbs, directory toolbar, table, count and pagination | Assignment directory, existing lifecycle work views and student history |
+| Status badges, record fact fields and panels | Student residence, canonical reservation and assignment tickets, transfer comparison and request history |
+| Enhanced single select, form fields, errors and messages | Directory filters, destination filter and picker, decision and physical confirmation fields |
+| Scoped record links and V6 left booking drawer | Assignment ticket links to booking origin, allocation, profile, bed and transfer records according to their existing scope |
+
+The location include serves both sides of transfer comparisons, directory rows and assignment tickets. Arrival facts and warnings are shared between the student residence, assignment detail and operation summary where applicable. The [V8 design record](V8_HOUSING_LIFECYCLE_DESIGN.md) tracks coverage and carry-forward work.

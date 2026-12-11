@@ -185,7 +185,7 @@ class CheckoutDecisionForm(WorkflowDecisionForm):
     """Require verified physical departure before approving checkout."""
 
     departure_confirmed = forms.TypedChoiceField(
-        choices=(("yes", "Departure confirmed"), ("no", "Not confirmed")),
+        choices=(("", "Select confirmation"), ("yes", "Departure confirmed"), ("no", "Not confirmed")),
         coerce=lambda value: value == "yes",
         empty_value=False,
         required=False,
@@ -205,7 +205,9 @@ class CheckoutDecisionForm(WorkflowDecisionForm):
 
 class TransferDestinationField(forms.ModelChoiceField):
     def label_from_instance(self, bed):
-        return f"{bed.room.floor.building.campus.name} \u00b7 {bed.room.floor.building.name} \u00b7 {bed.code}"
+        room = bed.room
+        building = room.floor.building
+        return f"{building.campus.name} · {building.name} ({building.code}) · Room {room.full_code} · Bed {bed.code}"
 
 
 class TransferRequestForm(OperationForm):
@@ -213,6 +215,7 @@ class TransferRequestForm(OperationForm):
 
     destination_bed = TransferDestinationField(
         queryset=Bed.objects.none(),
+        empty_label="Choose a compatible bed",
         error_messages={"invalid_choice": "Choose a destination bed that is still available and compatible."},
     )
     reason = forms.CharField()
