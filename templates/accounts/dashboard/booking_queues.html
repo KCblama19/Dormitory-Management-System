@@ -1,0 +1,59 @@
+{% load workspace_tags %}
+<section class="mb-4" aria-labelledby="queue-heading">
+    <h2 id="queue-heading" class="dms-panel-title mb-2"><i class="bi bi-clipboard-check text-muted me-2" aria-hidden="true"></i>Booking and allocation queues</h2>
+    <div class="dms-summary-strip">
+        {% for item in decision_queues %}
+            <a class="dms-summary-item text-break" href="{{ item.url }}">
+                <span class="d-block h4 mb-1">{{ item.count }}</span>
+                <span>{{ item.label }}</span>
+            </a>
+        {% endfor %}
+    </div>
+    <div class="dms-panel mt-3">
+        <div class="dms-panel-body">
+            {% if administrator %}
+                <p class="small text-muted">Booking queue totals cover all buildings. Choose a building to open its queue.</p>
+            {% elif not can_manage_periods %}
+                <p class="small text-muted">Building managers make review and confirmation decisions. Open the queues to see status and prepare eligible allocations.</p>
+            {% endif %}
+            <dl class="row g-3 small mb-3">
+                {% for label, count in booking_stages %}
+                    <div class="col-sm-4">
+                        <dt>{{ label }}</dt>
+                        <dd class="mb-0">{{ count }}</dd>
+                    </div>
+                {% endfor %}
+            </dl>
+            <h3 class="dms-panel-title mb-2">Upcoming booking deadlines</h3>
+            <ul class="list-unstyled mb-0">
+                {% for booking in recent_bookings %}
+                    {% with building=booking.room.floor.building %}
+                        <li class="border-top py-2 text-break">
+                            <a href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ building }} · {{ booking.room }}</a>
+                            <div class="small">
+                                {{ building.campus.name }} · {{ booking.get_status_display }}
+                                {% if booking.allocation_request %} · {{ booking.allocation_request.get_status_display }}{% endif %}
+                            </div>
+                            <div class="small text-muted">{% format_campus_arrival booking.expires_at building.campus %}</div>
+                        </li>
+                    {% endwith %}
+                {% empty %}
+                    <li class="text-muted">No upcoming deadlines for booking review, preparation or confirmation.</li>
+                {% endfor %}
+            </ul>
+            {% if recent_proposals %}
+                <h3 class="dms-panel-title mt-3 mb-2">Recent administrative proposals</h3>
+                <ul class="list-unstyled mb-0">
+                    {% for proposal in recent_proposals %}
+                        <li class="border-top py-2 text-break">
+                            <a href="{% url 'assignments:allocation-request-detail' proposal.pk %}">
+                                {{ proposal.building }} · {{ proposal.get_allocation_strategy_display }} proposal
+                            </a>
+                            <div class="small text-muted">{{ proposal.building.campus.name }} · {{ proposal.get_status_display }}</div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </div>
+    </div>
+</section>

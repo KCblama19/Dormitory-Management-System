@@ -1,112 +1,36 @@
-{% load workspace_tags %}
-
-<section class="mb-4" aria-labelledby="assignment-work-heading">
-    <h2 id="assignment-work-heading" class="dms-panel-title mb-2">Assignment work</h2>
-    <div class="dms-summary-strip">
-        {% for item in assignment_work %}
-            <a class="dms-summary-item text-break" href="{{ item.url }}">
-                <span class="d-block h4 mb-1">{{ item.count }}</span>
-                <span>{{ item.label }}</span>
-            </a>
-        {% endfor %}
-    </div>
-</section>
-
-<section class="mb-4" aria-labelledby="queue-heading">
-    <h2 id="queue-heading" class="dms-panel-title mb-2">Booking and allocation queues</h2>
-    <div class="dms-summary-strip">
-        {% for item in decision_queues %}
-            <a class="dms-summary-item text-break" href="{{ item.url }}">
-                <span class="d-block h4 mb-1">{{ item.count }}</span>
-                <span>{{ item.label }}</span>
-            </a>
-        {% endfor %}
-    </div>
-    <div class="dms-panel mt-3">
-        <div class="dms-panel-body">
-            {% if administrator %}
-                <p class="small text-muted">Booking queue totals cover all buildings. Choose a building to open its queue.</p>
-            {% elif not can_manage_periods %}
-                <p class="small text-muted">Building managers make review and confirmation decisions. Open the queues to see status and prepare eligible allocations.</p>
-            {% endif %}
-            <dl class="row g-3 small mb-3">
-                {% for label, count in booking_stages %}
-                    <div class="col-sm-4">
-                        <dt>{{ label }}</dt>
-                        <dd class="mb-0">{{ count }}</dd>
-                    </div>
-                {% endfor %}
-            </dl>
-            <h3 class="dms-panel-title mb-2">Upcoming booking deadlines</h3>
-            <ul class="list-unstyled mb-0">
-                {% for booking in recent_bookings %}
-                    {% with building=booking.room.floor.building %}
-                        <li class="border-top py-2 text-break">
-                            <a href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ building }} · {{ booking.room }}</a>
-                            <div class="small">
-                                {{ building.campus.name }} · {{ booking.get_status_display }}
-                                {% if booking.allocation_request %} · {{ booking.allocation_request.get_status_display }}{% endif %}
-                            </div>
-                            <div class="small text-muted">{% format_campus_arrival booking.expires_at building.campus %}</div>
-                        </li>
-                    {% endwith %}
-                {% empty %}
-                    <li class="text-muted">No upcoming deadlines for booking review, preparation or confirmation.</li>
-                {% endfor %}
-            </ul>
-            {% if recent_proposals %}
-                <h3 class="dms-panel-title mt-3 mb-2">Recent administrative proposals</h3>
-                <ul class="list-unstyled mb-0">
-                    {% for proposal in recent_proposals %}
-                        <li class="border-top py-2 text-break">
-                            <a href="{% url 'assignments:allocation-request-detail' proposal.pk %}">
-                                {{ proposal.building }} · {{ proposal.get_allocation_strategy_display }} proposal
-                            </a>
-                            <div class="small text-muted">{{ proposal.building.campus.name }} · {{ proposal.get_status_display }}</div>
-                        </li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
+{% if administrator %}
+    {% include "accounts/dashboard/admin_metrics.html" %}
+    <div class="dms-admin-detail">
+        <div>
+            {% include "accounts/dashboard/bed_inventory.html" %}
+            {% include "accounts/dashboard/booking_queues.html" %}
+        </div>
+        <div>
+            {% with review=decision_queues.0 %}
+                <section class="dms-panel" aria-labelledby="admin-approvals-heading">
+                    <header class="dms-panel-header dms-admin-panel-heading">
+                        <h2 id="admin-approvals-heading" class="dms-panel-title">
+                            <i class="bi bi-clipboard text-muted me-1" aria-hidden="true"></i> Pending approvals
+                        </h2>
+                        <span class="dms-status" data-tone="warning">{{ review.count }} open</span>
+                    </header>
+                    <p class="dms-panel-body mb-0 text-muted">
+                        {% if review.count %}Bookings awaiting review across all buildings.
+                        {% else %}<i class="bi bi-check-circle text-success me-1" aria-hidden="true"></i> No approvals waiting.{% endif %}
+                    </p>
+                    <a class="dms-panel-footer dms-admin-panel-link" href="{{ review.url }}">
+                        Review booking queue <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                </section>
+            {% endwith %}
+            {% include "accounts/dashboard/assignment_work.html" %}
         </div>
     </div>
-</section>
-
-<section class="mb-4" aria-labelledby="beds-heading">
-    <h2 id="beds-heading" class="dms-panel-title mb-2">Bed inventory and commitments</h2>
-    <dl class="dms-summary-strip mb-2">
-        <div class="dms-summary-item">
-            <dt>Physical inventory</dt>
-            <dd class="h4 mb-0">{{ bed_metrics.physical }}</dd>
-        </div>
-        <div class="dms-summary-item">
-            <dt>Occupied</dt>
-            <dd class="h4 mb-0">{{ bed_metrics.occupied }}</dd>
-        </div>
-        <div class="dms-summary-item">
-            <dt>Reserved</dt>
-            <dd class="h4 mb-0">{{ bed_metrics.reserved }}</dd>
-        </div>
-        <div class="dms-summary-item">
-            <dt>Open booking holds</dt>
-            <dd class="h4 mb-0">{{ bed_metrics.held }}</dd>
-        </div>
-        <div class="dms-summary-item">
-            <dt>Uncommitted availability</dt>
-            <dd class="h4 mb-0">{{ bed_metrics.uncommitted }}</dd>
-        </div>
-    </dl>
-    <p class="small text-muted mb-2">
-        Physical inventory counts non-retired bed records. Occupied and reserved beds have checked-in or reserved assignments.
-        Open holds count until closed. Uncommitted beds are physically available, within configuration, on active unrestricted inventory and have no assignment commitment or open hold.
-        Student eligibility still applies.
-    </p>
-    <ul class="list-inline small mb-0">
-        <li class="list-inline-item">Maintenance <strong>{{ bed_metrics.maintenance }}</strong></li>
-        <li class="list-inline-item">Out of service <strong>{{ bed_metrics.out_of_service }}</strong></li>
-        <li class="list-inline-item">Retired <strong>{{ bed_metrics.retired }}</strong></li>
-        <li class="list-inline-item">Available status outside operational hierarchy or configuration <strong>{{ bed_metrics.unavailable_positions }}</strong></li>
-    </ul>
-</section>
+{% else %}
+    {% include "accounts/dashboard/assignment_work.html" %}
+    {% include "accounts/dashboard/booking_queues.html" %}
+    {% include "accounts/dashboard/bed_inventory.html" %}
+{% endif %}
 
 {% if administrator %}
     <section class="dms-panel mb-4" aria-labelledby="institution-heading">

@@ -1,113 +1,27 @@
-
 {% extends "layouts/workspace.html" %}
-
 {% block title %}{{ title }}{% endblock %}
-
-
 {% block workspace_breadcrumbs %}
-
     {% url "university:university-list" as universities_url %}
-
     {% include "includes/breadcrumbs.html" with parent_label="Universities" parent_url=universities_url current_label=title only %}
-
 {% endblock %}
-
-
 {% block content %}
-
     <header class="dms-page-header">
-
         <div>
-
-            <h1 class="dms-page-title">
-                {{ title }}
-            </h1>
-
-            <p class="dms-page-description">
-                Configure the university's institutional information.
-            </p>
-
+            <p class="dms-page-eyebrow">Institution</p>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            <p class="dms-page-description">Configure the university's institutional information.</p>
         </div>
-
     </header>
-
-
     <div class="dms-form-shell">
-
         <form method="post" class="dms-panel">
-
             {% csrf_token %}
-
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="university-details-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="university-details-heading">
-                        Institutional details
-                    </h2>
-
-                    <p>
-                        Information identifying the university
-                        within the accommodation system.
-                    </p>
-
-                </div>
-
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.code only %}
-
-                    {% include "includes/form_field.html" with field=form.website full_width=True only %}
-                    {% include "includes/form_field.html" with field=form.default_timezone full_width=True only %}
-
-                </div>
-
-
-                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
-
-                    <i class="bi bi-info-circle" aria-hidden="true"></i>
-
-                    <p class="mb-0">
-                        University activation and deactivation
-                        are managed separately from institutional details.
-                    </p>
-
-                </div>
-
+            <section class="dms-form-section" aria-label="Institutional details">
+                {% include "university/form_fields.html" %}
             </section>
-
-
             <div class="dms-form-actions">
-
-                <a
-                    href="{% url 'university:university-list' %}"
-                    class="btn btn-outline-secondary"
-                >
-                    Cancel
-                </a>
-
-                <button type="submit" class="btn btn-primary">
-                    Save university
-                </button>
-
+                <a href="{% url 'university:university-list' %}" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary">Save university</button>
             </div>
-
         </form>
-
     </div>
-
 {% endblock %}

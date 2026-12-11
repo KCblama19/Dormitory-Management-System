@@ -949,7 +949,7 @@ class StudentDetailTests(TestCase):
 
         self.assertContains(response, campus.name)
         self.assertContains(response, "09:15:29")
-        self.assertContains(response, "Asia/Shanghai")
+        self.assertContains(response, "UTC+8")
         self.assertContains(response, "Actual campus arrival")
         self.assertContains(response, placement.reason)
 
@@ -1275,7 +1275,7 @@ class StudentDetailTests(TestCase):
         result = format_campus_arrival(timestamp, campus)
 
         self.assertIn("01:15:29", result)
-        self.assertIn("UTC fallback", result)
+        self.assertIn("UTC+0 fallback", result)
 
         naive_timestamp = timestamp.replace(tzinfo=None)
 

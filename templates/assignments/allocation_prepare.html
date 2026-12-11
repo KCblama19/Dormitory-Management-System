@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 {% load static %}
 
 {% block title %}{{ title }}{% endblock %}
@@ -49,7 +50,7 @@
                     {% include "includes/form_errors.html" with form=form only %}
                     {% if selected_building %}
                         <input type="hidden" name="{{ form.building_id.html_name }}" value="{{ selected_building.pk }}">
-                        <p><strong>{{ selected_building }}</strong> · {{ selected_building.campus.timezone }}</p>
+                        <p><strong>{{ selected_building }}</strong> · {{ selected_building.campus.timezone|timezone_offset }}</p>
                         <p>Up to 100 matching campus placements are shown. Refine by student ID or name as needed.</p>
                         {% if selected_building.allocation_strategy != "AUTOMATIC" %}
                             <p>Proposals do not reserve beds. Availability is checked again at approval.</p>

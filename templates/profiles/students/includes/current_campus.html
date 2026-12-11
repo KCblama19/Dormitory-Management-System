@@ -96,7 +96,7 @@
 
                     {% include "includes/detail_field.html" with label="Academic year" value=placement.academic_year.name only %}
 
-                    {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone only %}
+                    {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone|timezone_offset only %}
 
                     {% include "includes/detail_field.html" with label="Placement start date" value=placement.start_date|date:"j F Y" only %}
 

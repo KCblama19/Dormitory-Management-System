@@ -1,5 +1,5 @@
 {% extends "layouts/workspace.html" %}
-{% load tz %}
+{% load workspace_tags %}
 
 {% block title %}{{ heading }}{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -43,7 +43,6 @@
         <p class="alert alert-warning" role="alert">The selected room is unavailable for these details. Review the results and choose a room again.</p>
     {% endif %}
     {% if selected_room %}
-        {% with zone=selected_room.floor.building.campus.timezone %}
             <form id="application" method="post" class="dms-panel dms-form-section mb-3">
                 {% csrf_token %}
                 <h2 class="h5">Apply for {{ selected_room }}</h2>
@@ -60,15 +59,14 @@
                 <div class="dms-form-grid">
                     {% include "includes/form_field.html" with field=form.period_id only %}
                 </div>
-                <p class="mt-3 mb-1">Booking windows in {{ zone }}</p>
+                <p class="mt-3 mb-1">Booking windows use the campus timezone.</p>
                 <ul>
                     {% for period in form.fields.period_id.queryset %}
-                        <li>{{ period.name }} · {{ period.opens_at|timezone:zone }} to {{ period.closes_at|timezone:zone }}</li>
+                        <li>{{ period.name }} · {% format_campus_arrival period.opens_at selected_room.floor.building.campus %} to {% format_campus_arrival period.closes_at selected_room.floor.building.campus %}</li>
                     {% endfor %}
                 </ul>
                 <button type="submit" class="btn btn-primary">{% if is_group %}Submit and invite roommates{% else %}Submit booking{% endif %}</button>
             </form>
-        {% endwith %}
     {% endif %}
     {% if discovery_valid %}
         <section class="dms-panel" aria-labelledby="search-results">

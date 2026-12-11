@@ -8,6 +8,7 @@
     const status = document.querySelector("#location-status");
     const accept = document.querySelector("#use-suggested-timezone");
     const allZones = Array.from(timezone.options, ({value, text}) => [value, text]);
+    const zoneLabels = new Map(allZones);
     let data = { regions: [], places: [], zones: [], default: "" };
     let request;
 
@@ -29,7 +30,7 @@
     }
 
     const citySearch = search(place, "Search listed cities/localities");
-    const zoneSearch = search(timezone, "Search IANA timezones");
+    const zoneSearch = search(timezone, "Search timezones");
 
     function renderPlaces(selected) {
         const term = citySearch.value.trim().toLocaleLowerCase();
@@ -75,7 +76,7 @@
             (data.zones.length === 1 && data.zones[0]) || universityDefault;
         accept.hidden = !suggestion || suggestion === timezone.value;
         accept.dataset.zone = suggestion || "";
-        accept.textContent = suggestion ? `Use suggested timezone ${suggestion}` : "";
+        accept.textContent = suggestion ? `Use suggested timezone ${zoneLabels.get(suggestion) || "for this location"}` : "";
     }
 
     async function load(preserve) {

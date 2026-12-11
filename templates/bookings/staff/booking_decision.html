@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 
 {% block title %}{{ heading }}{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -14,7 +15,7 @@
         </div>
     </header>
     <section class="dms-panel dms-form-section mb-3" aria-label="Booking and proposal">
-        <p>Planned check-in {{ booking.planned_check_in }} · {{ building.campus.timezone }}</p>
+        <p>Planned check-in {{ booking.planned_check_in }} · {{ building.campus.timezone|timezone_offset }}</p>
         {% if booking.allocation_request %}
             <p>Saved strategy {{ booking.allocation_request.get_allocation_strategy_display }}</p>
             <p>Check-in deadline {{ booking.allocation_request.check_in_deadline }} · {{ booking.allocation_request.grace_period_days }} grace days</p>

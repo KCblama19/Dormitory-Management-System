@@ -1,3 +1,4 @@
+{% load workspace_tags %}
 {% if page %}
     {% if show_commitments %}
         <p class="px-3 pt-3 small text-muted">
@@ -37,7 +38,7 @@
                         {% else %}
                             <td>
                                 {% if route == "campus" %}
-                                    {{ record.university.name }} · {{ record.timezone }}
+                                    {{ record.university.name }} · {{ record.timezone|timezone_offset }}
                                 {% elif route == "building" %}
                                     {{ record.code }} · {{ record.campus.name }}
                                 {% elif route == "floor" %}

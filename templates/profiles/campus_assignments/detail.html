@@ -236,7 +236,7 @@
 
                             {% include "includes/detail_field.html" with label="Campus code" value=placement.campus.code only %}
 
-                            {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone only %}
+                            {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone|timezone_offset only %}
 
                             {% include "includes/detail_field.html" with label="City" value=placement.campus.city only %}
 

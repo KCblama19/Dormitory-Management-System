@@ -6,8 +6,14 @@
 {% block content %}
     <header class="dms-page-header">
         <div class="text-break">
-            <h1 class="dms-page-title">Overview</h1>
-            {% if dashboard_role %}
+            {% if administrator %}
+                <p class="dms-page-eyebrow">Overview</p>
+                <h1 class="dms-page-title">Accommodation control centre</h1>
+                <p class="dms-page-description">Live capacity, allocation and the decisions waiting on your desk today.</p>
+            {% else %}
+                <h1 class="dms-page-title">Overview</h1>
+            {% endif %}
+            {% if dashboard_role and not administrator %}
                 <p class="dms-page-description">
                     {% if greeting_name %}Welcome, {{ greeting_name }}. {% endif %}
                     {{ dashboard_role }}
@@ -16,7 +22,7 @@
                 </p>
                 {% if dashboard_building %}
                     {% get_workspace_date dashboard_building as campus_date %}
-                    <p class="small text-muted mb-0">{{ campus_date.date|date:"D, j M Y" }} · {{ campus_date.timezone }}</p>
+                    <p class="small text-muted mb-0">{{ campus_date.date|date:"D, j M Y" }} · {{ campus_date.offset }}</p>
                 {% endif %}
             {% endif %}
         </div>

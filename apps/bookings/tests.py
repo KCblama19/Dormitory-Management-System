@@ -316,7 +316,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertContains(page, self.room.full_code)
         self.assertEqual(page.context["selected_room"].uncommitted_beds, 2)
         self.assertContains(page, self.period.name)
-        self.assertContains(page, "Asia/Shanghai")
+        self.assertContains(page, "UTC+8")
         self.assertFalse(BookingHold.objects.exists())
         response = self.client.post(url, self.data())
         booking = BookingRequest.objects.get()
@@ -619,7 +619,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertEqual(self.client.get(url).status_code, 403)
         self.assertEqual(self.client.post(url, values).status_code, 403)
         self.client.force_login(self.manager)
-        self.assertContains(self.client.get(url), "Asia/Shanghai")
+        self.assertContains(self.client.get(url), "Enter times in UTC+8")
         Campus.objects.filter(pk=self.campus.pk).update(timezone="America/New_York")
         ambiguous = {**values, "opens_at": "2026-11-01T01:30", "closes_at": "2026-11-02T12:00"}
         response = self.client.post(url, ambiguous)

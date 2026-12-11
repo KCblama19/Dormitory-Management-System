@@ -41,7 +41,7 @@
 
                 {% include "includes/detail_field.html" with label="Allocation strategy" value=building.get_allocation_strategy_display only %}
 
-                {% include "includes/detail_field.html" with label="Campus timezone" value=building.campus.timezone only %}
+                {% include "includes/detail_field.html" with label="Campus timezone" value=building.campus.timezone|timezone_offset only %}
 
             </dl>
 

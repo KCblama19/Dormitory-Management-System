@@ -100,6 +100,7 @@ def operations_context(actor, *, building=None, administrator=False):
     assignments = assignments_visible_to(actor)
     work = [
         {
+            "key": key,
             "label": "Arrival reservations through the grace deadline" if key == "arrivals" else label,
             "count": filter_assignment_work(assignments, key, actor).count(),
             "url": reverse("assignments:assignment-list", query={"work": key}),
@@ -183,6 +184,7 @@ def operations_context(actor, *, building=None, administrator=False):
         ).select_related("building__campus").order_by("-created_at", "pk")[:PREVIEW_LIMIT],
     }
     if administrator:
+        context["assignment_work_by_key"] = {item["key"]: item for item in work}
         context["institution_totals"] = [
             ("Universities", University.objects.count()),
             ("Campuses", Campus.objects.count()),

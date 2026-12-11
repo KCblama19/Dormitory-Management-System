@@ -6,7 +6,7 @@
     inside the template.
 {% endcomment %}
 
-<div class="dms-metric">
+<div class="dms-metric"{% if tone %} data-tone="{{ tone }}"{% endif %}>
 
     <div class="dms-metric-label">
 

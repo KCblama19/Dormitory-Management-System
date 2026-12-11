@@ -1,0 +1,21 @@
+<section class="{% if administrator %}dms-panel{% else %}mb-4{% endif %}" aria-labelledby="assignment-work-heading">
+    {% if administrator %}
+        <div class="dms-panel-header">
+            <h2 id="assignment-work-heading" class="dms-panel-title"><i class="bi bi-clock text-muted me-1" aria-hidden="true"></i> Assignment work</h2>
+        </div>
+    {% else %}
+        <h2 id="assignment-work-heading" class="dms-panel-title mb-2">Assignment work</h2>
+    {% endif %}
+    <div{% if not administrator %} class="dms-summary-strip"{% endif %}>
+        {% for item in assignment_work %}
+            {% if administrator %}
+                <a class="dms-admin-queue" href="{{ item.url }}"><span>{{ item.label }}</span><strong>{{ item.count }}</strong></a>
+            {% else %}
+                <a class="dms-summary-item text-break" href="{{ item.url }}">
+                    <span class="d-block h4 mb-1">{{ item.count }}</span>
+                    <span>{{ item.label }}</span>
+                </a>
+            {% endif %}
+        {% endfor %}
+    </div>
+</section>

@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 {% load tz %}
 
 {% block title %}Booking periods{% endblock %}
@@ -10,7 +11,7 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">Booking periods</h1>
-            <p class="dms-page-description">{{ building.name }} · {{ building.campus.timezone }}</p>
+            <p class="dms-page-description">{{ building.name }} · {{ building.campus.timezone|timezone_offset }}</p>
         </div>
         {% if can_manage_periods %}
             <div class="dms-page-actions">

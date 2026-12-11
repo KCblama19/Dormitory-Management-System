@@ -1,3 +1,4 @@
+{% load workspace_tags %}
 {% load tz %}
 {% with zone=booking.room.floor.building.campus.timezone %}
     <section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-summary">
@@ -7,7 +8,7 @@
             {% include "includes/detail_field.html" with label="Building" value=booking.room.floor.building only %}
             {% include "includes/detail_field.html" with label="Room" value=booking.room only %}
             {% include "includes/detail_field.html" with label="Period" value=booking.period.name only %}
-            {% include "includes/detail_field.html" with label="Campus timezone" value=zone only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=zone|timezone_offset only %}
             {% include "includes/detail_field.html" with label="Planned check-in" value=booking.planned_check_in only %}
             {% include "includes/detail_field.html" with label="Submitted" value=booking.submitted_at|timezone:zone only %}
             {% include "includes/detail_field.html" with label="Stored deadline" value=booking.expires_at|timezone:zone only %}

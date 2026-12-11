@@ -1,0 +1,25 @@
+<div class="modal fade dms-workspace-dialog" tabindex="-1" aria-labelledby="universityDeleteTitle"
+     aria-describedby="universityDeleteDescription" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{{ request.path }}" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h2 class="modal-title" id="universityDeleteTitle">
+                    <i class="bi bi-exclamation-triangle text-danger me-1" aria-hidden="true"></i> Delete university?
+                </h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-muted" id="universityDeleteDescription">
+                {% if blocked_reason %}
+                    {{ object_name }}. {{ blocked_reason }}
+                {% else %}
+                    {{ object_name }} will be permanently removed. Universities with associated campuses cannot be deleted.
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                {% if not blocked_reason %}<button type="submit" class="btn btn-danger">Delete</button>{% endif %}
+            </div>
+        </form>
+    </div>
+</div>

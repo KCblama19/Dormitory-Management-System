@@ -1,0 +1,11 @@
+{% include "includes/form_errors.html" with form=form only %}
+{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+<div class="dms-form-grid dms-university-fields">
+    {% include "includes/form_field.html" with field=form.name only %}
+    {% include "includes/form_field.html" with field=form.code only %}
+    {% include "includes/form_field.html" with field=form.website only %}
+    <div class="dms-university-timezone">
+        {% include "includes/form_field.html" with field=form.default_timezone only %}
+    </div>
+</div>
+<p class="small text-muted mb-0 mt-3">Use the university directory to manage activation and deactivation.</p>

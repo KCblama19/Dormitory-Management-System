@@ -13,6 +13,7 @@
 
     <header class="dms-page-header">
         <div>
+            <p class="dms-page-eyebrow">People</p>
             <h1 class="dms-page-title">Students</h1>
 
             <p class="dms-page-description">
@@ -39,199 +40,39 @@
     </header>
 
 
-    <!-- Institution-wide summary metrics -->
-
-    <section
-        class="row g-3 mb-4"
-        aria-label="Student summary"
-    >
-
-        <div class="col-12 col-sm-4">
-
-            <div class="dms-panel p-3 h-100">
-
-                <div class="d-flex justify-content-between align-items-center">
-
-                    <span class="small text-muted">
-                        Total students
-                    </span>
-
-                    <i
-                        class="bi bi-people text-muted"
-                        aria-hidden="true"
-                    ></i>
-
-                </div>
-
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ student_summary.total }}
-                </p>
-
-                <span class="small text-muted">
-                    Registered student profiles
-                </span>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-12 col-sm-4">
-
-            <div class="dms-panel p-3 h-100">
-
-                <div class="d-flex justify-content-between align-items-center">
-
-                    <span class="small text-muted">
-                        Housing eligible
-                    </span>
-
-                    <i
-                        class="bi bi-shield-check text-success"
-                        aria-hidden="true"
-                    ></i>
-
-                </div>
-
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ student_summary.eligible }}
-                </p>
-
-                <span class="small text-muted">
-                    Marked eligible for accommodation
-                </span>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-12 col-sm-4">
-
-            <div class="dms-panel p-3 h-100">
-
-                <div class="d-flex justify-content-between align-items-center">
-
-                    <span class="small text-muted">
-                        Pending eligibility
-                    </span>
-
-                    <i
-                        class="bi bi-hourglass-split text-warning-emphasis"
-                        aria-hidden="true"
-                    ></i>
-
-                </div>
-
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ student_summary.pending_eligibility }}
-                </p>
-
-                <span class="small text-muted">
-                    Awaiting housing eligibility review
-                </span>
-
-            </div>
-
-        </div>
-
+    <section class="dms-kpis dms-kpis-three" aria-label="Student summary">
+        {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" only %}
+        {% include "includes/metric.html" with label="Housing eligible" value=student_summary.eligible detail="Marked eligible for accommodation" icon="bi-person-check" tone="success" only %}
+        {% include "includes/metric.html" with label="Pending eligibility" value=student_summary.pending_eligibility detail="Awaiting housing eligibility review" icon="bi-person-x" tone="warning" only %}
     </section>
 
-
-    <!-- Student directory -->
-
     <section class="dms-panel" aria-labelledby="student-directory-heading">
-
-        <div class="dms-panel-header">
-
-            <div>
-                <h2
-                    class="dms-panel-title"
-                    id="student-directory-heading"
-                >
-                    Student directory
-                </h2>
-
-                <p class="dms-panel-description">
-                    Find registered students and inspect their
-                    current academic and account information.
-                </p>
+        <h2 class="visually-hidden" id="student-directory-heading">Student directory</h2>
+        <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-directory-filters">
+            {% if filter_form.errors %}
+                <div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>
+            {% endif %}
+            <div class="dms-directory-search">
+                <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search students</label>
+                <div class="dms-search-field">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    {{ filter_form.q }}
+                </div>
+                {{ filter_form.q.errors }}
             </div>
-
-        </div>
-
-
-        <!-- Filters are server-rendered and submitted through GET. -->
-
-        <div class="px-3 px-lg-4 py-3 border-bottom">
-
-            <form
-                method="get"
-                action="{{ list_url }}"
-                role="search"
-                aria-label="Filter student directory"
-            >
-
-                {% include "includes/form_errors.html" with form=filter_form only %}
-
-                <div class="row g-3">
-
-                    <div class="col-12">
-                        {% include "includes/form_field.html" with field=filter_form.q only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-                        {% include "includes/form_field.html" with field=filter_form.admission_status only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-                        {% include "includes/form_field.html" with field=filter_form.eligibility_status only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-                        {% include "includes/form_field.html" with field=filter_form.account_status only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-                        {% include "includes/form_field.html" with field=filter_form.claim_status only %}
-                    </div>
-
-                </div>
-
-
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
-
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
-                        Apply filters
-                    </button>
-
-                    {% if has_filters %}
-                        <a
-                            href="{{ list_url }}"
-                            class="btn btn-outline-secondary"
-                        >
-                            Reset filters
-                        </a>
-                    {% endif %}
-
-                    <span class="small text-muted ms-sm-auto">
-
-                        {{ paginator.count }}
-                        matching student{{ paginator.count|pluralize }}
-
-                    </span>
-
-                </div>
-
-            </form>
-
-        </div>
-
+            {% include "includes/form_field.html" with field=filter_form.admission_status only %}
+            {% include "includes/form_field.html" with field=filter_form.eligibility_status only %}
+            {% include "includes/form_field.html" with field=filter_form.account_status only %}
+            {% include "includes/form_field.html" with field=filter_form.claim_status only %}
+            <div class="dms-filter-actions">
+                <button type="submit" class="btn btn-primary">Apply filters</button>
+                {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary">Reset</a>{% endif %}
+            </div>
+        </form>
 
         {% if students %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="student-directory-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -245,7 +86,7 @@
                             <th scope="col">Admission</th>
                             <th scope="col">Housing eligibility</th>
                             <th scope="col">Account</th>
-                            <th scope="col">Actions</th>
+                            <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
 
@@ -352,18 +193,14 @@
                                 </td>
 
 
-                                <td>
+                                <td class="text-end">
 
                                     <a
                                         href="{% url 'profiles:student-detail' student.pk %}"
-                                        class="btn btn-sm btn-outline-secondary text-nowrap"
+                                        class="btn dms-record-action text-nowrap"
                                         aria-label="View profile for {{ student.full_name }}"
                                     >
-                                        View profile
-                                        <i
-                                            class="bi bi-chevron-right ms-1"
-                                            aria-hidden="true"
-                                        ></i>
+                                        <i class="bi bi-person-vcard" aria-hidden="true"></i>
                                     </a>
 
                                 </td>
@@ -378,7 +215,11 @@
 
             </div>
 
-            {% include "includes/pagination.html" %}
+            {% if page_obj.has_other_pages %}
+                {% include "includes/pagination.html" %}
+            {% else %}
+                <div class="dms-directory-count">{{ paginator.count }} record{{ paginator.count|pluralize }}</div>
+            {% endif %}
 
 
         {% elif filter_form.errors %}

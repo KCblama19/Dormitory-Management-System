@@ -1,694 +1,450 @@
-/* =========================================================
-   DMS AUTHENTICATED WORKSPACE
-
-   I keep structural styling here and rely on base.css for
-   design tokens, typography, buttons, and form controls.
-
-   This stylesheet is loaded only by the workspace layout.
-   ========================================================= */
-
-
-/* =========================================================
-   1. WORKSPACE STRUCTURE
-   ========================================================= */
-
-.dms-workspace {
-    min-height: 100vh;
-    min-height: 100dvh;
-}
-
-.dms-workspace-main {
-    min-width: 0;
-    min-height: 100vh;
-
-    background-color: var(--dms-canvas);
-}
-
-.dms-main-content {
-    width: 100%;
-    max-width: 1600px;
-
-    margin-inline: auto;
-    padding: var(--dms-content-padding);
-}
-
-
-/* =========================================================
-   2. SIDEBAR
-   ========================================================= */
-
-.dms-sidebar {
-    --bs-offcanvas-width: min(280px, 88vw);
-    --bs-offcanvas-bg: var(--dms-sidebar);
-
+/* V1 presentation applies only to the authenticated workspace. */
+.workspace-page {
+    --dms-primary: #166534;
+    --dms-primary-hover: #14532d;
+    --dms-primary-soft: #dcfce7;
+    --dms-canvas: #f7f9fb;
+    --dms-surface-subtle: #f6f8fa;
+    --dms-sidebar: #fff;
+    --dms-text: #0f172a;
+    --dms-text-muted: #586a80;
+    --dms-border: #e2e8f0;
+    --dms-control-border: #d7dfe8;
+    --dms-success: #166534;
+    --dms-success-soft: #dcfce7;
+    --dms-warning: #92400e;
+    --dms-warning-soft: #fef3c7;
+    --dms-danger: #b91c1c;
+    --dms-danger-soft: #fee2e2;
+    --dms-info: #1d4ed8;
+    --dms-info-soft: #eff6ff;
+    --dms-neutral: #475569;
+    --dms-neutral-soft: #f1f5f9;
+    --dms-text-base: .875rem;
+    --dms-radius-lg: 8px;
+    --dms-sidebar-width: 240px;
+    --dms-content-padding: 24px;
+    --bs-body-color: var(--dms-text);
+    --bs-border-color: var(--dms-border);
+    --bs-secondary-color: var(--dms-text-muted);
+    background: var(--dms-canvas);
     color: var(--dms-text);
 }
 
-.dms-sidebar-mobile-header {
-    border-bottom: 1px solid var(--dms-border);
-}
+.dms-workspace-main { min-width: 0; }
+.dms-main-content { padding: var(--dms-content-padding); }
 
+.dms-sidebar {
+    --bs-offcanvas-width: min(84vw, 384px);
+    --bs-offcanvas-bg: var(--dms-sidebar);
+    height: 100dvh;
+    border-right: 1px solid var(--dms-border);
+}
 .dms-sidebar .dms-sidebar-body {
     display: flex;
     flex-direction: column;
-    flex: 1;
-
+    height: 100%;
     min-height: 0;
-
-    padding: var(--dms-space-4);
-
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    padding: 0;
+    overflow: hidden;
 }
-
-
-/* =========================================================
-   3. APPLICATION BRAND
-   ========================================================= */
-
+.dms-sidebar-header,
+.dms-sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 8px 12px;
+}
+.dms-sidebar-header { border-bottom: 1px solid var(--dms-border); }
+.dms-sidebar-footer { border-top: 1px solid var(--dms-border); }
+.dms-sidebar-role { display: grid; gap: 2px; }
+.dms-sidebar-role .dms-nav-heading { padding: 0; }
+.dms-sidebar-role strong { font-size: 13px; font-weight: 600; }
+.dms-sidebar-role small { color: var(--dms-text-muted); }
 .dms-brand {
     display: flex;
     align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2);
-    margin-bottom: var(--dms-space-4);
-
+    margin-right: auto;
     color: var(--dms-text);
     text-decoration: none;
 }
-
-.dms-brand:hover {
-    color: var(--dms-text);
-}
-
-.dms-brand-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    flex-shrink: 0;
-
-    width: 36px;
-    height: 36px;
-
-    color: #ffffff;
-    background-color: var(--dms-primary);
-
-    border-radius: var(--dms-radius-md);
-
-    font-size: 1.125rem;
-}
-
-.dms-brand-text {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-brand-name {
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-
-    line-height: 1.4;
-}
-
-.dms-brand-subtitle {
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-xs);
-
-    line-height: 1.5;
-}
-
-/* =========================================================
-   WORKSPACE CONTEXT
-
-   I display the user's operational role and assigned
-   building separately from the application brand.
-
-   This makes the current operational scope visible
-   without presenting a misleading workspace selector.
-   ========================================================= */
-
-.dms-workspace-context {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dms-space-1);
-
-    min-width: 0;
-
-    padding: var(--dms-space-3);
-    margin-bottom: var(--dms-space-6);
-
-    background-color: var(--dms-surface);
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-}
-
-.dms-workspace-context-label {
-    color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    font-weight: var(--dms-weight-medium);
-}
-
-.dms-workspace-context-name {
-    color: var(--dms-text);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-
-    overflow-wrap: anywhere;
-}
-
-.dms-workspace-context-detail {
-    display: flex;
-    align-items: baseline;
-    gap: var(--dms-space-2);
-
-    color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-
-    overflow-wrap: anywhere;
-}
-
-.dms-workspace-context-detail i {
-    flex-shrink: 0;
-}
-
-
-/* =========================================================
-   4. SIDEBAR NAVIGATION
-
-   Active navigation uses a soft background instead of a
-   heavily saturated block. This keeps the sidebar quiet
-   while clearly identifying the current page.
-   ========================================================= */
-
+.dms-brand-name, .dms-brand-subtitle { display: block; }
+.dms-brand-mark, .dms-brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.025em; }
+.dms-brand-subtitle { font-size: 11px; color: var(--dms-text-muted); }
+.dms-brand-mark, .dms-sidebar .dms-sidebar-expand { display: none; }
 .dms-sidebar-navigation {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 10px 8px;
 }
-
-.dms-nav-group {
-    margin-bottom: var(--dms-space-6);
-}
-
+.dms-nav-group + .dms-nav-group { margin-top: 16px; }
 .dms-nav-heading {
-    margin: 0 0 var(--dms-space-2);
-    padding-inline: var(--dms-space-3);
-
+    margin: 0 0 4px;
+    padding-inline: 8px;
     color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    font-weight: var(--dms-weight-medium);
-
-    letter-spacing: 0.035em;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .06em;
     text-transform: uppercase;
 }
-
 .dms-nav-link {
     display: flex;
     align-items: center;
-    gap: var(--dms-space-3);
-
-    width: 100%;
-    min-height: 40px;
-
-    padding: var(--dms-space-2) var(--dms-space-3);
-    margin-bottom: var(--dms-space-1);
-
-    color: var(--dms-text);
-
-    background-color: transparent;
-    border: 0;
-    border-radius: var(--dms-radius-md);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-medium);
-
-    text-align: left;
+    gap: 10px;
+    min-height: 36px;
+    border-radius: 6px;
+    padding: 6px 8px;
+    color: var(--dms-neutral);
+    font-size: 13px;
     text-decoration: none;
-
-    cursor: pointer;
-
-    transition:
-        color var(--dms-transition),
-        background-color var(--dms-transition);
 }
+.dms-nav-link i { font-size: 15px; line-height: 1; }
+.dms-nav-link:hover { background: var(--dms-neutral-soft); color: var(--dms-text); }
+.dms-nav-link[aria-current] { background: var(--dms-primary); color: #fff; font-weight: 600; }
 
-.dms-nav-link i {
-    flex-shrink: 0;
-
-    width: 20px;
-
-    color: var(--dms-text-muted);
-
-    font-size: 1rem;
-    text-align: center;
-}
-
-.dms-nav-link:hover {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-}
-
-.dms-nav-link[aria-current="page"],
-.dms-nav-link[aria-current="location"] {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-nav-link:hover i,
-.dms-nav-link[aria-current="page"] i,
-.dms-nav-link[aria-current="location"] i {
-    color: var(--dms-primary);
-}
-
-
-/* =========================================================
-   5. SIDEBAR ACCOUNT SECTION
-   ========================================================= */
-
-.dms-sidebar-footer {
-    margin-top: auto;
-    padding-top: var(--dms-space-4);
-
-    border-top: 1px solid var(--dms-border);
-}
-
-.dms-account-summary {
-    display: flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2);
-    margin-bottom: var(--dms-space-3);
-}
-
-.dms-account-avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    flex-shrink: 0;
-
-    width: 36px;
-    height: 36px;
-
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-
-    border: 1px solid var(--dms-border);
-    border-radius: 50%;
-}
-
-.dms-account-details {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-account-name {
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-account-identifier {
-    overflow: hidden;
-
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-xs);
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.dms-signout {
-    color: var(--dms-text-muted);
-}
-
-.dms-signout:hover {
-    color: var(--dms-danger);
-    background-color: var(--dms-danger-soft);
-}
-
-.dms-signout:hover i {
-    color: var(--dms-danger);
-}
-
-
-/* =========================================================
-   6. TOPBAR
-   ========================================================= */
-
-.dms-topbar {
+.dms-workspace-header {
     position: sticky;
     top: 0;
     z-index: 1020;
-
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--dms-space-4);
-
-    min-height: var(--dms-topbar-height);
-
-    padding: var(--dms-space-2) var(--dms-content-padding);
-
-    background-color: var(--dms-surface);
-    border-bottom: 1px solid var(--dms-border);
+    background: var(--dms-surface);
 }
-
-.dms-topbar-leading,
-.dms-topbar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    min-width: 0;
-}
-
-.dms-topbar-location {
-    min-width: 0;
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-sm);
-}
-
+.dms-topbar, .dms-topbar-leading, .dms-topbar-actions { display: flex; align-items: center; gap: 12px; }
+.dms-topbar { min-height: 56px; padding: 8px var(--dms-content-padding); border-bottom: 1px solid var(--dms-border); }
+.dms-topbar-leading { flex: 1; min-width: 0; }
+.dms-topbar-location { min-height: 31px; padding: 5px var(--dms-content-padding); border-bottom: 1px solid var(--dms-border); }
 .dms-icon-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-
-    flex-shrink: 0;
-
-    width: var(--dms-control-height);
-    height: var(--dms-control-height);
-
+    flex: none;
+    width: 32px;
+    height: 32px;
     padding: 0;
-
-    color: var(--dms-text);
-    background-color: var(--dms-surface);
-
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-
-    font-size: 1.125rem;
+    color: var(--dms-neutral);
 }
-
-.dms-icon-button:hover {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-}
-
-/* =========================================================
-   BREADCRUMBS
-
-   I keep breadcrumbs visually secondary to page headings.
-   They provide orientation and navigation without competing
-   with the primary task on the page.
-   ========================================================= */
-
-.dms-breadcrumb-list {
+.dms-icon-button:hover { background: var(--dms-neutral-soft); }
+.dms-breadcrumb-list, .dms-breadcrumb-item {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: var(--dms-space-2);
+    align-items: center;
+    gap: 8px;
+}
+.dms-breadcrumb-list { margin: 0; padding: 0; list-style: none; }
+.dms-breadcrumb-item, .dms-breadcrumb-link { color: var(--dms-text-muted); font-size: 12px; }
+.dms-breadcrumb-link { text-decoration: none; }
+.dms-breadcrumb-link:hover { color: var(--dms-primary); text-decoration: underline; }
+.dms-breadcrumb-separator { font-size: 10px; }
+.dms-breadcrumb-current span { color: var(--dms-text); font-weight: 500; }
 
+.dms-workspace-jump { position: relative; width: min(100%, 448px); }
+.dms-workspace-jump > i, .dms-search-field > i {
+    pointer-events: none;
+    position: absolute;
+    inset-inline-start: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dms-text-muted);
+    line-height: 1;
+}
+.dms-workspace-jump input, .dms-search-field input { padding-inline-start: 32px; }
+.dms-workspace-jump ul, .dms-account-dropdown {
+    position: absolute;
+    top: calc(100% + 5px);
+    z-index: 1;
+    border: 1px solid var(--dms-border);
+    border-radius: 7px;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
+    background: var(--dms-surface);
+}
+.dms-workspace-jump ul {
+    inset-inline-start: 0;
+    width: 100%;
+    padding: 4px;
     margin: 0;
-    padding: 0;
-
+    max-height: min(320px, 50vh);
+    overflow-y: auto;
     list-style: none;
 }
+.dms-workspace-jump li { padding: 8px; border-radius: 4px; }
+.dms-workspace-jump li[role="option"] { cursor: pointer; }
+.dms-workspace-jump li[aria-selected="true"], .dms-workspace-jump li[role="option"]:hover { background: var(--dms-neutral-soft); }
+.dms-workspace-jump small { display: block; color: var(--dms-text-muted); }
 
-.dms-breadcrumb-item {
+.dms-workspace-date { white-space: nowrap; color: var(--dms-neutral); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dms-language {
     display: inline-flex;
     align-items: center;
-    gap: var(--dms-space-2);
-
-    min-width: 0;
-
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-sm);
-}
-
-.dms-breadcrumb-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--dms-space-2);
-
-    color: var(--dms-text-muted);
-    text-decoration: none;
-
-    overflow-wrap: anywhere;
-}
-
-.dms-breadcrumb-link:hover {
-    color: var(--dms-primary);
-    text-decoration: underline;
-}
-
-.dms-breadcrumb-separator {
-    flex-shrink: 0;
-
-    color: var(--dms-text-muted);
-    font-size: 0.625rem;
-}
-
-.dms-breadcrumb-current {
-    color: var(--dms-text);
-
-    font-weight: var(--dms-weight-medium);
-}
-
-.dms-breadcrumb-current span {
-    overflow-wrap: anywhere;
-}
-
-
-/* =========================================================
-   WORKSPACE DATE
-
-   The date is a contextual indicator rather than a button.
-   I avoid dropdown indicators because this component
-   does not perform an interactive operation.
-   ========================================================= */
-
-.dms-workspace-date {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2) var(--dms-space-3);
-
-    background-color: var(--dms-surface);
+    padding: 2px;
     border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-}
-
-.dms-workspace-date-icon {
-    flex-shrink: 0;
-
-    color: var(--dms-text-muted);
-    font-size: 1rem;
-}
-
-.dms-workspace-date-content {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-workspace-date-value {
-    color: var(--dms-text);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-medium);
-
-    font-variant-numeric: tabular-nums;
-    line-height: 1.4;
+    border-radius: 6px;
+    background: var(--dms-surface-subtle);
     white-space: nowrap;
+    color: var(--dms-neutral);
+    font-size: 12px;
 }
-
-.dms-workspace-date-timezone {
+.dms-language span { padding: 3px 5px; }
+.dms-language span:first-child { background: var(--dms-primary); color: #fff; border-radius: 4px; font-weight: 600; }
+.dms-notifications { color: var(--dms-text-muted); font-size: 18px; }
+.dms-account-menu { position: relative; }
+.dms-account-menu summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+}
+.dms-account-menu summary::-webkit-details-marker { display: none; }
+.dms-account-avatar {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--dms-primary);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+}
+.dms-account-details { display: grid; line-height: 1.25; max-width: 168px; }
+.dms-account-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.dms-account-details small { color: var(--dms-text-muted); font-size: 11px; }
+.dms-account-dropdown { inset-inline-end: 0; width: min(224px, 90vw); overflow: hidden; }
+.dms-account-dropdown > *, .dms-account-dropdown button { padding: 10px 12px; }
+.dms-account-dropdown > :not(:last-child) { border-bottom: 1px solid var(--dms-border); }
+.dms-account-dropdown form { margin: 0; padding: 0; }
+.dms-account-identifier { color: var(--dms-text-muted); overflow-wrap: anywhere; }
+.dms-account-dropdown a, .dms-account-dropdown button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    background: none;
+    border: 0;
+    text-decoration: none;
+    text-align: start;
+    color: var(--dms-text);
+}
+.dms-account-deferred {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    line-height: 1.4;
-
-    overflow-wrap: anywhere;
 }
-
-.dms-topbar-leading {
-    flex: 1;
-}
-
-.dms-topbar-actions {
-    flex-shrink: 0;
-}
-
-
-/* =========================================================
-   RESPONSIVE TOPBAR
-
-   On smaller screens, I reduce decorative spacing while
-   keeping the date and current navigation context visible.
-   ========================================================= */
-
-@media (max-width: 575.98px) {
-    .dms-breadcrumb-list,
-    .dms-breadcrumb-item,
-    .dms-breadcrumb-link {
-        gap: var(--dms-space-1);
-    }
-
-    .dms-breadcrumb-item {
-        font-size: var(--dms-text-xs);
-    }
-
-    .dms-workspace-date {
-        gap: var(--dms-space-2);
-        padding: var(--dms-space-1) var(--dms-space-2);
-
-        max-width: 135px;
-    }
-
-    .dms-workspace-date-icon {
-        font-size: 0.875rem;
-    }
-
-    .dms-workspace-date-value {
-        font-size: var(--dms-text-xs);
-    }
-
-    .dms-workspace-date-timezone {
-        font-size: 0.6875rem;
-    }
-}
-
-/* =========================================================
-   7. PAGE HEADERS
-
-   These headers introduce the current task without occupying
-   the large amount of space used by the previous hero layout.
-   ========================================================= */
+.dms-account-dropdown :is(a, button):hover { background: var(--dms-neutral-soft); }
 
 .dms-page-header {
     display: flex;
-    align-items: flex-start;
+    align-items: end;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: var(--dms-space-4);
-
-    margin-bottom: var(--dms-space-6);
+    gap: 12px 16px;
+    margin-bottom: 24px;
 }
-
-.dms-page-title {
-    margin-bottom: var(--dms-space-1);
-
-    font-size: var(--dms-text-2xl);
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-page-description {
-    max-width: 75ch;
-    margin-bottom: 0;
-
+.dms-page-eyebrow, .dms-metric-label {
     color: var(--dms-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: .055em;
+    text-transform: uppercase;
 }
+.dms-page-eyebrow { margin-bottom: 4px; }
+.dms-page-title { margin-bottom: 4px; font-size: 28px; font-weight: 650; letter-spacing: -.029em; line-height: 1.2; }
+.dms-page-description { margin-bottom: 0; color: var(--dms-text-muted); }
+.dms-page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.workspace-page .btn { --bs-btn-border-radius: 6px; font-size: .875rem; }
+.workspace-page .btn-outline-secondary {
+    --bs-btn-color: var(--dms-text);
+    --bs-btn-bg: var(--dms-surface);
+    --bs-btn-border-color: var(--dms-control-border);
+    --bs-btn-hover-color: var(--dms-text);
+    --bs-btn-hover-bg: var(--dms-neutral-soft);
+    --bs-btn-hover-border-color: var(--dms-control-border);
+}
+.workspace-page .btn-danger { --bs-btn-bg: #dc2626; --bs-btn-border-color: #dc2626; }
+.workspace-page .form-control, .workspace-page .form-select { font-size: .875rem; min-height: 36px; }
+.workspace-page .form-control::placeholder { color: var(--dms-text-muted); opacity: 1; }
+.workspace-page .table-responsive { position: relative; max-width: 100%; overflow-x: auto; }
+.workspace-page .dms-table thead th { font-weight: 500; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
+.workspace-page .dms-table tbody :is(th,td) { padding-block: 8px; }
+.workspace-page .dms-status { border-radius: 999px; line-height: 1.15; }
+.workspace-page .dms-status::before { display: none; }
+.workspace-page .dms-record-action { border-color: transparent; }
+.workspace-page .dms-form-field:has(:is(input, select, textarea)[required]) > label::after {
+    content: " *";
+    color: var(--dms-danger);
+}
+.workspace-page .dms-form-field .helptext { color: var(--dms-text-muted); }
+.dms-search-field { position: relative; min-width: 0; }
+.dms-directory-filters {
+    display: grid;
+    grid-template-columns: minmax(168px, 2fr) repeat(4, minmax(103px, 1fr)) auto;
+    align-items: end;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid var(--dms-border);
+}
+.dms-directory-filters .dms-form-field > label { font-size: 11px; margin-bottom: 3px; color: var(--dms-text-muted); }
+.dms-directory-filters select { padding-inline-end: 30px; text-overflow: ellipsis; }
+.dms-directory-filters .dms-filter-actions { display: flex; align-items: center; gap: 6px; }
+.dms-filter-errors { grid-column: 1 / -1; }
+.dms-directory-count { color: var(--dms-text-muted); padding: 8px 12px; border-top: 1px solid var(--dms-border); }
+.dms-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.dms-kpis-three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.dms-kpis .dms-metric { padding: 14px 16px; }
+.dms-kpis-compact .dms-metric { padding: 9px 12px; }
+.dms-kpis-compact .dms-metric .dms-metric-value { font-size: 18px; margin-bottom: 0; }
+.dms-kpis .dms-metric-label { justify-content: space-between; margin-bottom: 4px; min-height: 17px; line-height: 1.3; }
+.dms-kpis .dms-metric-value { font-size: 28px; line-height: 1.16; }
+.dms-kpis .dms-metric-detail { line-height: 1.35; }
+.dms-metric-label i { order: 1; font-size: 15px; }
+.dms-metric-value { font-variant-numeric: tabular-nums; color: var(--dms-metric-color, var(--dms-text)); }
+.dms-metric[data-tone="info"] { --dms-metric-color: #2563eb; }
+.dms-metric[data-tone="success"] { --dms-metric-color: #15803d; }
+.dms-metric[data-tone="warning"] { --dms-metric-color: #b45309; }
+.dms-metric[data-tone="danger"] { --dms-metric-color: #dc2626; }
+.dms-metric[data-tone="neutral"] { --dms-metric-color: #64748b; }
+.dms-metric[data-tone] .dms-metric-label i { color: var(--dms-metric-color); }
+.dms-kpis-three .dms-metric:first-child { border-color: #2563eb; background: var(--dms-canvas); }
+.dms-kpis-three .dms-metric-label i { position: absolute; inset-inline-end: 12px; top: 12px; padding: 7px; border-radius: 6px; background: var(--dms-neutral-soft); }
+.dms-kpis-three .dms-metric { position: relative; }
+.dms-kpis-three .dms-metric-label { padding-inline-end: 26px; }
+.dms-admin-detail { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
+.dms-admin-detail .dms-panel { margin-bottom: 12px; }
+.dms-admin-detail .dms-panel-header { padding: 12px; }
+.dms-admin-panel-heading, .dms-admin-panel-link { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dms-admin-panel-link { padding: 10px 12px; color: var(--dms-text); text-decoration: none; font-weight: 500; }
+.dms-admin-panel-link:hover { background: var(--dms-surface-subtle); }
+.dms-admin-queue { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 12px; text-decoration: none; }
+.dms-admin-queue + .dms-admin-queue { border-top: 1px solid var(--dms-border); }
+.dms-admin-queue span { color: var(--dms-text); }
+.dms-admin-queue:hover { background: var(--dms-surface-subtle); }
 
-.dms-page-actions {
+.dms-feedback {
+    display: grid;
+    gap: 8px;
+    position: fixed;
+    z-index: 1040;
+    inset: auto 24px 24px auto;
+    width: min(365px, calc(100vw - 32px));
+    max-height: 48vh;
+    overflow: auto;
+    scrollbar-width: thin;
+    padding: 4px;
+}
+.dms-feedback .alert {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--dms-space-2);
+    align-items: start;
+    gap: 10px;
+    padding: 14px 42px 14px 14px;
+    border: 1px solid var(--dms-border);
+    border-radius: 8px;
+    background: var(--dms-canvas);
+    color: var(--dms-text);
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
 }
-
-
-/* =========================================================
-   8. DESKTOP LAYOUT
-
-   At Bootstrap's large breakpoint, the offcanvas navigation
-   becomes a permanent sidebar.
-
-   I keep the sidebar sticky rather than fixing the entire
-   document viewport, allowing normal browser scrolling.
-   ========================================================= */
+.dms-feedback .alert-danger i { color: var(--dms-danger); }
+.dms-feedback .alert-success i { color: var(--dms-success); }
+.workspace-page .modal-backdrop.show, .workspace-page .offcanvas-backdrop.show { opacity: .8; }
+.workspace-page .modal-content {
+    --bs-modal-bg: var(--dms-canvas);
+    --bs-modal-border-color: var(--dms-border);
+    --bs-modal-border-radius: 10px;
+    --bs-modal-header-border-color: var(--dms-border);
+    --bs-modal-footer-border-color: var(--dms-border);
+}
+.dms-workspace-dialog .modal-content { padding: 6px 8px; }
+.dms-workspace-dialog .modal-title { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+.dms-workspace-dialog .modal-body { padding-block: 8px 16px; }
+.dms-workspace-dialog .modal-header, .dms-workspace-dialog .modal-footer { border: 0; }
+.dms-workspace-dialog .modal-xl { --bs-modal-width: 896px; }
+.dms-workspace-dialog .modal-dialog:not(.modal-xl) { --bs-modal-width: 520px; }
+.dms-workspace-dialog .modal-content :is(input,select) { background-color: transparent; }
+.dms-university-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dms-university-timezone { grid-column: span 2; min-width: 0; }
+.dms-university-fields .dms-form-field { display: flex; flex-direction: column; }
+.dms-university-fields .helptext { order: 1; margin-top: 4px; }
+.dms-university-fields .errorlist { order: 2; }
+.dms-directory-search input { min-height: 36px; }
 
 @media (min-width: 992px) {
-    .dms-workspace {
-        display: grid;
-
-        grid-template-columns:
-            var(--dms-sidebar-width) minmax(0, 1fr);
-
-        align-items: start;
-    }
-
-    .dms-sidebar {
-        position: sticky;
-        top: 0;
-
-        display: flex;
-        flex-direction: column;
-
-        width: var(--dms-sidebar-width);
-
-        height: 100vh;
-        height: 100dvh;
-
-        /*
-         * Bootstrap applies a transparent background to
-         * responsive offcanvas elements at this breakpoint.
-         * I override that rule to retain the sidebar surface.
-         */
-        background-color: var(--dms-sidebar) !important;
-
-        border-right: 1px solid var(--dms-border);
-    }
-
-    .dms-sidebar .dms-sidebar-body {
-        flex: 1;
-        padding: var(--dms-space-4);
-        overflow-y: auto;
+    .dms-workspace { display: grid; grid-template-columns: var(--dms-sidebar-width) minmax(0, 1fr); }
+    .dms-main-content { padding-block-start: 22px; }
+    .dms-sidebar { position: sticky; top: 0; background: var(--dms-sidebar) !important; }
+    .dms-sidebar-collapsed .workspace-page { --dms-sidebar-width: 72px; }
+    .dms-sidebar-collapsed :is(.dms-sidebar-role, .dms-brand-text, .dms-sidebar-collapse) { display: none !important; }
+    .dms-sidebar-collapsed .dms-brand { margin-inline: auto; }
+    .dms-sidebar-collapsed .dms-brand-mark { display: block; }
+    .dms-sidebar-collapsed .dms-sidebar-expand { display: inline-flex; }
+    .dms-sidebar-collapsed .dms-nav-link { justify-content: center; min-height: 34px; }
+    .dms-sidebar-collapsed :is(.dms-nav-heading, .dms-nav-link span) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 }
-
-
-/* =========================================================
-   9. MOBILE ADJUSTMENTS
-   ========================================================= */
-
+@media (max-width: 1199.98px) {
+    .dms-directory-filters { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    .dms-directory-search { grid-column: 1 / -1; }
+}
 @media (max-width: 991.98px) {
-    .dms-nav-link {
-        min-height: 44px;
-    }
-
-    .dms-main-content {
-        padding: var(--dms-content-padding);
-    }
+    .dms-sidebar .dms-sidebar-body { display: flex; }
+    .dms-sidebar-header { padding-inline: 16px; }
+    .dms-sidebar .dms-nav-link { min-height: 42px; font-size: 14px; }
+    .dms-admin-detail { grid-template-columns: 1fr; gap: 0; }
 }
 
-@media (max-width: 575.98px) {
-    .dms-topbar {
-        gap: var(--dms-space-2);
+@supports (appearance: base-select) {
+    @media (min-width: 768px) and (pointer: fine) {
+        :is(.dms-directory-filters, .dms-university-fields) select,
+        :is(.dms-directory-filters, .dms-university-fields) select::picker(select) {
+            appearance: base-select;
+        }
+        :is(.dms-directory-filters, .dms-university-fields) select {
+            display: inline-flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-inline: 10px;
+            background-image: none;
+        }
+        :is(.dms-directory-filters, .dms-university-fields) select::picker(select) {
+            max-height: min(320px, 45vh);
+            padding: 4px;
+            margin-block: 4px;
+            border: 1px solid var(--dms-border);
+            border-radius: 7px;
+            background: var(--dms-surface);
+            box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
+            color: var(--dms-text);
+        }
+        :is(.dms-directory-filters, .dms-university-fields) option {
+            padding: 7px 10px;
+            border-radius: 4px;
+        }
+        :is(.dms-directory-filters, .dms-university-fields) option:is(:checked, :hover, :focus-visible) {
+            background: var(--dms-neutral-soft);
+        }
     }
-
-    .dms-topbar-leading,
-    .dms-topbar-actions {
-        gap: var(--dms-space-2);
-    }
-
-    .dms-page-header {
-        margin-bottom: var(--dms-space-4);
-    }
-
-    .dms-page-actions {
-        width: 100%;
-    }
+}
+@media (max-width: 767.98px) {
+    .workspace-page { --dms-content-padding: 14px; }
+    .dms-topbar { gap: 8px; padding-inline: 8px; min-height: 52px; }
+    .dms-topbar-leading, .dms-topbar-actions { gap: 7px; }
+    .dms-account-details { display: none; }
+    .dms-page-title { font-size: 25px; }
+    .dms-page-header { margin-bottom: 16px; }
+    .dms-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .dms-kpis .dms-metric { padding: 10px 12px; }
+    .dms-directory-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .dms-university-fields { grid-template-columns: 1fr; }
+    .dms-university-timezone { grid-column: auto; }
+    .dms-feedback { inset-inline-end: 16px; bottom: 16px; }
 }

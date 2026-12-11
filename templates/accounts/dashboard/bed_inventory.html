@@ -1,0 +1,51 @@
+<section class="{% if administrator %}dms-panel{% else %}mb-4{% endif %}" aria-labelledby="beds-heading">
+    {% if administrator %}
+        <div class="dms-panel-header">
+            <h2 id="beds-heading" class="dms-panel-title"><i class="bi bi-layers text-muted me-1" aria-hidden="true"></i> Bed inventory and commitments</h2>
+        </div>
+        <div class="dms-panel-body">
+    {% else %}
+        <h2 id="beds-heading" class="dms-panel-title mb-2">Bed inventory and commitments</h2>
+    {% endif %}
+    {% if not administrator %}
+    <dl class="dms-summary-strip mb-2">
+        <div class="dms-summary-item">
+            <dt>Physical inventory</dt>
+            <dd class="h4 mb-0">{{ bed_metrics.physical }}</dd>
+        </div>
+        <div class="dms-summary-item">
+            <dt>Occupied</dt>
+            <dd class="h4 mb-0">{{ bed_metrics.occupied }}</dd>
+        </div>
+        <div class="dms-summary-item">
+            <dt>Reserved</dt>
+            <dd class="h4 mb-0">{{ bed_metrics.reserved }}</dd>
+        </div>
+        <div class="dms-summary-item">
+            <dt>Open booking holds</dt>
+            <dd class="h4 mb-0">{{ bed_metrics.held }}</dd>
+        </div>
+        <div class="dms-summary-item">
+            <dt>Uncommitted availability</dt>
+            <dd class="h4 mb-0">{{ bed_metrics.uncommitted }}</dd>
+        </div>
+    </dl>
+    {% endif %}
+    <p class="small text-muted mb-2">
+        Physical inventory counts non-retired bed records. Occupied and reserved beds have checked-in or reserved assignments.
+        Open holds count until closed. Uncommitted beds are physically available, within configuration, on active unrestricted inventory and have no assignment commitment or open hold.
+        Student eligibility still applies.
+    </p>
+    <ul class="list-inline small mb-0">
+        {% if not administrator %}<li class="list-inline-item">Maintenance <strong>{{ bed_metrics.maintenance }}</strong></li>{% endif %}
+        <li class="list-inline-item">Out of service <strong>{{ bed_metrics.out_of_service }}</strong></li>
+        <li class="list-inline-item">Retired <strong>{{ bed_metrics.retired }}</strong></li>
+        <li class="list-inline-item">Available status outside operational hierarchy or configuration <strong>{{ bed_metrics.unavailable_positions }}</strong></li>
+    </ul>
+    {% if administrator %}
+        </div>
+        <a class="dms-panel-footer dms-admin-panel-link" href="{% url 'accommodation:bed-list' %}">
+            Open bed directory <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </a>
+    {% endif %}
+</section>

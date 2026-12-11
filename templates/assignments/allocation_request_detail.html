@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 {% load tz %}
 
 {% block title %}Allocation request{% endblock %}
@@ -44,7 +45,7 @@
         <dl class="row g-3 p-3 mb-0">
             {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}
             {% include "includes/detail_field.html" with label="Strategy" value=allocation_request.get_allocation_strategy_display only %}
-            {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone|timezone_offset only %}
             {% include "includes/detail_field.html" with label="Expected check-in" value=allocation_request.expected_check_in only %}
             {% include "includes/detail_field.html" with label="Check-in deadline" value=allocation_request.check_in_deadline only %}
             {% include "includes/detail_field.html" with label="Expected checkout" value=allocation_request.expected_check_out only %}
