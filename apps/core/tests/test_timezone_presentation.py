@@ -3,13 +3,23 @@ from types import SimpleNamespace
 
 from django.test import SimpleTestCase
 
+from apps.accommodations.forms.campus_forms import CampusForm
 from apps.core.templatetags.workspace_tags import format_campus_arrival, get_workspace_date
 from apps.core.timezones import compact_utc_offset, timezone_choices
+from apps.university.forms import UniversityForm
 
 
 class TimezonePresentationTests(SimpleTestCase):
     winter = datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
     summer = datetime(2026, 7, 15, 12, tzinfo=timezone.utc)
+
+    def test_timezone_forms_expose_native_picker_fallback(self):
+        for field in (UniversityForm()["default_timezone"], CampusForm()["timezone"]):
+            with self.subTest(field=field.name):
+                html = str(field)
+                self.assertIn("<select", html)
+                self.assertIn("data-timezone-picker", html)
+                self.assertIn('value="Asia/Shanghai"', html)
 
     def test_compact_offsets_cover_fractional_and_historical_zones(self):
         for zone, instant, expected in (
@@ -27,8 +37,8 @@ class TimezonePresentationTests(SimpleTestCase):
     def test_choices_preserve_values_and_recompute_dst(self):
         winter = dict(timezone_choices(self.winter))
         summer = dict(timezone_choices(self.summer))
-        self.assertEqual(winter["Asia/Shanghai"], "UTC+8 — Shanghai (Asia)")
-        self.assertEqual(winter["Asia/Singapore"], "UTC+8 — Singapore (Asia)")
+        self.assertEqual(winter["Asia/Shanghai"], "UTC+8 — Shanghai, China")
+        self.assertEqual(winter["Asia/Singapore"], "UTC+8 — Singapore, Singapore")
         self.assertTrue(winter["America/New_York"].startswith("UTC-5 — "))
         self.assertTrue(summer["America/New_York"].startswith("UTC-4 — "))
 

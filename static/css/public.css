@@ -320,7 +320,7 @@
 
     background-color: var(--dms-surface);
     border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-xl);
+    border-radius: var(--dms-radius-lg);
 
     box-shadow: var(--dms-shadow-sm);
 }
@@ -379,17 +379,6 @@
     border-radius: var(--dms-radius-lg);
 
     font-size: 1.375rem;
-}
-
-.dms-auth-panel .dms-form-field :where(
-    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
-    select
-) {
-    min-height: 44px;
-}
-
-.dms-auth-panel button[type="submit"] {
-    min-height: 44px;
 }
 
 .dms-auth-footer a {

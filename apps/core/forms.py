@@ -1,6 +1,13 @@
 from django import forms
 
 
+class TimezoneSelect(forms.Select):
+    """Opt in to the shared picker while keeping a native select fallback."""
+
+    def __init__(self):
+        super().__init__(attrs={"data-timezone-picker": ""})
+
+
 class StyledFormMixin:
     """
     Applies consistent Bootstrap-compatible CSS classes to form fields.

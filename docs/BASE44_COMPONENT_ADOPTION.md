@@ -1,0 +1,184 @@
+# CampusDorm V2 component adoption
+
+The table lists every repository template and its direct component usages. Parent layouts provide the page assets, shared button and control styles, operation feedback and the signed-in shell. Included templates have their own rows. The table records source adoption; see [visual system verification](BASE44_VISUAL_SYSTEM.md#v2-verification) for rendered evidence.
+
+| Component | Shared definition |
+| --- | --- |
+| Tokens | `static/css/base.css` through `templates/base.html` |
+| Header, Panel, Table | `static/css/components.css` page header, panel and responsive table styles |
+| Filter | `static/css/components.css` filter bar and summary strip, `templates/includes/form_field.html` search variant, `templates/bookings/includes/tabs.html` linked queue variant |
+| Metric, Status, Action | `static/css/components.css` and `templates/includes/metric.html`, `status.html`, `record_action.html` within the same includes directory |
+| Form, Errors | `static/css/components.css`, `templates/includes/form_field.html`, `templates/includes/form_errors.html`, `static/js/form-feedback.js` |
+| Timezone | `TimezoneSelect` in `apps/core/forms.py`, `apps/core/timezones.py`, `static/js/timezone-picker.js` and `static/css/components.css` |
+| Dialog | Bootstrap and `static/css/components.css`, with `templates/includes/delete_confirmation.html` and the fetch lifecycle in `static/js/workspace.js` where used |
+| Paging, Empty, Steps | `static/css/components.css`, `templates/includes/pagination.html`, `empty_state.html`, `workflow_progress.html` |
+| Feedback | `templates/includes/messages.html`, `static/css/components.css`, `static/js/form-feedback.js`, both public and workspace layouts |
+
+## V2 changes from the checkpoint
+
+| Consumer | Before | V2 |
+| --- | --- | --- |
+| `templates/profiles/students/list.html` | Fixed-count pilot grid and custom native picker | Responsive shared filter bar, accessible compact labels and native select with the shared chevron |
+| `templates/profiles/staff/list.html` | Bootstrap filter grid and hand-built metric panels | Shared filter bar and metric include. Role, building and staff/account labels stay visible for disambiguation |
+| `templates/accommodation/directory.html`, `templates/university/list.html` | Bootstrap grid or earlier table toolbar | Shared toolbar. Each accommodation level keeps its own form fields and permissions |
+| `templates/profiles/academic_catalog/departments/list.html`, `templates/profiles/academic_catalog/degrees/list.html`, `templates/profiles/academic_catalog/majors/list.html`, `templates/profiles/academic_catalog/programs/list.html` | Width-limited toolbar and text edit/delete actions | Flexible search and shared accessible edit/delete links. Lifecycle POST actions retain their explicit text |
+| `templates/profiles/enrollments/list.html`, `templates/profiles/campus_assignments/list.html`, `templates/profiles/imports/history.html` | Separate Bootstrap filter layouts | Shared filter bar and original GET actions, status choices and result counts |
+| `templates/assignments/assignment_list.html`, `templates/assignments/allocation_request_list.html`, `templates/bookings/includes/tabs.html` | Separate filter form grids and Bootstrap links | Shared toolbar for GET controls and connected summary links for booking sections |
+| `templates/accounts/login.html`, `templates/accounts/claim_account.html`, `templates/landing_page.html` | Public-specific palette | CampusDorm identity and the same tokens, button, controls, validation and feedback as workspace |
+| `templates/university/form.html`, `templates/university/form_dialog.html`, `templates/accommodation/form.html` | Native timezone select or separate search and select | Shared searchable picker and named native fallback |
+| `templates/layouts/public.html`, `templates/layouts/workspace.html` | Public inline and workspace right-aligned feedback | Shared lower-left feedback, with in-flow rendering when scripts are disabled |
+
+## Context-specific variants
+
+- `templates/university/form_dialog.html` and `templates/university/delete_dialog.html` remain the enhanced same-page CRUD paths, with `templates/university/form.html` and `templates/includes/delete_confirmation.html` available as direct routes.
+- `templates/profiles/academic_catalog/departments/form.html`, `templates/profiles/academic_catalog/majors/form.html`, `templates/profiles/academic_catalog/degrees/form.html`, `templates/profiles/academic_catalog/programs/form.html` and `templates/profiles/academic_year/form.html` retain their existing standalone POST and invalid-response navigation. The university dialog lifecycle is tied to its own fragment responses and fallback URL. These pages use the shared standalone form variant.
+- `templates/accommodation/form.html`, `templates/assignments/allocation_prepare.html`, `templates/assignments/lifecycle_form.html`, `templates/profiles/students/provision.html`, `templates/profiles/staff/provision.html`, `templates/profiles/imports/map.html` and `templates/bookings/student/booking_form.html` preserve full-page workflows. GET steps for destination, candidate, inventory or file mapping selection use the form-section variant because their fields and guidance drive the next stage. Import upload, configuration and review follow the existing dedicated import workflow.
+- `templates/profiles/students/includes/admission_modal.html`, `templates/profiles/students/includes/eligibility_modal.html`, `templates/profiles/students/includes/account_status_modal.html`, `templates/profiles/staff/includes/responsibility_modal.html` and `templates/profiles/staff/includes/status_modal.html` inherit the shared Bootstrap dialog surface and controls. Their confirmation content, action dispatch, and follow-up pages retain the existing behavior.
+- Django admin uses the framework's own layouts. CampusDorm account views use the public layout.
+- Native single-select menus use the browser/OS popup. Multi-select, calendar and checkbox/radio widgets retain their intrinsic behavior. Forced-colors mode restores the platform arrow. Wide data tables keep localized scrolling. Inline mentions of status inside a sentence or timeline remain text for readability.
+
+## Template inventory
+
+| Template under `templates/` | Direct shared components |
+| --- | --- |
+| `accommodation/detail.html` | Header, Panel, Table, Status, Dialog, Paging |
+| `accommodation/directory.html` | Header, Panel, Filter, Table, Form, Paging |
+| `accommodation/form.html` | Header, Panel, Form, Errors, Timezone |
+| `accommodation/records_table.html` | Table, Status, Empty |
+| `accommodation/status.html` | Status |
+| `accounts/claim_account.html` | Panel, Form, Errors, Steps |
+| `accounts/dashboard/admin_metrics.html` | Metric |
+| `accounts/dashboard/assignment_work.html` | Panel, Metric |
+| `accounts/dashboard/bed_inventory.html` | Panel, Metric |
+| `accounts/dashboard/booking_queues.html` | Panel, Metric |
+| `accounts/dashboard/operations.html` | Panel, Status |
+| `accounts/dashboard/student.html` | Panel |
+| `accounts/dashboard/student_bookings.html` | Panel |
+| `accounts/dashboard.html` | Header, Panel |
+| `accounts/login.html` | Panel, Form, Errors |
+| `assignments/allocation_action.html` | Header, Panel, Form, Errors |
+| `assignments/allocation_prepare.html` | Header, Panel, Form, Errors |
+| `assignments/allocation_request_detail.html` | Header, Panel, Table |
+| `assignments/allocation_request_list.html` | Header, Panel, Filter, Table, Status, Form, Paging |
+| `assignments/assignment_detail.html` | Header, Panel |
+| `assignments/assignment_list.html` | Header, Panel, Filter, Table, Status, Form, Paging |
+| `assignments/lifecycle_form.html` | Header, Panel, Form, Errors |
+| `assignments/lifecycle_history.html` | Panel |
+| `assignments/manual_row.html` | Form |
+| `base.html` | Global layout |
+| `bookings/includes/detail.html` | Panel, Table |
+| `bookings/includes/operation_form.html` | Panel, Form, Errors |
+| `bookings/includes/status.html` | Status |
+| `bookings/includes/tabs.html` | Metric |
+| `bookings/staff/booking_decision.html` | Header, Panel |
+| `bookings/staff/booking_detail.html` | Header, Panel, Status |
+| `bookings/staff/booking_period_form.html` | Header |
+| `bookings/staff/booking_period_list.html` | Header, Panel, Table, Paging, Empty |
+| `bookings/staff/booking_queue.html` | Header, Panel, Filter, Table, Status, Paging, Empty |
+| `bookings/staff/building_list.html` | Header, Panel, Paging |
+| `bookings/student/booking_detail.html` | Header, Status |
+| `bookings/student/booking_form.html` | Header, Panel, Table, Form, Errors, Paging, Empty |
+| `bookings/student/booking_invitation.html` | Header |
+| `bookings/student/booking_list.html` | Header, Panel, Filter, Table, Status, Paging, Empty |
+| `bookings/student/booking_withdraw.html` | Header |
+| `bookings/student/roommate_group_form.html` | Header, Panel, Form, Errors |
+| `bookings/student/roommate_group_list.html` | Header, Panel, Table, Action, Paging, Empty |
+| `includes/breadcrumbs.html` | Content or structural partial |
+| `includes/delete_confirmation.html` | Header, Panel |
+| `includes/detail_field.html` | Content or structural partial |
+| `includes/empty_state.html` | Empty |
+| `includes/form_errors.html` | Errors |
+| `includes/form_field.html` | Form |
+| `includes/history_pagination.html` | Paging |
+| `includes/messages.html` | Feedback |
+| `includes/metric.html` | Metric |
+| `includes/pagination.html` | Paging |
+| `includes/record_action.html` | Action |
+| `includes/sidebar.html` | Content or structural partial |
+| `includes/status.html` | Status |
+| `includes/workflow_progress.html` | Steps |
+| `includes/workspace_date.html` | Content or structural partial |
+| `landing_page.html` | Content or structural partial |
+| `layouts/public.html` | Feedback, Global layout |
+| `layouts/workspace.html` | Form, Feedback, Global layout |
+| `profiles/academic_catalog/degrees/form.html` | Header, Panel, Form, Errors |
+| `profiles/academic_catalog/degrees/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Paging, Empty |
+| `profiles/academic_catalog/departments/form.html` | Header, Panel, Form, Errors |
+| `profiles/academic_catalog/departments/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Paging, Empty |
+| `profiles/academic_catalog/form.html` | Content or structural partial |
+| `profiles/academic_catalog/majors/form.html` | Header, Panel, Form, Errors |
+| `profiles/academic_catalog/majors/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Paging, Empty |
+| `profiles/academic_catalog/programs/form.html` | Header, Panel, Form, Errors |
+| `profiles/academic_catalog/programs/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Paging, Empty |
+| `profiles/academic_year/form.html` | Header, Panel, Form, Errors |
+| `profiles/academic_year/list.html` | Header, Panel, Table, Status, Empty |
+| `profiles/campus_assignments/arrival.html` | Header, Panel, Status, Form, Errors |
+| `profiles/campus_assignments/create.html` | Header, Panel, Form, Errors |
+| `profiles/campus_assignments/detail.html` | Header, Panel, Status |
+| `profiles/campus_assignments/end.html` | Header, Panel, Status, Form, Errors |
+| `profiles/campus_assignments/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Errors, Paging, Empty |
+| `profiles/campus_assignments/transfer.html` | Header, Panel, Status, Form, Errors |
+| `profiles/enrollments/create.html` | Header, Panel, Form, Errors |
+| `profiles/enrollments/detail.html` | Header, Panel, Status |
+| `profiles/enrollments/includes/lifecycle_management.html` | Panel, Status, Form, Dialog |
+| `profiles/enrollments/includes/primary_management.html` | Panel, Dialog |
+| `profiles/enrollments/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Errors, Paging, Empty |
+| `profiles/enrollments/update.html` | Header, Panel, Form, Errors |
+| `profiles/imports/base.html` | Header, Steps |
+| `profiles/imports/configure.html` | Panel, Form |
+| `profiles/imports/detail.html` | Panel, Form, Dialog |
+| `profiles/imports/history.html` | Panel, Filter, Table, Status, Form, Paging |
+| `profiles/imports/map.html` | Panel, Form |
+| `profiles/imports/rows.html` | Panel, Table, Status, Paging |
+| `profiles/imports/upload.html` | Panel, Form |
+| `profiles/provisioning/includes/credential_management.html` | Content or structural partial |
+| `profiles/provisioning/includes/credential_reissue_modal.html` | Dialog |
+| `profiles/provisioning/receipt.html` | Panel, Form |
+| `profiles/staff/detail.html` | Panel |
+| `profiles/staff/edit.html` | Header, Panel, Form, Errors |
+| `profiles/staff/includes/account_information.html` | Panel |
+| `profiles/staff/includes/building_responsibility.html` | Panel |
+| `profiles/staff/includes/contact_information.html` | Panel |
+| `profiles/staff/includes/delete_modal.html` | Form, Dialog |
+| `profiles/staff/includes/identity_removal.html` | Panel, Action |
+| `profiles/staff/includes/personal_information.html` | Panel |
+| `profiles/staff/includes/profile_header.html` | Panel, Status, Action |
+| `profiles/staff/includes/responsibility_modal.html` | Form, Dialog |
+| `profiles/staff/includes/responsibility_modals.html` | Content or structural partial |
+| `profiles/staff/includes/status_fields.html` | Status |
+| `profiles/staff/includes/status_management.html` | Content or structural partial |
+| `profiles/staff/includes/status_modal.html` | Table, Dialog |
+| `profiles/staff/list.html` | Header, Panel, Metric, Filter, Table, Status, Action, Form, Errors, Paging, Empty |
+| `profiles/staff/provision.html` | Header, Panel, Form, Errors |
+| `profiles/students/admission_confirmation.html` | Header, Panel |
+| `profiles/students/detail.html` | Panel |
+| `profiles/students/edit.html` | Header, Panel, Form, Errors |
+| `profiles/students/includes/account_information.html` | Panel |
+| `profiles/students/includes/account_management.html` | Panel, Status |
+| `profiles/students/includes/account_status_modal.html` | Dialog |
+| `profiles/students/includes/admission_management.html` | Panel, Status |
+| `profiles/students/includes/admission_modal.html` | Dialog |
+| `profiles/students/includes/campus_history.html` | Panel, Table, Status, Action, Empty |
+| `profiles/students/includes/campus_status.html` | Status |
+| `profiles/students/includes/contact_information.html` | Panel |
+| `profiles/students/includes/current_campus.html` | Panel, Status, Action, Empty |
+| `profiles/students/includes/current_enrollment.html` | Panel, Status, Action, Empty |
+| `profiles/students/includes/delete_modal.html` | Form, Dialog |
+| `profiles/students/includes/eligibility_management.html` | Panel, Status, Action |
+| `profiles/students/includes/eligibility_modal.html` | Status, Form, Dialog |
+| `profiles/students/includes/enrollment_history.html` | Panel, Table, Status, Action, Empty |
+| `profiles/students/includes/enrollment_status.html` | Status |
+| `profiles/students/includes/identity_removal.html` | Panel, Action |
+| `profiles/students/includes/lifecycle_management.html` | Content or structural partial |
+| `profiles/students/includes/lifecycle_modals.html` | Content or structural partial |
+| `profiles/students/includes/personal_information.html` | Panel |
+| `profiles/students/includes/profile_header.html` | Panel, Status, Action |
+| `profiles/students/includes/profile_readiness.html` | Panel, Status |
+| `profiles/students/includes/status_fields.html` | Status |
+| `profiles/students/list.html` | Header, Panel, Metric, Filter, Table, Status, Action, Form, Errors, Paging, Empty |
+| `profiles/students/provision.html` | Header, Panel, Form, Errors |
+| `university/delete_dialog.html` | Dialog |
+| `university/form.html` | Header, Panel |
+| `university/form_dialog.html` | Dialog |
+| `university/form_fields.html` | Form, Errors, Timezone |
+| `university/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Empty |

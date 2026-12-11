@@ -16,15 +16,11 @@
 {% endblock %}
 
 {% block import_content %}
-    <form method="get" class="dms-panel p-3 mb-3" aria-label="Filter import history">
-        <div class="row g-3">
-            {% for field in form %}
-                <div class="col-12 col-md-6 col-xl-3">
-                    {% include "includes/form_field.html" with field=field only %}
-                </div>
-            {% endfor %}
-        </div>
-        <div class="d-flex gap-2 mt-3">
+    <form method="get" class="dms-filter-bar mb-3" aria-label="Filter import history">
+        {% for field in form %}
+            {% include "includes/form_field.html" with field=field only %}
+        {% endfor %}
+        <div class="dms-filter-actions">
             <button type="submit" class="btn btn-outline-secondary">Apply filters</button>
             <a class="btn btn-link" href="{% url 'profiles:import-history' %}">Clear</a>
         </div>
@@ -55,7 +51,7 @@
                                     </a>
                                 </td>
                                 <td>{{ batch.get_operation_mode_display }}</td>
-                                <td>{{ batch.get_status_display }}</td>
+                                <td>{% include "includes/status.html" with label=batch.get_status_display only %}</td>
                                 <td>{{ batch.processed_rows }} / {{ batch.total_rows }}</td>
                                 <td>{{ batch.created_by }}</td>
                             </tr>

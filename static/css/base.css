@@ -16,39 +16,39 @@
 
 :root {
     /* Brand */
-    --dms-primary: #205c49;
-    --dms-primary-hover: #173d32;
-    --dms-primary-soft: #e7f0eb;
+    --dms-primary: #166534;
+    --dms-primary-hover: #14532d;
+    --dms-primary-soft: #dcfce7;
 
     /* Surfaces */
-    --dms-canvas: #f6f7f5;
+    --dms-canvas: #f7f9fb;
     --dms-surface: #ffffff;
-    --dms-surface-subtle: #f0f3f1;
-    --dms-sidebar: #f1f3f0;
+    --dms-surface-subtle: #f6f8fa;
+    --dms-sidebar: #fff;
 
     /* Text */
-    --dms-text: #202824;
-    --dms-text-muted: #59665e;
+    --dms-text: #0f172a;
+    --dms-text-muted: #586a80;
 
     /* Borders */
-    --dms-border: #dde3df;
-    --dms-control-border: #8a978f;
+    --dms-border: #e2e8f0;
+    --dms-control-border: #d7dfe8;
 
     /* Semantic colors */
-    --dms-success: #21633e;
-    --dms-success-soft: #e6f3e9;
+    --dms-success: #166534;
+    --dms-success-soft: #dcfce7;
 
-    --dms-warning: #805300;
-    --dms-warning-soft: #fff2d8;
+    --dms-warning: #92400e;
+    --dms-warning-soft: #fef3c7;
 
-    --dms-danger: #b42318;
-    --dms-danger-soft: #fce8e6;
+    --dms-danger: #b91c1c;
+    --dms-danger-soft: #fee2e2;
 
-    --dms-info: #245a81;
-    --dms-info-soft: #e8f1f8;
+    --dms-info: #1d4ed8;
+    --dms-info-soft: #eff6ff;
 
-    --dms-neutral: #59665e;
-    --dms-neutral-soft: #edf0ee;
+    --dms-neutral: #475569;
+    --dms-neutral-soft: #f1f5f9;
 
     /* Typography */
     --dms-font-family: "Inter", system-ui, -apple-system,
@@ -56,7 +56,7 @@
 
     --dms-text-xs: 0.75rem;
     --dms-text-sm: 0.8125rem;
-    --dms-text-base: 0.9375rem;
+    --dms-text-base: .875rem;
     --dms-text-lg: 1.125rem;
     --dms-text-xl: 1.5rem;
     --dms-text-2xl: 1.75rem;
@@ -81,13 +81,16 @@
     /* Component dimensions */
     --dms-radius-sm: 4px;
     --dms-radius-md: 6px;
-    --dms-radius-lg: 10px;
+    --dms-radius-lg: 8px;
     --dms-radius-xl: 16px;
 
-    --dms-control-height: 40px;
+    --dms-control-height: 38px;
+    --dms-control-radius: 8px;
+    --dms-control-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+    --dms-select-chevron: url("../icons/chevron-down.svg");
     --dms-sidebar-width: 240px;
     --dms-topbar-height: 60px;
-    --dms-content-padding: 28px;
+    --dms-content-padding: 24px;
     --dms-auth-width: 460px;
 
     /* Elevation */
@@ -99,9 +102,12 @@
 
     /* Interaction */
     --dms-transition: 150ms ease;
-    --dms-focus-ring: 0 0 0 3px rgba(32, 92, 73, 0.15);
+    --dms-focus-ring: 0 0 0 3px rgba(22, 101, 52, 0.15);
 }
 
+@media (max-width: 767.98px) {
+    :root { --dms-control-height: 44px; }
+}
 
 /* =========================================================
    2. BOOTSTRAP THEME INTEGRATION
@@ -125,19 +131,19 @@
     --bs-tertiary-bg: var(--dms-surface-subtle);
 
     --bs-primary: var(--dms-primary);
-    --bs-primary-rgb: 32, 92, 73;
+    --bs-primary-rgb: 22, 101, 52;
 
     --bs-success: var(--dms-success);
-    --bs-success-rgb: 33, 99, 62;
+    --bs-success-rgb: 22, 101, 52;
 
     --bs-danger: var(--dms-danger);
-    --bs-danger-rgb: 180, 35, 24;
+    --bs-danger-rgb: 185, 28, 28;
 
     --bs-warning: var(--dms-warning);
-    --bs-warning-rgb: 128, 83, 0;
+    --bs-warning-rgb: 146, 64, 14;
 
     --bs-info: var(--dms-info);
-    --bs-info-rgb: 36, 90, 129;
+    --bs-info-rgb: 29, 78, 216;
 
     --bs-border-color: var(--dms-border);
 
@@ -147,10 +153,10 @@
     --bs-border-radius-xl: var(--dms-radius-xl);
 
     --bs-link-color: var(--dms-primary);
-    --bs-link-color-rgb: 32, 92, 73;
+    --bs-link-color-rgb: 22, 101, 52;
 
     --bs-link-hover-color: var(--dms-primary-hover);
-    --bs-link-hover-color-rgb: 23, 61, 50;
+    --bs-link-hover-color-rgb: 20, 83, 45;
 }
 
 
@@ -253,60 +259,6 @@ h6 {
    changing --bs-primary alone does not restyle every button.
    ========================================================= */
 
-.btn {
-    --bs-btn-font-weight: var(--dms-weight-medium);
-    --bs-btn-border-radius: var(--dms-radius-md);
-
-    transition:
-        background-color var(--dms-transition),
-        border-color var(--dms-transition),
-        color var(--dms-transition),
-        box-shadow var(--dms-transition);
-}
-
-.btn:not(.btn-sm) {
-    min-height: var(--dms-control-height);
-}
-
-.btn-primary {
-    --bs-btn-color: #ffffff;
-    --bs-btn-bg: var(--dms-primary);
-    --bs-btn-border-color: var(--dms-primary);
-
-    --bs-btn-hover-color: #ffffff;
-    --bs-btn-hover-bg: var(--dms-primary-hover);
-    --bs-btn-hover-border-color: var(--dms-primary-hover);
-
-    --bs-btn-active-color: #ffffff;
-    --bs-btn-active-bg: var(--dms-primary-hover);
-    --bs-btn-active-border-color: var(--dms-primary-hover);
-
-    --bs-btn-disabled-color: #ffffff;
-    --bs-btn-disabled-bg: var(--dms-primary);
-    --bs-btn-disabled-border-color: var(--dms-primary);
-
-    --bs-btn-focus-shadow-rgb: 32, 92, 73;
-}
-
-.btn-outline-primary {
-    --bs-btn-color: var(--dms-primary);
-    --bs-btn-border-color: var(--dms-primary);
-
-    --bs-btn-hover-color: #ffffff;
-    --bs-btn-hover-bg: var(--dms-primary);
-    --bs-btn-hover-border-color: var(--dms-primary);
-
-    --bs-btn-active-color: #ffffff;
-    --bs-btn-active-bg: var(--dms-primary-hover);
-    --bs-btn-active-border-color: var(--dms-primary-hover);
-
-    --bs-btn-disabled-color: var(--dms-primary);
-    --bs-btn-disabled-border-color: var(--dms-primary);
-
-    --bs-btn-focus-shadow-rgb: 32, 92, 73;
-}
-
-
 /* =========================================================
    6. FORM CONTROLS
 
@@ -322,54 +274,6 @@ h6 {
     color: var(--dms-text);
     font-size: var(--dms-text-sm);
     font-weight: var(--dms-weight-medium);
-}
-
-.form-control,
-.form-select {
-    min-height: var(--dms-control-height);
-
-    color: var(--dms-text);
-    background-color: var(--dms-surface);
-
-    border-color: var(--dms-control-border);
-    border-radius: var(--dms-radius-md);
-
-    font-size: var(--dms-text-base);
-}
-
-.form-control::placeholder {
-    color: var(--dms-text-muted);
-    opacity: 1;
-}
-
-.form-control:focus,
-.form-select:focus {
-    color: var(--dms-text);
-    background-color: var(--dms-surface);
-
-    border-color: var(--dms-primary);
-    box-shadow: var(--dms-focus-ring);
-}
-
-.form-control.is-invalid,
-.form-select.is-invalid {
-    border-color: var(--dms-danger);
-}
-
-.form-control.is-invalid:focus,
-.form-select.is-invalid:focus {
-    border-color: var(--dms-danger);
-    box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.15);
-}
-
-.form-control:disabled,
-.form-select:disabled {
-    background-color: var(--dms-surface-subtle);
-}
-
-textarea.form-control {
-    min-height: 96px;
-    resize: vertical;
 }
 
 .form-text {

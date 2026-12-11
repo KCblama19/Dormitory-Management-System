@@ -22,21 +22,21 @@
         <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' work=None page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
     {% if work_options and not show_history %}
-        <form method="get" class="dms-panel p-3 mb-3">
+        <form method="get" class="dms-filter-bar mb-3">
             {% if request.GET.building %}<input type="hidden" name="building" value="{{ request.GET.building }}">{% endif %}
             {% if request.GET.room %}<input type="hidden" name="room" value="{{ request.GET.room }}">{% endif %}
             {% if request.GET.bed %}<input type="hidden" name="bed" value="{{ request.GET.bed }}">{% endif %}
             {% if request.GET.student %}<input type="hidden" name="student" value="{{ request.GET.student }}">{% endif %}
-            <label class="form-label" for="assignment-work">Lifecycle work</label>
-            <div class="d-flex flex-wrap gap-2">
+            <div class="dms-form-field">
+                <label for="assignment-work">Lifecycle work</label>
                 <select class="form-select w-auto mw-100" name="work" id="assignment-work">
                     <option value="">All current assignments</option>
                     {% for key, label in work_options.items %}
                         <option value="{{ key }}"{% if request.GET.work == key %} selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
-                <button class="btn btn-outline-secondary" type="submit">Filter</button>
             </div>
+            <button class="btn btn-outline-secondary" type="submit">Filter</button>
         </form>
     {% endif %}
     {% if request.GET.building or request.GET.room or request.GET.bed or request.GET.student %}
@@ -64,7 +64,7 @@
                                     <strong>{{ floor.building.name }}</strong>
                                     <div class="text-muted">{{ floor.building.campus.name }} · {{ assignment.bed.code }}</div>
                                 </td>
-                                <td>{{ assignment.get_status_display }}</td>
+                                <td>{% include "includes/status.html" with label=assignment.get_status_display only %}</td>
                                 <td>{{ assignment.expected_check_in }}</td>
                                 <td><a href="{% url 'assignments:assignment-detail' assignment.pk %}">View assignment</a></td>
                             </tr>

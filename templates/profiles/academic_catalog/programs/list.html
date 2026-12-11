@@ -69,53 +69,52 @@
 
         <!-- Program search and result count -->
 
-        <div class="dms-table-toolbar">
+        <form
+            method="get"
+            action="{{ list_url }}"
+            class="dms-filter-bar"
+            role="search"
+        >
 
-            <form
-                method="get"
-                action="{{ list_url }}"
-                class="dms-table-filters"
-                role="search"
+            <label
+                for="program-search"
+                class="visually-hidden"
             >
+                Search programs
+            </label>
 
-                <label
-                    for="program-search"
-                    class="visually-hidden"
-                >
-                    Search programs
-                </label>
-
+            <div class="dms-search-field dms-directory-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
                 <input
                     type="search"
                     name="q"
                     id="program-search"
-                    class="form-control dms-table-search"
+                    class="form-control"
                     value="{{ search_term }}"
                     placeholder="Search program, degree or major"
                 >
+            </div>
 
-                <button
-                    type="submit"
-                    class="btn btn-outline-secondary"
-                >
-                    Search
-                </button>
+            <button
+                type="submit"
+                class="btn btn-outline-secondary"
+            >
+                Search
+            </button>
 
-                {% if search_term %}
+            {% if search_term %}
 
-                    <a href="{{ list_url }}" class="btn btn-link">
-                        Clear
-                    </a>
+                <a href="{{ list_url }}" class="btn btn-link">
+                    Clear
+                </a>
 
-                {% endif %}
+            {% endif %}
 
-            </form>
+        </form>
 
-            <span class="small text-muted">
-                {{ paginator.count }} program{{ paginator.count|pluralize }}
-            </span>
-
-        </div>
+        <div class="dms-directory-count">
+            {{ paginator.count }} program{{ paginator.count|pluralize }}
+            </div>
 
 
         {% if programs %}
@@ -291,13 +290,10 @@
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
 
-                                        <a
-                                            href="{% url 'profiles:program-update' program.pk %}"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            aria-label="Edit {{ program.name }}"
-                                        >
-                                            Edit
-                                        </a>
+                                        {% url 'profiles:program-update' program.pk as action_url %}
+                                        {% with label="Edit "|add:program.name %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" only %}
+                                        {% endwith %}
 
 
                                         {% if program.is_active %}
@@ -352,19 +348,15 @@
 
                                             {% if not program.enrollment_count %}
 
-                                                <a
-                                                    href="{% url 'profiles:program-delete' program.pk %}"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    aria-label="Delete {{ program.name }}"
-                                                >
-                                                    Delete
-                                                </a>
+                                                {% url 'profiles:program-delete' program.pk as action_url %}
+                                                {% with label="Delete "|add:program.name %}
+                                                    {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-trash" button_class="btn-outline-danger" only %}
+                                                {% endwith %}
 
                                             {% endif %}
 
                                         {% endif %}
-
-                                    </div>
+        </div>
 
 
                                     {% if not program.is_active and program.enrollment_count %}

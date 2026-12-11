@@ -44,8 +44,8 @@
     >
 
         <h2 class="visually-hidden" id="university-directory-heading">Institutional directory</h2>
-        <form method="get" class="dms-table-toolbar border-bottom" role="search" aria-label="Search universities">
-            <div class="dms-search-field flex-grow-1">
+        <form method="get" class="dms-filter-bar" role="search" aria-label="Search universities">
+            <div class="dms-search-field dms-directory-search">
                 <i class="bi bi-search" aria-hidden="true"></i>
                 <input class="form-control" type="search" name="q" value="{{ request.GET.q }}"
                        placeholder="Search by name or code" aria-label="Search by name or code">

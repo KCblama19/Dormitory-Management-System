@@ -26,19 +26,19 @@
 
     <section class="dms-panel" aria-label="{{ title }} directory">
         {% if filters.fields %}
-            <form method="get" class="p-3 border-bottom">
-                <div class="row g-3 align-items-end">
-                    {% for field in filters %}
-                        <div class="col-12 col-md">
-                            {% include "includes/form_field.html" with field=field only %}
-                        </div>
-                    {% endfor %}
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-outline-primary">Filter</button>
-                        {% if request.GET %}
-                            <a href="{{ request.path }}" class="btn btn-outline-secondary">Clear</a>
-                        {% endif %}
-                    </div>
+            <form method="get" class="dms-filter-bar">
+                {% for field in filters %}
+                    {% if field.name == "q" %}
+                        {% include "includes/form_field.html" with field=field search=True only %}
+                    {% else %}
+                        {% include "includes/form_field.html" with field=field only %}
+                    {% endif %}
+                {% endfor %}
+                <div class="dms-filter-actions">
+                    <button type="submit" class="btn btn-outline-primary">Filter</button>
+                    {% if request.GET %}
+                        <a href="{{ request.path }}" class="btn btn-outline-secondary">Clear</a>
+                    {% endif %}
                 </div>
             </form>
         {% endif %}

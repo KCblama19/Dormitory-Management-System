@@ -50,7 +50,7 @@ class FrontendComponentTests(SimpleTestCase):
         """An invalid field retains its label and validation errors."""
 
         class ExampleForm(forms.Form):
-            name = forms.CharField(label="Building name")
+            name = forms.CharField(label="Building name", help_text="Use the official name.")
 
         form = ExampleForm(data={"name": ""})
 
@@ -63,6 +63,26 @@ class FrontendComponentTests(SimpleTestCase):
         self.assertIn("has-errors", html)
         self.assertIn("This field is required.", html)
         self.assertIn('aria-invalid="true"', html)
+        self.assertIn('aria-describedby="id_name_helptext id_name_error"', html)
+        self.assertIn('id="id_name_error"', html)
+
+    def test_long_form_summary_links_only_to_visible_fields(self) -> None:
+        class ExampleForm(forms.Form):
+            name = forms.CharField()
+            code = forms.CharField()
+            location = forms.CharField(required=False)
+            notes = forms.CharField(required=False)
+            contact = forms.CharField(required=False)
+            record = forms.IntegerField(widget=forms.HiddenInput)
+
+        form = ExampleForm(data={"record": "not-an-id"})
+        html = render_to_string("includes/form_errors.html", {"form": form})
+
+        self.assertIn("dms-error-summary", html)
+        self.assertIn('href="#id_name"', html)
+        self.assertIn('href="#id_code"', html)
+        self.assertNotIn('href="#id_record"', html)
+        self.assertEqual(html.count("Enter a whole number."), 1)
 
     def test_form_errors_displays_non_field_errors(self) -> None:
         """Form-level validation errors remain visible."""

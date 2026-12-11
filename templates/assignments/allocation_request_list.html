@@ -30,14 +30,12 @@
         <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Queue</a>
         <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
-    <form method="get" class="dms-panel dms-form-section mb-3">
+    <form method="get" class="dms-filter-bar mb-3">
         {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
-        <div class="dms-form-grid">
-            {% for field in filters %}
-                {% include "includes/form_field.html" with field=field only %}
-            {% endfor %}
-        </div>
-        <button type="submit" class="btn btn-outline-primary mt-3">Apply filters</button>
+        {% for field in filters %}
+            {% include "includes/form_field.html" with field=field only %}
+        {% endfor %}
+        <button type="submit" class="btn btn-outline-primary">Apply filters</button>
     </form>
     <section class="dms-panel">
         <div class="table-responsive">
@@ -66,7 +64,7 @@
                             </td>
                             <td>{{ allocation.expected_check_in|default:"—" }}</td>
                             <td>
-                                <strong>{{ allocation.get_status_display }}</strong>
+                                {% include "includes/status.html" with label=allocation.get_status_display only %}
                                 <div class="text-muted">
                                     {{ allocation.allocated_count }} allocated · {{ allocation.awaiting_confirmation_count }} proposed ·
                                     {{ allocation.pending_count }} pending · {{ allocation.rejected_count }} rejected · {{ allocation.withdrawn_count }} withdrawn

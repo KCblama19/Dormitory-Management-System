@@ -1,6 +1,6 @@
 # Dormitory Management System — Frontend Functional Inventory
 
-**Status:** Functional inventory through Phase 12 with Visual Milestone V1.
+**Status:** Functional inventory through Phase 12 with Visual Milestone V2.
 **Branch:** `feature/frontend-rebuild`  
 **Baseline:** `be2ea01` (98 existing tests passed); two subsequent routing tests passed, full suite and commit pending verification.  
 **Scope:** Django monolith; server-rendered templates, HTML5, Bootstrap, CSS and vanilla JavaScript.
@@ -42,6 +42,13 @@ This is an evidence-based starting point, not a claim that every workflow works.
 ### Visual Milestone V1
 
 V1 applies the CampusDorm workspace to the Phase 12 workflows. The administrator overview, student directory, university form and guarded deletion demonstrate the shared patterns. Supported routes retain their existing policies and domain outcomes. See [CampusDorm visual system](BASE44_VISUAL_SYSTEM.md) for the reference comparison, timezone display and deferred scope.
+
+### Visual Milestone V2
+
+The public and signed-in layouts share CampusDorm control sizing, buttons, validation and lower-left operation feedback. Directory filters share one responsive treatment across people, accommodation, university, academic, assignment and import routes. Booking sections use the shared linked summary strip. Campus and university timezone forms use a searchable picker backed by their native IANA select. Sign-in and the existing three-stage account activation flow use the same styles.
+
+See the [component adoption matrix](BASE44_COMPONENT_ADOPTION.md) and [visual verification](BASE44_VISUAL_SYSTEM.md#v2-verification).
+
 
 ### Phase 7 operating boundaries
 

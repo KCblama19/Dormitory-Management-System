@@ -30,7 +30,6 @@
     }
 
     const citySearch = search(place, "Search listed cities/localities");
-    const zoneSearch = search(timezone, "Search timezones");
 
     function renderPlaces(selected) {
         const term = citySearch.value.trim().toLocaleLowerCase();
@@ -42,18 +41,14 @@
         options(place, [["", "Select a city/locality"], ...rows, ["other", "Other / Not listed"]], selected);
     }
 
-    function renderZones() {
-        const candidates = new Set(data.zones);
-        const term = zoneSearch.value.trim().toLocaleLowerCase();
-        const current = timezone.value;
-        const matches = allZones.filter(([id, name]) =>
-            !id || id === current || id.toLocaleLowerCase().includes(term) ||
-            name.toLocaleLowerCase().includes(term)
-        );
-        options(timezone, [
-            ...matches.filter(([id]) => !id || candidates.has(id)),
-            ...matches.filter(([id]) => id && !candidates.has(id)),
-        ], current);
+    function updateZoneContext() {
+        const localZone = data.places.find(row => row[0] === place.value)?.[3];
+        timezone.dispatchEvent(new CustomEvent("timezone:context", {
+            detail: {
+                preferred: [localZone, accept.dataset.zone, ...data.zones],
+                localities: data.places,
+            },
+        }));
     }
 
     function manualFields() {
@@ -77,6 +72,7 @@
         accept.hidden = !suggestion || suggestion === timezone.value;
         accept.dataset.zone = suggestion || "";
         accept.textContent = suggestion ? `Use suggested timezone ${zoneLabels.get(suggestion) || "for this location"}` : "";
+        updateZoneContext();
     }
 
     async function load(preserve) {
@@ -98,7 +94,6 @@
                 ["other", "Other / Not listed"], ["none", "Not applicable"],
             ], preserve ? region.value : "");
             renderPlaces(preserve ? place.value : "");
-            renderZones();
             status.textContent = country.value && (!data.regions.length || (region.value && !data.places.length))
                 ? "Choose Other / Not listed to enter missing names."
                 : "";
@@ -134,15 +129,12 @@
     });
     university?.addEventListener("change", () => load(true));
     citySearch.addEventListener("input", () => renderPlaces(place.value));
-    zoneSearch.addEventListener("input", renderZones);
     timezone.addEventListener("change", suggest);
     accept.addEventListener("click", () => {
         const zone = accept.dataset.zone;
-        zoneSearch.value = "";
-        renderZones();
         timezone.value = zone;
-        timezone.focus();
-        suggest();
+        timezone.dispatchEvent(new Event("change", {bubbles: true}));
+        (document.getElementById(timezone.id + "-trigger") || timezone).focus();
     });
     manualFields();
     load(true);

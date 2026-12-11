@@ -62,47 +62,46 @@
             consistent with pagination and database records.
         {% endcomment %}
 
-        <div class="dms-table-toolbar">
+        <form
+            method="get"
+            action="{{ list_url }}"
+            class="dms-filter-bar"
+            role="search"
+        >
 
-            <form
-                method="get"
-                action="{{ list_url }}"
-                class="dms-table-filters"
-                role="search"
-            >
+            <label for="degree-search" class="visually-hidden">
+                Search degrees
+            </label>
 
-                <label for="degree-search" class="visually-hidden">
-                    Search degrees
-                </label>
-
+            <div class="dms-search-field dms-directory-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
                 <input
                     type="search"
                     name="q"
                     id="degree-search"
-                    class="form-control dms-table-search"
+                    class="form-control"
                     value="{{ search_term }}"
                     placeholder="Search by name or code"
                 >
+            </div>
 
-                <button type="submit" class="btn btn-outline-secondary">
-                    Search
-                </button>
+            <button type="submit" class="btn btn-outline-secondary">
+                Search
+            </button>
 
-                {% if search_term %}
+            {% if search_term %}
 
-                    <a href="{{ list_url }}" class="btn btn-link">
-                        Clear
-                    </a>
+                <a href="{{ list_url }}" class="btn btn-link">
+                    Clear
+                </a>
 
-                {% endif %}
+            {% endif %}
 
-            </form>
+        </form>
 
-            <span class="small text-muted">
-                {{ paginator.count }}
-                degree{{ paginator.count|pluralize }}
-            </span>
-
+        <div class="dms-directory-count">
+            {{ paginator.count }}
+            degree{{ paginator.count|pluralize }}
         </div>
 
 
@@ -187,13 +186,10 @@
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
 
-                                        <a
-                                            href="{% url 'profiles:degree-update' degree.pk %}"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            aria-label="Edit {{ degree.name }}"
-                                        >
-                                            Edit
-                                        </a>
+                                        {% url 'profiles:degree-update' degree.pk as action_url %}
+                                        {% with label="Edit "|add:degree.name %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" only %}
+                                        {% endwith %}
 
 
                                         {% comment %}
@@ -250,13 +246,10 @@
 
                                             {% if not degree.program_count %}
 
-                                                <a
-                                                    href="{% url 'profiles:degree-delete' degree.pk %}"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    aria-label="Delete {{ degree.name }}"
-                                                >
-                                                    Delete
-                                                </a>
+                                                {% url 'profiles:degree-delete' degree.pk as action_url %}
+                                                {% with label="Delete "|add:degree.name %}
+                                                    {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-trash" button_class="btn-outline-danger" only %}
+                                                {% endwith %}
 
                                             {% endif %}
 

@@ -48,22 +48,15 @@
 
     <section class="dms-panel" aria-labelledby="student-directory-heading">
         <h2 class="visually-hidden" id="student-directory-heading">Student directory</h2>
-        <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-directory-filters">
+        <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-filter-bar">
             {% if filter_form.errors %}
                 <div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>
             {% endif %}
-            <div class="dms-directory-search">
-                <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search students</label>
-                <div class="dms-search-field">
-                    <i class="bi bi-search" aria-hidden="true"></i>
-                    {{ filter_form.q }}
-                </div>
-                {{ filter_form.q.errors }}
-            </div>
-            {% include "includes/form_field.html" with field=filter_form.admission_status only %}
-            {% include "includes/form_field.html" with field=filter_form.eligibility_status only %}
-            {% include "includes/form_field.html" with field=filter_form.account_status only %}
-            {% include "includes/form_field.html" with field=filter_form.claim_status only %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
+            {% include "includes/form_field.html" with field=filter_form.admission_status quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.eligibility_status quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.account_status quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.claim_status quiet_label=True only %}
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">Apply filters</button>
                 {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary">Reset</a>{% endif %}

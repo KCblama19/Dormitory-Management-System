@@ -40,53 +40,10 @@
     </header>
 
     <!-- Summary metrics respect the actor's authorized building scope. -->
-    <section class="row g-3 mb-4" aria-label="Staff summary">
-
-        <div class="col-12 col-sm-4">
-            <div class="dms-panel p-3 h-100">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">Total staff</span>
-                    <i class="bi bi-people text-muted" aria-hidden="true"></i>
-                </div>
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ staff_summary.total }}
-                </p>
-                <span class="small text-muted">
-                    Registered staff profiles
-                </span>
-            </div>
-        </div>
-
-        <div class="col-12 col-sm-4">
-            <div class="dms-panel p-3 h-100">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">Building managers</span>
-                    <i class="bi bi-person-badge text-muted" aria-hidden="true"></i>
-                </div>
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ staff_summary.managers }}
-                </p>
-                <span class="small text-muted">
-                    Profiles with the manager role
-                </span>
-            </div>
-        </div>
-
-        <div class="col-12 col-sm-4">
-            <div class="dms-panel p-3 h-100">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">Active staff</span>
-                    <i class="bi bi-shield-check text-success" aria-hidden="true"></i>
-                </div>
-                <p class="fs-3 fw-semibold mb-0 mt-2">
-                    {{ staff_summary.active }}
-                </p>
-                <span class="small text-muted">
-                    Active profiles with enabled accounts
-                </span>
-            </div>
-        </div>
-
+    <section class="dms-kpis dms-kpis-three" aria-label="Staff summary">
+        {% include "includes/metric.html" with label="Total staff" value=staff_summary.total detail="Registered staff profiles" icon="bi-people" only %}
+        {% include "includes/metric.html" with label="Building managers" value=staff_summary.managers detail="Profiles with the manager role" icon="bi-person-badge" only %}
+        {% include "includes/metric.html" with label="Active staff" value=staff_summary.active detail="Active profiles with enabled accounts" icon="bi-shield-check" tone="success" only %}
     </section>
 
     <section class="dms-panel" aria-labelledby="staff-directory-heading">
@@ -103,59 +60,36 @@
             </div>
         </div>
 
-        <div class="px-3 px-lg-4 py-3 border-bottom">
-            <form
-                method="get"
-                action="{{ list_url }}"
-                role="search"
-                aria-label="Filter staff directory"
-            >
-                {% include "includes/form_errors.html" with form=filter_form only %}
+        <form
+            method="get"
+            class="dms-filter-bar"
+            action="{{ list_url }}"
+            role="search"
+            aria-label="Filter staff directory"
+        >
+            {% if filter_form.errors %}<div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>{% endif %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
+            {% include "includes/form_field.html" with field=filter_form.role only %}
+            {% include "includes/form_field.html" with field=filter_form.building only %}
+            {% include "includes/form_field.html" with field=filter_form.status only %}
+            {% include "includes/form_field.html" with field=filter_form.account_status only %}
+            {% include "includes/form_field.html" with field=filter_form.claim_status only %}
+            <div class="dms-filter-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                    Apply filters
+                </button>
 
-                <div class="row g-3">
-                    <div class="col-12">
-                        {% include "includes/form_field.html" with field=filter_form.q only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-4">
-                        {% include "includes/form_field.html" with field=filter_form.role only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-4">
-                        {% include "includes/form_field.html" with field=filter_form.building only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-4">
-                        {% include "includes/form_field.html" with field=filter_form.status only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-4">
-                        {% include "includes/form_field.html" with field=filter_form.account_status only %}
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-4">
-                        {% include "includes/form_field.html" with field=filter_form.claim_status only %}
-                    </div>
-                </div>
-
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
-                        Apply filters
-                    </button>
-
-                    {% if has_filters %}
-                        <a href="{{ list_url }}" class="btn btn-outline-secondary">
-                            Reset filters
-                        </a>
-                    {% endif %}
-
-                    <span class="small text-muted ms-sm-auto">
-                        {{ paginator.count }}
-                        matching record{{ paginator.count|pluralize }}
-                    </span>
-                </div>
-            </form>
+                {% if has_filters %}
+                    <a href="{{ list_url }}" class="btn btn-outline-secondary">
+                        Reset filters
+                    </a>
+                {% endif %}
+            </div>
+        </form>
+        <div class="dms-directory-count">
+            {{ paginator.count }}
+            matching record{{ paginator.count|pluralize }}
         </div>
 
         {% if staff_members %}

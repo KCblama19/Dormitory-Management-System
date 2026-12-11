@@ -8,8 +8,18 @@
     rendered separately by the parent form.
 {% endcomment %}
 
-<div class="dms-form-field{% if field.errors %} has-errors{% endif %}{% if full_width %} dms-form-full{% endif %}">
+<div class="dms-form-field{% if field.errors %} has-errors{% endif %}{% if full_width %} dms-form-full{% endif %}{% if search %} dms-directory-search{% endif %}{% if quiet_label %} dms-filter-quiet-label{% endif %}">
 
-    {{ field.as_field_group }}
+    {% if search %}
+        {{ field.label_tag }}
+        <div class="dms-search-field">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            {{ field }}
+        </div>
+        {{ field.errors }}
+        {% if field.help_text %}<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+    {% else %}
+        {{ field.as_field_group }}
+    {% endif %}
 
 </div>
