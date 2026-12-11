@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from dorm_system.apps.bookings.models.booking_models import BookingRequest
+from apps.bookings.models.booking_models import BookingRequest
 from apps.bookings.services.booking_service import BookingService
 from apps.core.exceptions import DomainError
 

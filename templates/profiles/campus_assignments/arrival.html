@@ -1,0 +1,231 @@
+{% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with parent_label="Campus placement" parent_url=detail_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Maintain the actual arrival information for
+                the selected academic campus placement.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <!-- Show the exact placement being corrected. -->
+
+        <section class="dms-panel mb-3">
+
+            <div class="dms-panel-header">
+
+                <h2 class="dms-panel-title">
+                    Campus placement
+                </h2>
+
+                {% include "profiles/students/includes/campus_status.html" with placement=campus_assignment only %}
+
+            </div>
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Student name" value=campus_assignment.student.full_name only %}
+
+                    {% include "includes/detail_field.html" with label="Student ID" value=campus_assignment.student.student_id only %}
+
+                    {% include "includes/detail_field.html" with label="Campus" value=campus_assignment.campus.name only %}
+
+                    {% include "includes/detail_field.html" with label="Academic year" value=campus_assignment.academic_year.name only %}
+
+                    {% include "includes/detail_field.html" with label="Campus timezone" value=campus_assignment.campus.timezone only %}
+
+                    {% include "includes/detail_field.html" with label="Placement start" value=campus_assignment.start_date|date:"j F Y" only %}
+
+                </dl>
+
+            </div>
+
+        </section>
+
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="arrival-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="arrival-heading">
+                        Actual arrival information
+                    </h2>
+
+                    <p>
+                        Enter the student's actual arrival
+                        in the campus's local timezone.
+                    </p>
+
+                </div>
+
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+
+                {% if form.errors %}
+
+                    <p class="small mb-3">
+
+                        <a
+                            href="{% url 'profiles:campus-assignment-arrival' campus_assignment.pk %}"
+                            class="link-secondary"
+                        >
+                            Reload the latest placement information
+                        </a>
+
+                    </p>
+
+                {% endif %}
+
+
+                {% if arrival_recorded %}
+
+                    {% format_campus_arrival campus_assignment.campus_arrival_date campus_assignment.campus as arrival_display %}
+
+                    <div class="border rounded p-3 mb-3">
+
+                        <p class="small text-muted mb-1">
+                            Currently recorded arrival
+                        </p>
+
+                        <p class="fw-medium text-break mb-0">
+                            {{ arrival_display }}
+                        </p>
+
+                    </div>
+
+                {% endif %}
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.campus_arrival_date full_width=True only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-clock"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Input timezone:
+                        <strong>
+                            {{ campus_assignment.campus.timezone }}
+                        </strong>.
+
+                        The actual arrival must represent an event
+                        that has already occurred.
+                    </p>
+
+                </div>
+
+
+                {% if campus_assignment.status != "ACTIVE" %}
+
+                    <div class="alert alert-warning mt-3 mb-0">
+
+                        This is a historical campus placement.
+                        Updating the actual arrival will not
+                        reactivate the placement.
+
+                    </div>
+
+                {% endif %}
+
+            </section>
+
+
+            <section class="dms-form-section">
+
+                <div class="d-flex align-items-start gap-2 small text-muted">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Saving this information does not modify
+                        the student's academic placement dates,
+                        accommodation status or dormitory
+                        check-in information.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ detail_url }}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+
+                    <i
+                        class="bi bi-check-lg me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Save arrival
+
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

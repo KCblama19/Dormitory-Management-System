@@ -2,7 +2,7 @@
 from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Max
-from apps.assignments.services.commitment_queries import committed_bed_ids
+from apps.assignments.services.commitment_queries import beds_with_housing_commitments
 
 # MODELS
 from apps.accommodations.models import (
@@ -14,7 +14,7 @@ from apps.accommodations.models import (
 )
 
 # POLICY
-from dorm_system.apps.core.policies.accommodation_migration_policy import (
+from apps.core.policies.accommodation_migration_policy import (
     AccommodationMigrationPolicy,
 )
 
@@ -259,7 +259,7 @@ class AccommodationMigrationService:
     @staticmethod
     def _validate_beds_can_be_retired(beds):
         """Check the beds that will be retired while their locks are held."""
-        protected_ids = committed_bed_ids(
+        protected_ids = beds_with_housing_commitments(
             bed_ids=[bed.pk for bed in beds],
         )
         if not protected_ids:
@@ -273,7 +273,7 @@ class AccommodationMigrationService:
         )
 
         raise ConflictError(
-            "The following bed positions have reservations or checked-in "
+            "The following bed positions have reservations, booking holds, or checked-in "
             f"students and cannot be retired: {protected_positions}."
         )
 
@@ -390,6 +390,7 @@ class AccommodationMigrationService:
                 target_count > current_max_position
             ),
             "excess_beds": excess_beds,
+            "bed_positions": [(bed.pk, bed.position, bed.status) for bed in beds],
         }
 
     # ---------------------------------------------------------
@@ -414,6 +415,13 @@ class AccommodationMigrationService:
             raise ValidationError(
                 "The target configuration must contain at least one bed."
             )
+
+        # Bed validation resolves the room's effective limit as each bed is saved.
+        room.bed_configuration_override = configuration
+        AccommodationMigrationService._save_instance(
+            room,
+            "Could not update the room's bed configuration.",
+        )
 
         # Build a position lookup so that gaps and retired positions
         # can be handled without relying on the number of records.
@@ -446,6 +454,7 @@ class AccommodationMigrationService:
             if existing_bed.status == Bed.Status.RETIRED:
                 # Restore the existing historical record instead of
                 # creating another record with the same unique position.
+                existing_bed.room = room
                 existing_bed.status = Bed.Status.AVAILABLE
 
                 AccommodationMigrationService._save_instance(
@@ -730,6 +739,8 @@ class AccommodationMigrationService:
         room,
         new_configuration,
         beds_to_remove=None,
+        expected_target_count=None,
+        expected_positions=None,
     ):
         """
         Reconfigure a room through expansion, reduction, or
@@ -767,6 +778,16 @@ class AccommodationMigrationService:
         )
 
         target_count = configuration.bed_count
+
+        if expected_target_count is not None and target_count != expected_target_count:
+            raise ConflictError("The target capacity changed. Review the impact again.")
+
+        if expected_positions is not None:
+            current_positions = [
+                (bed.pk, bed.position, bed.status) for bed in beds
+            ]
+            if current_positions != expected_positions:
+                raise ConflictError("The room inventory changed. Review the impact again.")
 
         # Expansion: create missing positions and restore retired ones.
         if target_count > current_max_position:

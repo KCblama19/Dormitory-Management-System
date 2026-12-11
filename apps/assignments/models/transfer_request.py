@@ -43,6 +43,8 @@ class TransferRequest(TimeStampModel):
         COMPLETED = "COMPLETED", _("Completed")
         EXPIRED = "EXPIRED", _("Expired")
 
+    OPEN_STATUSES = (Status.PENDING, Status.APPROVED)
+
     id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,
@@ -293,7 +295,14 @@ class TransferRequest(TimeStampModel):
                         completed_at__isnull=True,
                         cancelled_at__isnull=True,
                         cancelled_by__isnull=True,
-                        cancellation_reason__isnull=True,
+                    )
+                    & (
+                        Q(cancellation_reason__isnull=True)
+                        | Q(
+                            cancellation_requested_at__isnull=False,
+                            cancellation_requested_by__isnull=False,
+                            cancellation_reason__gt="",
+                        )
                     )
                 ),
                 name="transfer_pending_metadata_valid",
@@ -312,7 +321,14 @@ class TransferRequest(TimeStampModel):
                         approved_move_date__isnull=False,
                         completed_at__isnull=True,
                         cancelled_at__isnull=True,
-                        cancellation_reason__isnull=True,
+                    )
+                    & (
+                        Q(cancellation_reason__isnull=True)
+                        | Q(
+                            cancellation_requested_at__isnull=False,
+                            cancellation_requested_by__isnull=False,
+                            cancellation_reason__gt="",
+                        )
                     )
                 ),
                 name="transfer_approved_metadata_valid",

@@ -5,24 +5,13 @@ from django.utils.translation import gettext_lazy as _
 from django_countries.fields import CountryField
 
 # TimeZone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from django.core.exceptions import ValidationError
+from apps.core.timezones import validate_iana_timezone
 
 # Abstract Models
 from apps.core.abstract_models.timestamp_models import TimeStampModel
 
 # Managers
 from apps.accommodations.models.managers.campusQuerySet import CampusQuerySet
-
-def validate_iana_timezone(value: str) -> None:
-    """Validate that Python can load the configured IANA timezone."""
-    try:
-        ZoneInfo(value)
-    except (ValueError, ZoneInfoNotFoundError) as exc:
-        raise ValidationError(
-            _("Enter a valid IANA timezone, such as Asia/Shanghai."),
-            code="invalid_timezone",
-        ) from exc
 
 class Campus(TimeStampModel):
     """
@@ -58,18 +47,19 @@ class Campus(TimeStampModel):
         ),
     )
     city = models.CharField(
-        _("City of the Campus"),
+        _("City/locality"),
         max_length=100,
         help_text=_(
             "Enter the City the campus is located in."
         ),
     )
     province = models.CharField(
-        _("Province/State/County"),
+        _("Province/state/region"),
         max_length=100,
+        blank=True,
     )
     country = CountryField(
-        _("University Country"),
+        _("Country"),
         blank_label="Select Country",
     )
     timezone = models.CharField(
@@ -114,4 +104,4 @@ class Campus(TimeStampModel):
         return (
             f"{self.university.name} - {self.name}"
             f"({self.city}, {self.province}, {self.country.name})"
-        )    
+        )

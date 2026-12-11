@@ -131,9 +131,12 @@
 
                                 <td>
 
-                                    <span class="fw-medium">
-                                        {{ university.campus_count }}
-                                    </span>
+                                    <a
+                                        href="{% url 'accommodation:campus-list' %}?university={{ university.pk }}"
+                                        class="fw-medium"
+                                    >
+                                        {{ university.campus_count }} campus{{ university.campus_count|pluralize:",es" }}
+                                    </a>
 
                                     <span class="dms-table-secondary">
                                         {{ university.active_campus_count }} active

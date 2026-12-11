@@ -14,8 +14,10 @@ from django.utils import timezone
 
 from django import template
 from django.template import Context
+from django.urls import reverse
 
 from apps.core.policies.base import BasePolicy
+from apps.core.policies.booking_policy import BookingPolicy
 from apps.core.policies import (
     AccommodationPolicy,
     AcademicPolicy,
@@ -57,7 +59,89 @@ def get_workspace_navigation(context: Context) -> dict:
 
     staff_self_route = current_view == "profiles:staff-self"
 
+    admin = AccommodationPolicy.is_global_admin(actor)
+    assigned_building = AccommodationPolicy.managed_building(actor)
+    accommodation_links = []
+
+    if admin:
+        accommodation_links.extend([
+            ("Campuses", "campus-list", "campus-", "bi-geo-alt", ()),
+            ("Buildings", "building-list", "building-", "bi-building", ()),
+        ])
+    elif AccommodationPolicy.can_view_building(actor, assigned_building):
+        accommodation_links.append((
+            "My building", "building-detail", "building-", "bi-building", (assigned_building.pk,),
+        ))
+
+    if accommodation_links:
+        accommodation_links.extend([
+            ("Floors", "floor-list", "floor-", "bi-layers", ()),
+            ("Rooms", "room-list", "room-", "bi-door-closed", ()),
+            ("Beds", "bed-list", "bed-", "bi-grid", ()),
+        ])
+
+    if AccommodationPolicy.can_view_bed_configurations(actor):
+        accommodation_links.append((
+            "Bed configurations", "bed-configuration-list", "bed-configuration-", "bi-sliders", (),
+        ))
+
+    accommodation = []
+    for label, route, prefix, icon, args in accommodation_links:
+        name = f"accommodation:{route}"
+        accommodation.append({
+            "label": label,
+            "url": reverse(name, args=args),
+            "icon": icon,
+            "active": current_view.startswith(f"accommodation:{prefix}"),
+            "current": current_view == name,
+        })
+
+    if admin or AccommodationPolicy.can_view_building(actor, assigned_building):
+        accommodation.append({
+            "label": "Allocations",
+            "url": reverse("assignments:allocation-request-list"),
+            "icon": "bi-diagram-3",
+            "active": current_view.startswith("assignments:") and "allocation" in current_view,
+            "current": current_view == "assignments:allocation-request-list",
+        })
+        assignment_label = "Assignments"
+    elif BasePolicy.is_student_account(actor) and getattr(actor, "student", None):
+        assignment_label = "My accommodation"
+    else:
+        assignment_label = ""
+    if assignment_label:
+        accommodation.append({
+            "label": assignment_label,
+            "url": reverse("assignments:assignment-list"),
+            "icon": "bi-journal-check",
+            "active": current_view.startswith("assignments:assignment-"),
+            "current": current_view == "assignments:assignment-list",
+        })
+
+    if admin:
+        booking_route, args = "staff_booking_entry", ()
+    elif BookingPolicy.works_in_building(actor, assigned_building):
+        booking_route, args = "staff_booking_queue", (assigned_building.pk,)
+    elif BookingPolicy.is_student_account(actor) and getattr(actor, "student", None):
+        booking_route, args = "student_booking_list", ()
+    else:
+        booking_route, args = None, ()
+
+    if booking_route:
+        prefix = "staff_booking_" if booking_route.startswith("staff") else "student_"
+        accommodation.append({
+            "label": "Bookings",
+            "url": reverse(f"bookings:{booking_route}", args=args),
+            "icon": "bi-calendar-check",
+            "active": (
+                current_view.startswith(f"bookings:{prefix}")
+                and "roommate_group" not in current_view
+            ),
+            "current": current_view == f"bookings:{booking_route}",
+        })
+
     navigation = {
+        "accommodation": accommodation,
         "role_label": "Limited workspace",
         "building": None,
         "is_overview": current_view == "accounts:dashboard",
@@ -116,10 +200,14 @@ def get_workspace_navigation(context: Context) -> dict:
             current_view == "profiles:program-list"
         ),
         "show_students": BasePolicy.is_global_admin(actor),
+        "imports_active": current_view.startswith("profiles:import-"),
 
         "students_active": (
             current_view.startswith("profiles:student-")
-            and current_view != "profiles:student-enrollment-create"
+            and current_view not in {
+                "profiles:student-enrollment-create",
+                "profiles:student-campus-assignment-create",
+            }
         ),
 
         "students_current": (
@@ -139,6 +227,12 @@ def get_workspace_navigation(context: Context) -> dict:
             "profiles:student-detail",
             "profiles:student-update",
         },
+        "roommate_groups_current": (
+            current_view == "bookings:student_roommate_group_list"
+        ),
+        "roommate_groups_active": current_view.startswith(
+            "bookings:student_roommate_group_"
+        ),
         "show_staff": StaffPolicy.can_view_staff(actor),
 
         "staff_active": (
@@ -168,6 +262,20 @@ def get_workspace_navigation(context: Context) -> dict:
             or current_view == "profiles:student-enrollment-create"
         ),
         
+        "show_campus_placements": (
+            AcademicPolicy.can_view_campus_assignment(actor)
+        ),
+
+        "campus_placements_current": (
+            current_view == "profiles:campus-assignment-list"
+        ),
+
+        "campus_placements_active": (
+            current_view.startswith("profiles:campus-assignment-")
+            or current_view
+            == "profiles:student-campus-assignment-create"
+        ),
+        
     }
 
     # I use the existing policies rather than checking Django's
@@ -176,21 +284,21 @@ def get_workspace_navigation(context: Context) -> dict:
         navigation["role_label"] = "Global administrator"
         navigation["show_academic_years"] = True
 
-    elif BasePolicy.is_building_manager(actor):
+    elif assigned_building and BasePolicy.is_building_manager(actor):
         navigation["role_label"] = "Building manager"
         navigation["building"] = BasePolicy.managed_building(actor)
 
-    elif BasePolicy.is_building_staff(actor):
+    elif assigned_building and BasePolicy.is_building_staff(actor):
         navigation["role_label"] = "Building staff"
         navigation["building"] = BasePolicy.managed_building(actor)
 
-    elif BasePolicy.is_student_account(actor):
+    elif BasePolicy.is_student_account(actor) and getattr(actor, "student", None):
         navigation["role_label"] = "Student"
 
     return navigation
 
 @register.simple_tag
-def get_workspace_date(building=None) -> dict:
+def get_workspace_date(building=None, campus=None) -> dict:
     """
     Prepare the current date for the workspace topbar.
 
@@ -215,8 +323,10 @@ def get_workspace_date(building=None) -> dict:
 
     # Building-level operations should display dates using
     # the local calendar of the associated campus.
-    if building is not None:
+    if not campus and building is not None:
         campus = getattr(building, "campus", None)
+
+    if campus is not None:
         campus_timezone = getattr(campus, "timezone", None)
 
         if campus_timezone:
@@ -301,3 +411,8 @@ def history_page_url(
     parameters[page_parameter] = str(page_number)
 
     return f"?{parameters.urlencode()}#{section_id}" 
+
+
+@register.simple_tag
+def can_view_accommodation_building(actor, building):
+    return building is not None and AccommodationPolicy.can_view_building(actor, building)

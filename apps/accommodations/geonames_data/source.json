@@ -1,0 +1,16 @@
+{
+  "source": "https://download.geonames.org/export/dump/",
+  "attribution": "Contains modified GeoNames data, www.geonames.org",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "cities500_zip_entry_timestamp": "2026-12-10T03:41:34",
+  "sources": {
+    "admin1CodesASCII.txt": {
+      "sha256": "2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3",
+      "local_file_mtime_utc": "2026-12-10T19:53:43.311637+00:00"
+    },
+    "cities500.zip": {
+      "sha256": "0ba5b3422be6d918327cd12d517acff2b224ddde0157fa6f5f8a4226522e24d9",
+      "local_file_mtime_utc": "2026-12-10T19:53:47.019141+00:00"
+    }
+  }
+}

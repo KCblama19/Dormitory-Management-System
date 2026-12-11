@@ -427,6 +427,10 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             AcademicPolicy.can_create_enrollment(actor)
         )
         
+        context["can_create_campus_assignment"] = (
+            AcademicPolicy.can_create_campus_assignment(actor)
+        )
+        
         context["can_correct_enrollments"] = (
             AcademicPolicy.is_global_admin(actor)
         )
@@ -474,15 +478,6 @@ class StudentDetailView(StudentObjectMixin, DetailView):
 
         context["campus_page"] = campus_paginator.get_page(
             self.request.GET.get("campus_page", 1),
-        )
-        
-        context["profile_readiness"] = (
-            self.get_profile_readiness(
-                current_enrollment=context["current_enrollment"],
-                current_campus_assignment=(
-                    context["current_campus_assignment"]
-                ),
-            )
         )
         
         context["admission_actions"] = []
@@ -555,6 +550,45 @@ class StudentDetailView(StudentObjectMixin, DetailView):
 
             context["deletion_form"] = DeleteStudentIdentityForm()
         
+        readiness = self.get_profile_readiness(
+            current_enrollment=context["current_enrollment"],
+            current_campus_assignment=context["current_campus_assignment"],
+        )
+        review_links = {
+            "account": ("#account-information", "View account information"),
+            "enrollment": ("#academic-information", "View enrollment information"),
+            "campus": ("#campus-information", "View campus placement information"),
+        }
+        if context["can_manage_student"]:
+            review_links["account"] = ("#account-management", "Review account status")
+            review_links["admission"] = ("#admission-management", "Review admission")
+        if context["can_set_eligibility"]:
+            review_links["eligibility"] = (
+                "#eligibility-management",
+                "Review housing eligibility",
+            )
+        if context["can_create_enrollment"] and not context["current_enrollment"]:
+            review_links["enrollment"] = (
+                reverse("profiles:student-enrollment-create", args=[self.object.pk]),
+                "Add enrollment",
+            )
+        if (
+            context["can_create_campus_assignment"]
+            and not context["current_campus_assignment"]
+        ):
+            review_links["campus"] = (
+                reverse(
+                    "profiles:student-campus-assignment-create",
+                    args=[self.object.pk],
+                ),
+                "Add campus placement",
+            )
+
+        for check in readiness["checks"]:
+            if not check["passed"] and check["key"] in review_links:
+                check["review_url"], check["review_label"] = review_links[check["key"]]
+
+        context["profile_readiness"] = readiness
         context["credential_reissue"] = (
             credential_management_context(
                 actor=self.request.user,
@@ -1031,5 +1065,3 @@ class StudentDeleteView(StudentAdminMixin, View):
 
         # The profile no longer exists, so return to the directory.
         return redirect("profiles:student-list")
-
- 

@@ -33,11 +33,19 @@ if not SECRET_KEY:
     )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()
+]
 AUTH_USER_MODEL = 'accounts.User'
 
+# Maximum lifetime of an unconfirmed profile import payload.
+PROFILE_IMPORT_PREVIEW_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_PREVIEW_TTL_HOURS", "24"))
+PROFILE_IMPORT_DELIVERY_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_DELIVERY_TTL_HOURS", "24"))
+PROFILE_IMPORT_REPORT_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_REPORT_TTL_HOURS", "24"))
+PROFILE_IMPORT_UPLOAD_TTL_MINUTES = int(os.getenv("PROFILE_IMPORT_UPLOAD_TTL_MINUTES", "30"))
+PROFILE_IMPORT_CREDENTIAL_KEY = os.getenv("PROFILE_IMPORT_CREDENTIAL_KEY")
 
 # Application definition
 
@@ -64,6 +72,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'apps.profiles.bulk_import.upload_middleware.ImportUploadMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',

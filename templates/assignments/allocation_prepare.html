@@ -1,0 +1,99 @@
+{% extends "layouts/workspace.html" %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:allocation-request-list" as queue_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Allocations" parent_url=queue_url current_label=title only %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <h1 class="dms-page-title">{{ title }}</h1>
+    </header>
+
+    <div class="dms-form-shell">
+        {% if buildings %}
+            <form method="get" class="dms-panel dms-form-section mb-3">
+                <div class="dms-form-grid">
+                    <div class="dms-form-field">
+                        <label for="allocation-building">Building</label>
+                        <select id="allocation-building" name="building_id" class="form-select" required>
+                            <option value="">Select a building</option>
+                            {% for building in buildings %}
+                                <option value="{{ building.pk }}" {% if building == selected_building %}selected{% endif %}>{{ building }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="dms-form-field">
+                        <label for="allocation-start">Expected check-in</label>
+                        <input id="allocation-start" name="expected_check_in" type="date" value="{{ request.GET.expected_check_in }}" class="form-control">
+                    </div>
+                    <div class="dms-form-field">
+                        <label for="allocation-student-search">Student ID or name</label>
+                        <input id="allocation-student-search" name="q" type="search" value="{{ request.GET.q }}" maxlength="100" class="form-control" aria-describedby="allocation-search-help">
+                        <small class="text-muted" id="allocation-search-help">For a group, you can separate exact student IDs with commas.</small>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-outline-primary mt-3">Load candidates</button>
+            </form>
+        {% else %}
+            <p class="dms-panel p-3">There are no active buildings in your scope configured for this strategy.</p>
+        {% endif %}
+
+        {% if selected_building or form.errors %}
+            <form method="post" class="dms-panel">
+                {% csrf_token %}
+                <section class="dms-form-section" aria-label="Allocation details">
+                    {% include "includes/form_errors.html" with form=form only %}
+                    {% if selected_building %}
+                        <input type="hidden" name="{{ form.building_id.html_name }}" value="{{ selected_building.pk }}">
+                        <p><strong>{{ selected_building }}</strong> · {{ selected_building.campus.timezone }}</p>
+                        <p>Up to 100 matching campus placements are shown. Refine by student ID or name as needed.</p>
+                        {% if selected_building.allocation_strategy != "AUTOMATIC" %}
+                            <p>Proposals do not reserve beds. Availability is checked again at approval.</p>
+                        {% endif %}
+                    {% else %}
+                        {% include "includes/form_field.html" with field=form.building_id only %}
+                    {% endif %}
+                    <div class="dms-form-grid">
+                        {% for field in form.visible_fields %}
+                            {% if field.name != "building_id" %}
+                                {% include "includes/form_field.html" with field=field only %}
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% if selection_formset %}
+                        <fieldset class="mt-4">
+                            <legend class="fs-5">Student and bed selections</legend>
+                            <p>Leave a bed blank only for a member of a group that has agreed to partial allocation.</p>
+                            {{ selection_formset.management_form }}
+                            {{ selection_formset.non_form_errors }}
+                            <div id="allocation-rows" data-maximum="{{ selection_formset.max_num }}">
+                                {% for row in selection_formset %}
+                                    {% include "assignments/manual_row.html" %}
+                                {% endfor %}
+                            </div>
+                            <template id="allocation-row-template">
+                                {% include "assignments/manual_row.html" with row=selection_formset.empty_form %}
+                            </template>
+                            <button id="add-allocation-row" type="button" class="btn btn-outline-secondary" hidden>Add student</button>
+                        </fieldset>
+                    {% endif %}
+                </section>
+                <div class="dms-form-actions">
+                    <a href="{% url 'assignments:allocation-request-list' %}" class="btn btn-outline-secondary">Cancel</a>
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+    {{ block.super }}
+    {% if selection_formset %}
+        <script src="{% static 'js/manual-allocation.js' %}" defer></script>
+    {% endif %}
+{% endblock %}

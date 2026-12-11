@@ -19,7 +19,10 @@ from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
-from apps.profiles.views.student.campus_assignment_views import CampusAssignmentListView
+from apps.profiles.views.student.campus_assignment_views import (
+    CampusAssignmentListView,
+    CampusAssignmentReadMixin,
+)
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
@@ -94,16 +97,27 @@ class CampusAssignmentViewTests(SimpleTestCase):
         )
 
     def test_student_reads_are_filtered_to_their_account(self) -> None:
-        request = self.factory.get(reverse("profiles:campus-assignment-list"))
+        request = self.factory.get(
+            reverse("profiles:campus-assignment-list"),
+        )
+
         request.user = account(User.AccountType.STUDENT)
+
         view = CampusAssignmentListView()
         view.setup(request)
 
-        with patch.object(StudentAssignCampus.objects, "select_related") as select_related:
-            view.get_queryset()
+        # Test the ownership scope independently of the directory's
+        # database-backed search and filter validation.
+        with patch.object(
+            StudentAssignCampus.objects,
+            "select_related",
+        ) as select_related:
+            CampusAssignmentReadMixin.get_queryset(view)
 
-        select_related.return_value.filter.assert_called_once_with(student__user_id=request.user.pk)
-
+        select_related.return_value.filter.assert_called_once_with(
+            student__user_id=request.user.pk,
+        )
+        
     def test_student_cannot_record_arrival(self) -> None:
         url = reverse("profiles:campus-assignment-arrival", args=[1])
         request = self.factory.post(url, {"campus_arrival_date": "2025-04-03T09:15:29"})
@@ -112,30 +126,105 @@ class CampusAssignmentViewTests(SimpleTestCase):
         with self.assertRaises(HttpPermissionDenied):
             resolve(url).func(request, pk=1)
 
-    def test_admin_arrival_post_passes_target_and_timestamp(self) -> None:
-        url = reverse("profiles:campus-assignment-arrival", args=[1])
-        request = self.factory.post(url, {"campus_arrival_date": "2025-04-03T09:15:29"})
-        request.user = account(User.AccountType.ADMIN)
-        assignment = StudentAssignCampus(pk=1)
-        view_module = "apps.profiles.views.student.campus_assignment_views"
-
-        with (
-            patch(f"{view_module}.get_object_or_404", return_value=assignment),
-            patch.object(CampusAssignmentService, "record_arrival", return_value=assignment) as record,
-        ):
-            response = resolve(url).func(request, pk=1)
-
-        arguments = record.call_args.kwargs
-        self.assertEqual(arguments["actor"], request.user)
-        self.assertEqual(arguments["assignment"], assignment)
-        self.assertTrue(timezone.is_aware(arguments["campus_arrival_date"]))
-        self.assertEqual(arguments["campus_arrival_date"].second, 29)
-        self.assertRedirects(
-            response,
-            reverse("profiles:campus-assignment-detail", args=[1]),
-            fetch_redirect_response=False,
+    def test_admin_arrival_post_passes_target_and_timestamp(
+        self,
+    ) -> None:
+        url = reverse(
+            "profiles:campus-assignment-arrival",
+            args=[1],
         )
 
+        version = datetime(
+            2025, 4, 3, 1, 0, 0,
+            tzinfo=datetime_timezone.utc,
+        )
+
+        request = self.factory.post(
+            url,
+            {
+                "campus_arrival_date": "2025-04-03T09:15:29",
+                "expected_updated_at": version.isoformat(),
+                "expected_campus_timezone": "Asia/Shanghai",
+            },
+        )
+
+        request.user = account(
+            User.AccountType.ADMIN,
+        )
+
+        assignment = StudentAssignCampus(
+            pk=1,
+            campus=Campus(
+                pk=1,
+                timezone="Asia/Shanghai",
+            ),
+            updated_at=version,
+        )
+
+        view_module = (
+            "apps.profiles.views.student.campus_assignment_views"
+        )
+
+        with (
+            patch(
+                f"{view_module}.get_object_or_404",
+                return_value=assignment,
+            ),
+
+            patch.object(
+                CampusAssignmentService,
+                "record_arrival",
+                return_value=assignment,
+            ) as record,
+
+            patch(f"{view_module}.messages.success"),
+        ):
+            response = resolve(url).func(
+                request,
+                pk=1,
+            )
+
+        arguments = record.call_args.kwargs
+
+        self.assertEqual(
+            arguments["actor"],
+            request.user,
+        )
+
+        self.assertEqual(
+            arguments["assignment"],
+            assignment,
+        )
+
+        self.assertEqual(
+            arguments["expected_updated_at"],
+            version,
+        )
+
+        self.assertEqual(
+            arguments["expected_campus_timezone"],
+            "Asia/Shanghai",
+        )
+
+        self.assertEqual(
+            arguments["campus_arrival_date"].astimezone(
+                datetime_timezone.utc,
+            ),
+            datetime(
+                2025, 4, 3, 1, 15, 29,
+                tzinfo=datetime_timezone.utc,
+            ),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "profiles:campus-assignment-detail",
+                args=[1],
+            ),
+            fetch_redirect_response=False,
+        )
+        
 
 @override_settings(USE_TZ=True)
 class CampusAssignmentServiceTests(TestCase):

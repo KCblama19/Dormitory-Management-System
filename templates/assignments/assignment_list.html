@@ -1,0 +1,80 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{% if self_service %}My accommodation{% else %}Assignments{% endif %}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% if self_service %}
+        {% include "includes/breadcrumbs.html" with current_label="My accommodation" only %}
+    {% else %}
+        {% include "includes/breadcrumbs.html" with current_label="Assignments" only %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{% if self_service %}My accommodation{% else %}Assignments{% endif %}</h1>
+            <p class="dms-page-description">Review reservations, current stays and past assignments.</p>
+        </div>
+    </header>
+    <nav class="nav nav-tabs mb-3" aria-label="Assignment scope">
+        <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Current</a>
+        <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' work=None page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
+    </nav>
+    {% if work_options and not show_history %}
+        <form method="get" class="dms-panel p-3 mb-3">
+            {% if request.GET.building %}<input type="hidden" name="building" value="{{ request.GET.building }}">{% endif %}
+            {% if request.GET.room %}<input type="hidden" name="room" value="{{ request.GET.room }}">{% endif %}
+            {% if request.GET.bed %}<input type="hidden" name="bed" value="{{ request.GET.bed }}">{% endif %}
+            {% if request.GET.student %}<input type="hidden" name="student" value="{{ request.GET.student }}">{% endif %}
+            <label class="form-label" for="assignment-work">Lifecycle work</label>
+            <div class="d-flex flex-wrap gap-2">
+                <select class="form-select w-auto mw-100" name="work" id="assignment-work">
+                    <option value="">All current assignments</option>
+                    {% for key, label in work_options.items %}
+                        <option value="{{ key }}"{% if request.GET.work == key %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <button class="btn btn-outline-secondary" type="submit">Filter</button>
+            </div>
+        </form>
+    {% endif %}
+    {% if request.GET.building or request.GET.room or request.GET.bed or request.GET.student %}
+        <a class="btn btn-outline-secondary mb-3" href="{% url 'assignments:assignment-list' %}{% if show_history %}?scope=all{% endif %}">Clear record filter</a>
+    {% endif %}
+    <section class="dms-panel">
+        <div class="table-responsive">
+            <table class="table dms-table mb-0">
+                <caption class="visually-hidden">Accommodation assignments</caption>
+                <thead>
+                    <tr>
+                        {% if not self_service %}<th scope="col">Student</th>{% endif %}
+                        <th scope="col">Accommodation</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Expected check-in</th>
+                        <th scope="col">Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for assignment in assignments %}
+                        {% with floor=assignment.bed.room.floor %}
+                            <tr>
+                                {% if not self_service %}<th scope="row">{{ assignment.student }}</th>{% endif %}
+                                <td>
+                                    <strong>{{ floor.building.name }}</strong>
+                                    <div class="text-muted">{{ floor.building.campus.name }} · {{ assignment.bed.code }}</div>
+                                </td>
+                                <td>{{ assignment.get_status_display }}</td>
+                                <td>{{ assignment.expected_check_in }}</td>
+                                <td><a href="{% url 'assignments:assignment-detail' assignment.pk %}">View assignment</a></td>
+                            </tr>
+                        {% endwith %}
+                    {% empty %}
+                        <tr><td colspan="{% if self_service %}4{% else %}5{% endif %}" class="p-4">No assignments match this view.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "includes/pagination.html" %}
+    </section>
+{% endblock %}

@@ -422,6 +422,7 @@ class BuildingService:
         gender_policy,
         max_floors,
         default_bed_configuration,
+        allocation_strategy=Building.AllocationStrategy.RECOMMENDED,
     ) -> Building:
         if not AccommodationPolicy.can_create_building(actor):
             raise PermissionDenied(
@@ -440,6 +441,9 @@ class BuildingService:
             raise ValidationError(
                 "Maximum floors must be at least 1."
             )
+
+        if allocation_strategy not in Building.AllocationStrategy.values:
+            raise ValidationError("Select a valid allocation strategy.")
 
         building_number = str(building_number).strip()
         name = name.strip()
@@ -485,6 +489,7 @@ class BuildingService:
             code=code,
             student_population=student_population,
             gender_policy=gender_policy,
+            allocation_strategy=allocation_strategy,
             max_floors=max_floors,
             default_bed_configuration=default_bed_configuration,
         )
@@ -518,6 +523,7 @@ class BuildingService:
             "code",
             "student_population",
             "gender_policy",
+            "allocation_strategy",
             "max_floors",
             "default_bed_configuration",
         }
@@ -547,6 +553,14 @@ class BuildingService:
 
             if value is not None:
                 building.code = value.strip().upper()
+
+        if "allocation_strategy" in changes:
+            strategy = changes["allocation_strategy"]
+            if strategy not in Building.AllocationStrategy.values:
+                raise ValidationError("Select a valid allocation strategy.")
+            # Open administrative and booking proposals use their saved
+            # strategy. Only allocation creation reads the current setting.
+            building.allocation_strategy = strategy
 
         if "max_floors" in changes:
             max_floors = changes.pop("max_floors")

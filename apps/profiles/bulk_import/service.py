@@ -3,6 +3,8 @@
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Literal
+from django.views.decorators.debug import sensitive_variables
+from collections import Counter
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -47,7 +49,12 @@ class ImportResult:
 
 @dataclass(frozen=True)
 class _RowOutcome:
-    """Carry an internal import result and any newly issued credential."""
+    """
+    Represent a completed row operation and any newly issued credential.
+
+    Plaintext credentials must only be accessed by an explicitly
+    authorized credential delivery workflow.
+    """
 
     status: ResultStatus
 
@@ -56,74 +63,274 @@ class _RowOutcome:
         repr=False,
     )
 
-@dataclass(frozen=True)
-class _RowOutcome:
-    status: ResultStatus
-    temporary_password: str = ""
+def _get_row_identifier(
+    row: ImportRow,
+    identity_field: str,
+) -> str:
+    """
+    Retrieve an institutional identifier without coercing numeric values.
+
+    Institutional identifiers are strings. Converting an Excel number
+    into a string cannot recover leading zeroes that may have been lost.
+    """
+    value = row.values.get(identity_field)
+
+    if not isinstance(value, str):
+        return ""
+
+    return value.strip()
 
 
+def _find_duplicate_identifiers(
+    rows: list[ImportRow],
+    identity_field: str,
+) -> set[str]:
+    """
+    Find identifiers appearing more than once in an import.
+
+    Include identifiable invalid rows so a malformed duplicate cannot
+    cause another occurrence to be accepted as the authoritative record.
+    """
+    counts = Counter(
+        identifier
+        for row in rows
+        if (
+            identifier := _get_row_identifier(
+                row,
+                identity_field,
+            )
+        )
+    )
+
+    return {
+        identifier
+        for identifier, count in counts.items()
+        if count > 1
+    }
+    
+    
 class ProfilesImportService:
     """Use existing Account, Student, Staff, and academic services per row."""
 
     @staticmethod
+    @sensitive_variables()
     def run(
-        *, actor: User, kind: ImportKind, rows: list[ImportRow], dry_run: bool = False
+        *,
+        actor: User,
+        kind: ImportKind,
+        rows: list[ImportRow],
+        dry_run: bool = False,
     ) -> list[ImportResult]:
-        """Commit each good row independently; roll back all writes in dry-run."""
+        """
+        Process institutional records using row-level transactions.
+
+        Real imports commit successful rows independently. Dry runs
+        execute the same operations but roll back all database changes.
+
+        Duplicate identifiers are rejected before any row is provisioned.
+        """
         if not AcademicPolicy.is_global_admin(actor):
-            raise PermissionDenied("Only active global admins can import profiles.")
+            raise PermissionDenied(
+                "Only active global admins can import profiles."
+            )
+
         if kind not in ROW_FORMS:
-            raise ValueError(f"Unknown import kind: {kind}.")
+            raise ValueError(
+                f"Unknown import kind: {kind}."
+            )
 
         form_class = ROW_FORMS[kind]
-        identity_field = "student_id" if kind == "students" else "staff_id"
+
+        identity_field = (
+            "student_id"
+            if kind == "students"
+            else "staff_id"
+        )
+
         creator = (
             ProfilesImportService._create_student_row
-            if kind == "students" else ProfilesImportService._create_staff_row
+            if kind == "students"
+            else ProfilesImportService._create_staff_row
         )
-        results = []
-        with transaction.atomic() if dry_run else nullcontext():
+
+        duplicate_identifiers = _find_duplicate_identifiers(
+            rows,
+            identity_field,
+        )
+
+        results: list[ImportResult] = []
+
+        # Dry runs retain an outer transaction so every successful
+        # simulated operation can be rolled back at the end.
+        execution_context = (
+            transaction.atomic()
+            if dry_run
+            else nullcontext()
+        )
+
+        with execution_context:
+
             for row in rows:
-                identifier = str(row.values.get(identity_field, "")).strip()
-                if row.error:
-                    results.append(ImportResult(row.number, "failed", identifier, row.error))
-                    continue
-                try:
-                    with transaction.atomic():
-                        form = form_class(row.values)
-                        if not form.is_valid():
-                            raise ValidationError(form.errors.get_json_data())
-                        outcome = creator(actor, form.cleaned_data)
-                except (DomainError, DjangoValidationError, ValueError) as exc:
-                    message = getattr(exc, "message_dict", None)
-                    if message is None:
-                        message = getattr(exc, "message", None) or str(exc)
-                    results.append(ImportResult(row.number, "failed", identifier, _format_errors(message)))
-                except IntegrityError:
-                    results.append(
-                        ImportResult(row.number, "failed", identifier, "A unique or database constraint rejected this row.")
+                identifier = _get_row_identifier(
+                    row,
+                    identity_field,
+                )
+
+                # Reject all occurrences, not merely the later rows.
+                if identifier in duplicate_identifiers:
+                    message = (
+                        f"{identity_field}: This identifier appears "
+                        "multiple times in the import file."
                     )
-                else:
-                    status = outcome.status
-                    if dry_run:
-                        status = {"created": "would_create", "updated": "would_update"}.get(status, status)
-                    message = "Existing matching profile unchanged." if status == "skipped" else ""
+
+                    if row.error:
+                        message = f"{message} {row.error}"
+
                     results.append(
                         ImportResult(
-                            row.number, status, identifier, message,
-                            "" if dry_run else outcome.temporary_password,
+                            row=row.number,
+                            status="failed",
+                            identifier=identifier,
+                            message=message,
                         )
                     )
+
+                    continue
+
+                if row.error:
+                    results.append(
+                        ImportResult(
+                            row=row.number,
+                            status="failed",
+                            identifier=identifier,
+                            message=row.error,
+                        )
+                    )
+
+                    continue
+
+                raw_identifier = row.values.get(
+                    identity_field,
+                )
+
+                if (
+                    raw_identifier is not None
+                    and not isinstance(raw_identifier, str)
+                ):
+                    results.append(
+                        ImportResult(
+                            row=row.number,
+                            status="failed",
+                            message=(
+                                f"{identity_field}: Institutional "
+                                "identifiers must be supplied as text. "
+                                "Verify the original identifier before "
+                                "correcting the spreadsheet."
+                            ),
+                        )
+                    )
+
+                    continue
+
+                try:
+                    # Account, profile and academic records must
+                    # either succeed together or roll back together.
+                    with transaction.atomic():
+                        form = form_class(row.values)
+
+                        if not form.is_valid():
+                            raise ValidationError(
+                                form.errors.get_json_data(),
+                            )
+
+                        outcome = creator(
+                            actor,
+                            form.cleaned_data,
+                        )
+
+                except (
+                    DomainError,
+                    DjangoValidationError,
+                    ValueError,
+                ) as exc:
+                    message = getattr(
+                        exc,
+                        "message_dict",
+                        None,
+                    )
+
+                    if message is None:
+                        message = (
+                            getattr(exc, "message", None)
+                            or str(exc)
+                        )
+
+                    results.append(
+                        ImportResult(
+                            row=row.number,
+                            status="failed",
+                            identifier=identifier,
+                            message=_format_errors(message),
+                        )
+                    )
+
+                except IntegrityError:
+                    results.append(
+                        ImportResult(
+                            row=row.number,
+                            status="failed",
+                            identifier=identifier,
+                            message=(
+                                "A unique or database constraint "
+                                "rejected this row."
+                            ),
+                        )
+                    )
+
+                else:
+                    status = outcome.status
+
+                    if dry_run:
+                        status = {
+                            "created": "would_create",
+                            "updated": "would_update",
+                        }.get(status, status)
+
+                    message = (
+                        "Existing matching profile unchanged."
+                        if status == "skipped"
+                        else ""
+                    )
+
+                    results.append(
+                        ImportResult(
+                            row=row.number,
+                            status=status,
+                            identifier=identifier,
+                            message=message,
+                            temporary_password=(
+                                ""
+                                if dry_run
+                                else outcome.temporary_password
+                            ),
+                        )
+                    )
+
             if dry_run:
                 transaction.set_rollback(True)
-        return results
 
+        return results
+    
 
     @staticmethod
+    @sensitive_variables()
     @transaction.atomic
     def _create_student_row(
         actor: User,
         data: dict,
+        *,
+        reviewed_account: User | None = None,
+        strict_create: bool = False,
     ) -> _RowOutcome:
         """Provision a student and optional academic records atomically."""
 
@@ -133,7 +340,12 @@ class ProfilesImportService:
         # All new and legacy creation paths use this same lock.
         lock_institutional_identifier(identifier)
 
-        user, temporary_password = _resolve_student_user(data)
+        if strict_create:
+            user, temporary_password = None, ""
+            if reviewed_account is not None:
+                user, temporary_password = _reconcile_claim_account(reviewed_account, data)
+        else:
+            user, temporary_password = _resolve_student_user(data)
 
         if user is not None:
 
@@ -204,6 +416,7 @@ class ProfilesImportService:
                 expected_graduation_date=(
                     data["expected_graduation_date"]
                 ),
+                require_active_year=True,
             )
 
         if data["campus_id"]:
@@ -215,18 +428,25 @@ class ProfilesImportService:
                 academic_year=data["academic_year"],
                 start_date=data["campus_start_date"],
                 campus_arrival_date=data["campus_arrival_date"],
+                expected_campus_timezone=data.get(
+                    "expected_campus_timezone",
+                ),
             )
-
+        
         return _RowOutcome(
             "created",
             temporary_password,
         )
 
     @staticmethod
+    @sensitive_variables()
     @transaction.atomic
     def _create_staff_row(
         actor: User,
         data: dict,
+        *,
+        reviewed_account: User | None = None,
+        strict_create: bool = False,
     ) -> _RowOutcome:
         """Provision a staff identity and its building responsibility."""
 
@@ -234,7 +454,12 @@ class ProfilesImportService:
 
         lock_institutional_identifier(identifier)
 
-        user, temporary_password = _resolve_staff_user(data)
+        if strict_create:
+            user, temporary_password = None, ""
+            if reviewed_account is not None:
+                user, temporary_password = _reconcile_claim_account(reviewed_account, data)
+        else:
+            user, temporary_password = _resolve_staff_user(data)
 
         if user is not None:
 
@@ -391,25 +616,91 @@ def _find_unlinked_account_by_email(data: dict, role: str) -> User | None:
     return user
 
 
-def _reconcile_claim_account(user: User, data: dict) -> tuple[User, str]:
-    """Check identity and repair an unclaimable, never-claimed legacy account.
-
-    Never reset a claimed user's password and never alter a locked account.
-    A new credential is issued only when the existing password is unusable.
+@sensitive_variables()
+def _reconcile_claim_account(
+    user: User,
+    data: dict,
+) -> tuple[User, str]:
     """
-    user = User.objects.select_for_update().get(pk=user.pk)
+    Validate an existing institutional account and repair an eligible
+    legacy account that has never been claimed or used.
+
+    Importing a roster must not reset an established user's password,
+    bypass account restrictions or repair privileged identities.
+    """
+    user = User.objects.select_for_update().get(
+        pk=user.pk,
+    )
+
+    if (
+        user.account_type not in {
+            User.AccountType.STUDENT,
+            User.AccountType.STAFF,
+        }
+        or user.is_staff
+        or user.is_superuser
+    ):
+        raise ValidationError({
+            "account": [
+                "The existing account has an invalid "
+                "institutional identity configuration.",
+            ],
+        })
+
     if user.date_of_birth != data["date_of_birth"]:
-        raise ValidationError({"date_of_birth": ["Date of birth differs from the existing account."]})
-    if data["account_email"] and (user.email or "").casefold() != data["account_email"].casefold():
-        raise ValidationError({"account_email": ["Email differs from the existing account."]})
-    if not user.is_active or user.accountStatus != User.AccountStatus.ACTIVE:
-        raise ValidationError({"account": ["Existing account is not active; manage its status separately."]})
+        raise ValidationError({
+            "date_of_birth": [
+                "Date of birth differs from the existing account.",
+            ],
+        })
+
+    supplied_email = data["account_email"]
+
+    if (
+        supplied_email
+        and (user.email or "").casefold()
+        != supplied_email.casefold()
+    ):
+        raise ValidationError({
+            "account_email": [
+                "Email differs from the existing account.",
+            ],
+        })
+
+    if (
+        not user.is_active
+        or user.accountStatus != User.AccountStatus.ACTIVE
+    ):
+        raise ValidationError({
+            "account": [
+                "Existing account is not active. "
+                "Manage its status separately.",
+            ],
+        })
+
+    # A normal reimport must never invalidate a previously issued
+    # usable credential or reset a claimed user's password.
     if user.is_claimed or user.has_usable_password():
         return user, ""
 
+    # An unclaimed account with previous sign-in activity requires
+    # investigation rather than automatic credential replacement.
+    if user.last_login is not None:
+        raise ValidationError({
+            "account": [
+                "This account has previous sign-in activity. "
+                "Review its credential state separately.",
+            ],
+        })
+
     password = generate_temporary_password()
+
     user.set_password(password)
-    user.save(update_fields=("password",))
+
+    user.save(
+        update_fields=("password",),
+    )
+
     return user, password
 
 

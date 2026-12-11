@@ -1,0 +1,77 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:assignment-detail" assignment.pk as assignment_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Assignment" parent_url=assignment_url current_label=title only %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            <p class="dms-page-description">{{ assignment.student }} · {{ assignment.bed }} · {{ assignment.get_status_display }}</p>
+        </div>
+    </header>
+    <div class="dms-form-shell">
+        {% if state_error %}
+            <p class="alert alert-warning" role="alert">{{ state_error }}</p>
+            <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}">Back to assignment</a>
+        {% else %}
+            {% if destination_rooms %}
+                <form method="get" class="dms-panel p-3 mb-3">
+                    <label class="form-label" for="destination-room">Filter destinations by room</label>
+                    <div class="d-flex flex-wrap gap-2">
+                        <select class="form-select w-auto mw-100" name="destination_room" id="destination-room">
+                            <option value="">All compatible rooms</option>
+                            {% for room in destination_rooms %}
+                                <option value="{{ room.pk }}"{% if selected_room == room.pk|stringformat:"s" %} selected{% endif %}>
+                                    {{ room.floor.building.campus.name }} · {{ room.floor.building.name }} · Floor {{ room.floor.floor_number }} · {{ room.room_number }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <button class="btn btn-outline-secondary" type="submit">Filter</button>
+                    </div>
+                </form>
+            {% endif %}
+            <form method="post" class="dms-panel">
+                {% csrf_token %}
+                <section class="dms-form-section" aria-label="{{ title }}">
+                    {% if description %}<p>{{ description }}</p>{% endif %}
+                    {% if workflow_request.destination_bed %}
+                        <p>Destination {{ workflow_request.destination_bed.room.floor.building.name }} · {{ workflow_request.destination_bed }}</p>
+                        {% if workflow_request.approved_move_date %}
+                            <p>Approved move date {{ workflow_request.approved_move_date }}</p>
+                        {% endif %}
+                    {% endif %}
+                    {% if workflow_request.requested_check_in_deadline %}
+                        <p>Current deadline {{ assignment.check_in_deadline }} · Requested deadline {{ workflow_request.requested_check_in_deadline }}</p>
+                    {% endif %}
+                    {% if workflow_request.requested_checkout_date %}
+                        <p>Requested departure {{ workflow_request.requested_checkout_date }}</p>
+                    {% endif %}
+                    {% if workflow_request.reason %}<p>{{ workflow_request.reason }}</p>{% endif %}
+                    {% if workflow_request.cancellation_requested_at %}
+                        <p>Student’s cancellation reason: {{ workflow_request.cancellation_reason }}</p>
+                    {% endif %}
+                    {% if approval_block %}<p class="alert alert-warning">{{ approval_block }}</p>{% endif %}
+                    {% if form.destination_bed and not destination_rooms %}
+                        <p class="alert alert-warning">No compatible destination beds are available.</p>
+                    {% endif %}
+                    {% include "includes/form_errors.html" with form=form only %}
+                    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+                    <div class="dms-form-grid">
+                        {% for field in form.visible_fields %}
+                            {% include "includes/form_field.html" with field=field full_width=True only %}
+                        {% endfor %}
+                    </div>
+                </section>
+                <div class="dms-form-actions">
+                    <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}">Back to assignment</a>
+                    <button type="submit" class="btn btn-primary">{{ title }}</button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+{% endblock %}

@@ -73,13 +73,18 @@
 
                     </div>
 
-                    <div>
+                    <div class="d-flex align-items-center flex-wrap gap-2">
 
-                        {% include "profiles/students/includes/enrollment_status.html" with enrollment=current_enrollment only %}
+                        <div>
+                            {% include "profiles/students/includes/enrollment_status.html" with enrollment=current_enrollment only %}
 
-                        <span class="dms-table-secondary mt-1">
-                            Primary enrollment
-                        </span>
+                            <span class="dms-table-secondary mt-1">
+                                Primary enrollment
+                            </span>
+                        </div>
+
+                        {% url "profiles:enrollment-detail" current_enrollment.pk as detail_url %}
+                        {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label="View current enrollment" only %}
 
                     </div>
 

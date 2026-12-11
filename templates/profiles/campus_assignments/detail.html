@@ -1,0 +1,468 @@
+{% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with parent_label=campus_assignment.student.full_name parent_url=profile_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    {% with placement=campus_assignment %}
+
+        <header class="dms-page-header">
+
+            <div>
+
+                <h1 class="dms-page-title">
+                    {{ title }}
+                </h1>
+
+                <p class="dms-page-description">
+                    Academic campus location, placement history
+                    and actual arrival information.
+                </p>
+
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+
+                                <a
+                    href="{{ campus_directory_url }}"
+                    class="btn btn-outline-secondary"
+                >
+
+                    <i
+                        class="bi bi-list-ul me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    {{ campus_directory_label }}
+
+                </a>
+
+                <a
+                    href="{{ profile_url }}"
+                    class="btn btn-outline-secondary"
+                >
+
+                    <i
+                        class="bi bi-arrow-left me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Student profile
+
+                </a>
+
+                {% if can_transfer_placement %}
+
+                    <a
+                        href="{% url 'profiles:campus-assignment-transfer' placement.pk %}"
+                        class="btn btn-primary"
+                    >
+
+                        <i
+                            class="bi bi-arrow-left-right me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        Transfer
+
+                    </a>
+
+                {% endif %}
+
+                {% if can_end_placement %}
+
+                    <a
+                        href="{% url 'profiles:campus-assignment-end' placement.pk %}"
+                        class="btn btn-outline-danger"
+                    >
+
+                        <i
+                            class="bi bi-x-circle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        End
+
+                    </a>
+
+                {% endif %}
+
+            </div>
+
+        </header>
+
+
+        <!-- Placement overview. -->
+
+        <section class="dms-panel mb-3">
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+
+                    <div>
+
+                        <p class="small text-muted mb-1">
+                            {{ placement.campus.code }}
+                        </p>
+
+                        <h2 class="fs-4 fw-semibold mb-2 text-break">
+                            {{ placement.campus.name }}
+                        </h2>
+
+                        <p class="small text-muted mb-0">
+                            Academic year:
+                            {{ placement.academic_year.name }}
+                        </p>
+
+                    </div>
+
+                    <div>
+
+                        {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
+
+                        {% if is_current_placement %}
+
+                            <span class="dms-table-secondary mt-1">
+                                Current campus placement
+                            </span>
+
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+
+                {% if not placement.campus.is_active %}
+
+                    <div class="alert alert-warning mt-4 mb-0">
+
+                        <i
+                            class="bi bi-info-circle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        This campus is inactive. The existing
+                        academic placement record is retained.
+
+                    </div>
+
+                {% endif %}
+
+
+                {% if not placement.academic_year.is_active %}
+
+                    <div class="alert alert-warning mt-3 mb-0">
+
+                        This placement belongs to an inactive
+                        academic year. Historical information
+                        remains available.
+
+                    </div>
+
+                {% endif %}
+
+            </div>
+
+        </section>
+
+
+        <!-- Student and institutional location. -->
+
+        <div class="row g-3 mb-3">
+
+            <div class="col-12 col-xl-6">
+
+                <section class="dms-panel h-100">
+
+                    <div class="dms-panel-header">
+
+                        <h2 class="dms-panel-title">
+                            Student information
+                        </h2>
+
+                    </div>
+
+                    <div class="dms-panel-body p-3 p-lg-4">
+
+                        <dl class="row g-3 mb-0">
+
+                            {% include "includes/detail_field.html" with label="Student name" value=placement.student.full_name only %}
+
+                            {% include "includes/detail_field.html" with label="Student ID" value=placement.student.student_id only %}
+
+                            {% include "includes/detail_field.html" with label="Academic year" value=placement.academic_year.name only %}
+
+                            {% include "includes/detail_field.html" with label="Placement status" value=placement.get_status_display only %}
+
+                        </dl>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+
+            <div class="col-12 col-xl-6">
+
+                <section class="dms-panel h-100">
+
+                    <div class="dms-panel-header">
+
+                        <h2 class="dms-panel-title">
+                            Campus information
+                        </h2>
+
+                    </div>
+
+                    <div class="dms-panel-body p-3 p-lg-4">
+
+                        <dl class="row g-3 mb-0">
+
+                            {% include "includes/detail_field.html" with label="University" value=placement.campus.university.name only %}
+
+                            {% include "includes/detail_field.html" with label="Campus" value=placement.campus.name only %}
+
+                            {% include "includes/detail_field.html" with label="Campus code" value=placement.campus.code only %}
+
+                            {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone only %}
+
+                            {% include "includes/detail_field.html" with label="City" value=placement.campus.city only %}
+
+                            {% include "includes/detail_field.html" with label="Country" value=placement.campus.country.name only %}
+
+                        </dl>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+        </div>
+
+
+        <!-- Effective placement period. -->
+
+        <section class="dms-panel mb-3">
+
+            <div class="dms-panel-header">
+
+                <div>
+
+                    <h2 class="dms-panel-title">
+                        Placement timeline
+                    </h2>
+
+                    <p class="dms-panel-description">
+                        Effective dates of the academic placement.
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Placement start date" value=placement.start_date|date:"j F Y" only %}
+
+                    {% include "includes/detail_field.html" with label="Placement end date" value=placement.end_date|date:"j F Y" only %}
+
+                </dl>
+
+
+                <hr class="my-4">
+
+
+                <h3 class="fs-6 fw-semibold mb-2">
+                    Placement reason
+                </h3>
+
+                {% if placement.reason %}
+
+                    <p class="text-break mb-0">
+                        {{ placement.reason|linebreaksbr }}
+                    </p>
+
+                {% else %}
+
+                    <p class="small text-muted mb-0">
+                        No reason recorded.
+                    </p>
+
+                {% endif %}
+
+            </div>
+
+        </section>
+
+
+        <!-- Actual arrival is independent of the effective placement dates. -->
+
+        <section
+            class="dms-panel mb-3"
+            id="actual-arrival"
+            aria-labelledby="actual-arrival-heading"
+        >
+
+            <div class="dms-panel-header">
+
+                <div>
+
+                    <h2
+                        class="dms-panel-title"
+                        id="actual-arrival-heading"
+                    >
+
+                        <i
+                            class="bi bi-clock-history me-2"
+                            aria-hidden="true"
+                        ></i>
+
+                        Actual campus arrival
+
+                    </h2>
+
+                    <p class="dms-panel-description">
+                        The recorded time the student actually
+                        arrived at this campus.
+                    </p>
+
+                </div>
+
+
+                {% if can_record_arrival %}
+
+                    <a
+                        href="{% url 'profiles:campus-assignment-arrival' placement.pk %}"
+                        class="btn btn-sm btn-outline-primary flex-shrink-0"
+                    >
+
+                        {% if placement.campus_arrival_date %}
+
+                            <i
+                                class="bi bi-pencil-square me-1"
+                                aria-hidden="true"
+                            ></i>
+
+                            Correct arrival
+
+                        {% else %}
+
+                            <i
+                                class="bi bi-plus-lg me-1"
+                                aria-hidden="true"
+                            ></i>
+
+                            Record arrival
+
+                        {% endif %}
+
+                    </a>
+
+                {% endif %}
+
+            </div>
+
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                {% format_campus_arrival placement.campus_arrival_date placement.campus as arrival_display %}
+
+                <p class="fs-5 fw-semibold text-break mb-2">
+                    {{ arrival_display }}
+                </p>
+
+
+                {% if not placement.campus_arrival_date %}
+
+                    <p class="small text-muted mb-0">
+                        An actual arrival timestamp has not
+                        been recorded for this placement.
+                    </p>
+
+                {% else %}
+
+                    <p class="small text-muted mb-0">
+                        Displayed using the campus's configured
+                        local timezone.
+                    </p>
+
+                {% endif %}
+
+
+                {% if placement.status != "ACTIVE" %}
+
+                    <div class="border-top pt-3 mt-3 small text-muted">
+
+                        This is a historical placement. Correcting
+                        its actual arrival does not reactivate it
+                        or change its placement period.
+
+                    </div>
+
+                {% endif %}
+
+            </div>
+
+        </section>
+
+
+        <!-- Administrative record metadata. -->
+
+        <section class="dms-panel">
+
+            <div class="dms-panel-header">
+
+                <h2 class="dms-panel-title">
+                    Record information
+                </h2>
+
+            </div>
+
+            <div class="dms-panel-body p-3 p-lg-4">
+
+                <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Created" value=placement.created_at|date:"j M Y, H:i" only %}
+
+                    {% include "includes/detail_field.html" with label="Last updated" value=placement.updated_at|date:"j M Y, H:i" only %}
+
+                </dl>
+
+            </div>
+
+        </section>
+
+
+        <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+            <i
+                class="bi bi-info-circle"
+                aria-hidden="true"
+            ></i>
+
+            <p class="mb-0">
+                Academic campus placement and actual campus arrival
+                do not establish a dormitory reservation, room
+                assignment or accommodation check-in.
+            </p>
+
+        </div>
+
+    {% endwith %}
+
+{% endblock %}

@@ -1,0 +1,20 @@
+<div class="dms-form-shell">
+    <form method="post" class="dms-panel">
+        {% csrf_token %}
+        <div class="dms-form-section">
+            {% include "includes/form_errors.html" with form=form only %}
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+            <div class="dms-form-grid">
+                {% for field in form.visible_fields %}
+                    {% include "includes/form_field.html" with field=field full_width=True only %}
+                {% endfor %}
+            </div>
+        </div>
+        <div class="dms-form-actions">
+            <a href="{{ back_url }}" class="btn btn-outline-secondary">Back</a>
+            <button type="submit" class="btn btn-{{ button_style|default:'primary' }}">{{ submit_label }}</button>
+        </div>
+    </form>
+</div>

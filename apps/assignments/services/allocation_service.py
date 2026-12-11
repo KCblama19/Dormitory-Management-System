@@ -4,14 +4,13 @@ from datetime import date, datetime, timedelta
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.utils import timezone
 
 # MODELS
 from apps.accommodations.models import Bed, Building, Floor, Room
 from apps.accommodations.models.campus.campus_model import Campus
 from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment
-from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
 from apps.university.models import University
 from apps.bookings.models.booking_models import BookingParticipant
@@ -138,23 +137,10 @@ def _validate_student(student, campus, building, start_date):
     ):
         raise ValidationError("The student is ineligible for accommodation allocation.")
 
-    status = StudentAssignCampus.AssignmentStatus
     # A campus transfer ends the old record on the day the new one starts.
     # An open-ended record still expires with the academic year.
     covers_start = (
-        student.campus_assignments.filter(
-            campus_id=campus.pk,
-            start_date__lte=start_date,
-            academic_year__start_date__lte=start_date,
-            academic_year__end_date__gte=start_date,
-        )
-        .filter(
-            Q(status=status.ACTIVE, end_date__isnull=True)
-            | Q(
-                status__in=(status.ACTIVE, status.ENDED, status.TRANSFERRED),
-                end_date__gt=start_date,
-            )
-        )
+        student.campus_assignments.for_campus(campus).covering_date(start_date)
         .exists()
     )
     if not covers_start:

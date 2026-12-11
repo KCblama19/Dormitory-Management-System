@@ -1,6 +1,6 @@
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 
-from apps.accommodations.models import Bed, Floor
+from apps.assignments.lifecycle import eligible_for_arrival, transfer_action_state
 from apps.assignments.forms import (
     TransferCancellationForm,
     TransferCancellationRequestForm,
@@ -9,6 +9,7 @@ from apps.assignments.forms import (
     TransferRequestForm,
 )
 from apps.assignments.models import Assignment, TransferRequest
+from apps.assignments.selectors import transfer_destination_beds
 from apps.assignments.services.transfer_service import TransferService
 from apps.assignments.views.views import (
     AssignmentActionView,
@@ -21,7 +22,9 @@ class TransferRequestView(AssignmentActionView):
     """Let an authorized user request a move from the current Assignment."""
 
     form_class = TransferRequestForm
-    template_name = "assignments/request_transfer_form.html"
+    title = "Request transfer"
+    description = "The current bed stays assigned. The destination is reserved only after approval."
+    success_message = "Transfer requested."
 
     def check_assignment_permission(self):
         source_building = self.assignment.bed.room.floor.building
@@ -35,32 +38,34 @@ class TransferRequestView(AssignmentActionView):
                 "You do not have permission to request a transfer for this assignment."
             )
 
+    def state_error(self):
+        if self.assignment.status != Assignment.Status.CHECKED_IN:
+            return "A transfer requires a checked-in source assignment."
+        if not eligible_for_arrival(self.assignment):
+            return "A transfer requires an eligible student and a clear eligibility review."
+        if self.assignment.transfer_requests.filter(status__in=TransferRequest.OPEN_STATUSES).exists():
+            return "This assignment already has an open transfer."
+        return ""
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        beds = (
-            Bed.objects.select_related("room__floor__building")
-            .filter(
-                status=Bed.Status.AVAILABLE,
-                room__floor__status=Floor.FloorStatus.ACTIVE,
-                room__floor__is_restricted=False,
-                room__floor__building__is_active=True,
-            )
-            .exclude(pk=self.assignment.bed_id)
-            .exclude(
-                assignments__status__in=(
-                    Assignment.Status.RESERVED,
-                    Assignment.Status.CHECKED_IN,
-                )
-            )
-        )
-
-        if not TransferPolicy.is_global_admin(self.request.user):
-            beds = beds.filter(
-                room__floor__building_id=self.assignment.bed.room.floor.building_id,
-            )
-
+        beds = transfer_destination_beds(self.request.user, self.assignment)
+        room = self.request.GET.get("destination_room", "")
+        if room.isascii() and room.isdecimal() and len(room) <= 18:
+            beds = beds.filter(room_id=int(room))
         kwargs["destination_beds"] = beds
+        kwargs["require_move_date"] = TransferPolicy.is_student_account(self.request.user)
         return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if not kwargs.get("state_error"):
+            rooms = {}
+            for bed in transfer_destination_beds(self.request.user, self.assignment):
+                rooms.setdefault(bed.room_id, bed.room)
+            context["destination_rooms"] = rooms.values()
+            context["selected_room"] = self.request.GET.get("destination_room", "")
+        return context
 
     def form_valid(self, form):
         # The service checks the selected destination and current bed
@@ -82,19 +87,29 @@ class TransferWorkflowView(AssignmentWorkflowDecisionView):
     request_argument = "transfer_request"
     assignment_lookup = "source_assignment_id"
 
+    def state_error(self):
+        self.workflow_request.source_assignment = self.assignment
+        if not transfer_action_state(self.workflow_request, self.action):
+            return "This transfer is no longer ready for this action. Review its status on the assignment."
+        return ""
+
+    def can_perform_workflow_action(self):
+        return self.action_policy(
+            self.request.user,
+            source=self.assignment,
+            destination_building=self.workflow_request.destination_bed.room.floor.building,
+        )
+
 
 class TransferDecisionView(TransferWorkflowView):
     """Let the authorized reviewer approve or reject a transfer."""
 
     form_class = TransferDecisionForm
-    template_name = "assignments/decide_transfer_form.html"
-
-    def can_perform_workflow_action(self):
-        return TransferPolicy.can_approve_transfer(
-            self.request.user,
-            source=self.assignment,
-            destination_building=self.workflow_request.destination_bed.room.floor.building,
-        )
+    title = "Decide transfer"
+    action = "decide"
+    success_message = "Transfer decision recorded."
+    description = "Approval reserves the destination while the current bed remains occupied."
+    action_policy = staticmethod(TransferPolicy.can_approve_transfer)
 
     def form_valid(self, form):
         if form.cleaned_data["approve"]:
@@ -120,22 +135,22 @@ class TransferCompletionView(TransferWorkflowView):
     """Complete a transfer after the student physically moves."""
 
     form_class = TransferCompletionForm
-    template_name = "assignments/complete_transfer_form.html"
+    title = "Complete transfer"
+    action = "complete"
+    success_message = "Transfer completed."
+    description = "Confirm that the student has vacated the source and moved into the destination. An early move requires explicit approval."
+    action_policy = staticmethod(TransferPolicy.can_complete_transfer)
     operation = staticmethod(TransferService.complete_transfer)
-
-    def can_perform_workflow_action(self):
-        return TransferPolicy.can_complete_transfer(
-            self.request.user,
-            source=self.assignment,
-            destination_building=self.workflow_request.destination_bed.room.floor.building,
-        )
 
 
 class TransferCancellationRequestView(TransferWorkflowView):
     """Let the student ask to cancel a permitted same-building transfer."""
 
     form_class = TransferCancellationRequestForm
-    template_name = "assignments/request_transfer_cancellation_form.html"
+    title = "Request transfer cancellation"
+    action = "request_cancellation"
+    success_message = "Transfer cancellation requested."
+    description = "The transfer stays open until authorized staff process your request."
     action_policy = staticmethod(TransferPolicy.can_request_transfer_cancellation)
     operation = staticmethod(TransferService.request_transfer_cancellation)
 
@@ -144,6 +159,9 @@ class TransferCancellationView(TransferWorkflowView):
     """Let authorized staff carry out a transfer cancellation."""
 
     form_class = TransferCancellationForm
-    template_name = "assignments/cancel_transfer_form.html"
+    title = "Cancel transfer"
+    action = "cancel"
+    success_message = "Transfer cancelled."
+    description = "Cancelling releases any destination reservation. The source stay continues."
     action_policy = staticmethod(TransferPolicy.can_cancel_transfer)
     operation = staticmethod(TransferService.cancel_transfer)

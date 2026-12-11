@@ -1,0 +1,118 @@
+{% extends "layouts/workspace.html" %}
+{% load tz %}
+
+{% block title %}Allocation request{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:allocation-request-list" as queue_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Allocations" parent_url=queue_url current_label="Request" only %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ allocation_request.get_request_type_display }} allocation</h1>
+            <p class="dms-page-description">{{ allocation_request.building.name }} · {{ allocation_request.get_status_display }}</p>
+        </div>
+        <div class="dms-page-actions flex-wrap">
+            {% if allocation_request.allocation_strategy == "RECOMMENDED" %}
+                {% if can_prepare %}
+                    <a class="btn btn-outline-secondary" href="{% url 'assignments:recommended-allocation-refresh' allocation_request.pk %}">Refresh recommendation</a>
+                {% endif %}
+                {% if can_approve %}
+                    <a class="btn btn-primary" href="{% url 'assignments:recommended-allocation-confirm' allocation_request.pk %}">Review and approve</a>
+                {% endif %}
+            {% elif allocation_request.allocation_strategy == "MANUAL" %}
+                {% if can_prepare %}
+                    <a class="btn btn-outline-secondary" href="{% url 'assignments:manual-allocation-revise' allocation_request.pk %}">Revise proposal</a>
+                {% endif %}
+                {% if can_approve %}
+                    <a class="btn btn-primary" href="{% url 'assignments:manual-allocation-approve' allocation_request.pk %}">Review and approve</a>
+                {% endif %}
+            {% endif %}
+            {% if can_reject %}
+                <a class="btn btn-outline-danger" href="{% url 'assignments:allocation-request-reject' allocation_request.pk %}">Reject unfinished members</a>
+            {% endif %}
+            {% if can_cancel %}
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:allocation-request-cancel' allocation_request.pk %}">Cancel unfinished members</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <section class="dms-panel mb-4">
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Request details</h2></div>
+        <dl class="row g-3 p-3 mb-0">
+            {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}
+            {% include "includes/detail_field.html" with label="Strategy" value=allocation_request.get_allocation_strategy_display only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Expected check-in" value=allocation_request.expected_check_in only %}
+            {% include "includes/detail_field.html" with label="Check-in deadline" value=allocation_request.check_in_deadline only %}
+            {% include "includes/detail_field.html" with label="Expected checkout" value=allocation_request.expected_check_out only %}
+            {% include "includes/detail_field.html" with label="Grace days" value=allocation_request.grace_period_days|stringformat:"d" only %}
+            {% if allocation_request.request_type == "GROUP" %}
+                {% include "includes/detail_field.html" with label="Partial consent" value=allocation_request.allow_partial|yesno:"Granted,Not granted" only %}
+            {% endif %}
+            {% include "includes/detail_field.html" with label="Requested by" value=allocation_request.requested_by only %}
+            {% include "includes/detail_field.html" with label="Created" value=allocation_request.created_at|timezone:allocation_request.building.campus.timezone only %}
+            {% if allocation_request.decided_at %}
+                {% include "includes/detail_field.html" with label="Decided by" value=allocation_request.decided_by only %}
+                {% include "includes/detail_field.html" with label="Decided at" value=allocation_request.decided_at|timezone:allocation_request.building.campus.timezone only %}
+            {% endif %}
+            {% if allocation_request.notes %}
+                {% include "includes/detail_field.html" with label="Notes" value=allocation_request.notes only %}
+            {% endif %}
+        </dl>
+        {% if allocation_request.source == "BOOKING" and allocation_request.booking_request_id %}
+            <p>
+                <a href="{% url 'bookings:staff_booking_detail' allocation_request.building_id allocation_request.booking_request_id %}">Open originating booking</a>
+            </p>
+            <p class="px-3 pb-3 mb-0">This request is managed through the booking workflow.</p>
+        {% endif %}
+    </section>
+
+    <section class="dms-panel">
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Members</h2></div>
+        <div class="table-responsive">
+            <table class="table dms-table mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Student</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">Bed</th>
+                        <th scope="col">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for member in members %}
+                        <tr>
+                            <th scope="row">{{ member.student }}</th>
+                            <td>
+                                {{ member.get_status_display }}
+                                {% if member.reason %}<div class="text-muted">{{ member.reason }}</div>{% endif %}
+                            </td>
+                            <td>
+                                {% if member.assigned_bed %}
+                                    {% if member.status == "AWAITING_CONFIRMATION" %}Proposed{% else %}Allocated{% endif %}
+                                    · {{ member.assigned_bed.code }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if member.assignment %}
+                                    <a href="{% url 'assignments:assignment-detail' member.assignment.pk %}">View assignment</a>
+                                {% elif can_cancel and member.status in member.UNRESOLVED_STATUSES %}
+                                    <a href="{% url 'assignments:allocation-member-withdraw' allocation_request.pk member.pk %}">Withdraw {{ member.student.full_name }}</a>
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="p-4">This request has no members.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+{% endblock %}

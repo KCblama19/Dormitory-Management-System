@@ -92,3 +92,129 @@ class ProfileImportFileTests(TestCase):
         self.assertEqual(len(result), 1200)
         self.assertEqual(result[0].values["student_id"], "000001")
         self.assertEqual(result[-1].values["student_id"], "001200")
+
+    @skipUnless(
+        find_spec("openpyxl"),
+        "Excel support requires openpyxl.",
+    )
+    def test_xlsx_rejects_numeric_institutional_identifiers(self):
+        from openpyxl import Workbook
+
+        path = self.folder / "numeric-identifiers.xlsx"
+
+        workbook = Workbook()
+
+        worksheet = workbook.active
+
+        worksheet.append([
+            "student_id",
+            "first_name",
+        ])
+
+        worksheet.append([
+            12345,
+            "Numeric identifier",
+        ])
+
+        worksheet.append([
+            "0000012345",
+            "Text identifier",
+        ])
+
+        workbook.save(path)
+        workbook.close()
+
+        first, second = read_import_rows(
+            path,
+            columns=self.columns,
+            required=self.columns,
+        )
+
+        self.assertIn(
+            "stored as text",
+            first.error,
+        )
+
+        self.assertFalse(second.error)
+
+        self.assertEqual(
+            second.values["student_id"],
+            "0000012345",
+        )
+
+    def test_malformed_row_preserves_identifiable_source_data(self):
+        path = self.folder / "malformed-rows.csv"
+
+        path.write_text(
+            "student_id,first_name\n"
+            "000001,Amara,unexpected\n"
+            "000002,Daniel\n",
+            encoding="utf-8",
+        )
+
+        first, second = read_import_rows(
+            path,
+            columns=self.columns,
+            required=self.columns,
+        )
+
+        self.assertTrue(first.error)
+
+        self.assertEqual(
+            first.values["student_id"],
+            "000001",
+        )
+
+        self.assertEqual(
+            first.number,
+            2,
+        )
+
+        self.assertFalse(second.error)
+
+    @skipUnless(
+        find_spec("openpyxl"),
+        "Excel support requires openpyxl.",
+    )
+    def test_formula_error_preserves_valid_identifier(self):
+        from openpyxl import Workbook
+
+        path = self.folder / "formula-error.xlsx"
+
+        workbook = Workbook()
+
+        worksheet = workbook.active
+
+        worksheet.append([
+            "student_id",
+            "first_name",
+        ])
+
+        worksheet.append([
+            "000001",
+            "=1+1",
+        ])
+
+        workbook.save(path)
+        workbook.close()
+
+        result = read_import_rows(
+            path,
+            columns=self.columns,
+            required=self.columns,
+        )[0]
+
+        self.assertIn(
+            "formulas",
+            result.error,
+        )
+
+        self.assertEqual(
+            result.values["student_id"],
+            "000001",
+        )
+
+        self.assertIsNone(
+            result.values["first_name"],
+        )
+        

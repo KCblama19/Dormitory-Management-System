@@ -1,0 +1,298 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+
+{% block workspace_breadcrumbs %}
+
+    {% include "includes/breadcrumbs.html" with parent_label=cancel_label parent_url=cancel_url current_label=title only %}
+
+{% endblock %}
+
+
+{% block content %}
+
+    <header class="dms-page-header">
+
+        <div>
+
+            <h1 class="dms-page-title">
+                {{ title }}
+            </h1>
+
+            <p class="dms-page-description">
+                Register the student's academic campus placement
+                for the selected academic year.
+            </p>
+
+        </div>
+
+    </header>
+
+
+    <div class="dms-form-shell">
+
+        <form method="post" class="dms-panel">
+
+            {% csrf_token %}
+
+            {% for hidden in form.hidden_fields %}
+                {{ hidden }}
+            {% endfor %}
+
+
+            <!-- Institutional student identity. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="student-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="student-heading">
+                        Student information
+                    </h2>
+
+                    <p>
+                        Identify the student receiving this
+                        academic campus placement.
+                    </p>
+
+                </div>
+
+
+                {% include "includes/form_errors.html" with form=form only %}
+
+
+                {% if selected_student %}
+
+                    <div class="d-flex align-items-start gap-3">
+
+                        <i
+                            class="bi bi-person-circle fs-2 text-secondary"
+                            aria-hidden="true"
+                        ></i>
+
+                        <div class="min-w-0">
+
+                            <p class="fw-semibold mb-1 text-break">
+                                {{ selected_student.full_name }}
+                            </p>
+
+                            <p class="small text-muted mb-0">
+                                Student ID:
+                                {{ selected_student.student_id }}
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                {% else %}
+
+                    <div class="dms-form-grid">
+
+                        {% include "includes/form_field.html" with field=form.student full_width=True only %}
+
+                    </div>
+
+                {% endif %}
+
+            </section>
+
+
+            <!-- Campus and academic calendar references. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="campus-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="campus-heading">
+                        Campus placement
+                    </h2>
+
+                    <p>
+                        Select the academic year and the campus
+                        where the student will be academically placed.
+                    </p>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.academic_year full_width=True only %}
+
+                    {% include "includes/form_field.html" with field=form.campus full_width=True only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        A student can have only one active campus
+                        placement in an academic year.
+                        Use the campus transfer workflow to change
+                        an existing active placement.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <!-- Academic placement and actual arrival are distinct. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="timeline-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="timeline-heading">
+                        Placement timeline
+                    </h2>
+
+                    <p>
+                        Record the effective placement date and,
+                        when known, the actual campus arrival.
+                    </p>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.start_date only %}
+
+                    {% include "includes/form_field.html" with field=form.campus_arrival_date only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-clock"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Actual arrival is interpreted using the
+                        selected campus's timezone. Do not enter
+                        an expected or estimated arrival time.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <!-- Optional administrative context. -->
+
+            <section
+                class="dms-form-section"
+                aria-labelledby="additional-heading"
+            >
+
+                <div class="dms-form-section-heading">
+
+                    <h2 id="additional-heading">
+                        Additional information
+                    </h2>
+
+                    <p>
+                        Provide any relevant context for this
+                        campus placement.
+                    </p>
+
+                </div>
+
+
+                <div class="dms-form-grid">
+
+                    {% include "includes/form_field.html" with field=form.reason full_width=True only %}
+
+                </div>
+
+
+                <div class="d-flex align-items-center gap-2 mt-3">
+
+                    <span class="small text-muted">
+                        Initial status:
+                    </span>
+
+                    <span class="small fw-semibold text-success">
+
+                        <i
+                            class="bi bi-check-circle me-1"
+                            aria-hidden="true"
+                        ></i>
+
+                        Active
+
+                    </span>
+
+                </div>
+
+
+                <div class="d-flex align-items-start gap-2 mt-3 small text-muted">
+
+                    <i
+                        class="bi bi-info-circle"
+                        aria-hidden="true"
+                    ></i>
+
+                    <p class="mb-0">
+                        Campus placement does not assign a
+                        dormitory room or bed and does not change
+                        academic enrollment, university admission
+                        or housing eligibility.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <div class="dms-form-actions">
+
+                <a
+                    href="{{ cancel_url }}"
+                    class="btn btn-outline-secondary"
+                >
+                    Cancel
+                </a>
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+
+                    <i
+                        class="bi bi-plus-circle me-1"
+                        aria-hidden="true"
+                    ></i>
+
+                    Assign campus
+
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+{% endblock %}

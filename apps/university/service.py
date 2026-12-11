@@ -86,6 +86,7 @@ class UniversityService:
         name: str,
         website: str = "",
         is_active=True,
+        default_timezone: str = "",
     ) -> University:
         if not AccommodationPolicy.can_create_university(actor):
             raise PermissionDenied(
@@ -111,6 +112,7 @@ class UniversityService:
             name=name,
             website=website,
             is_active=is_active,
+            default_timezone=default_timezone,
         )
 
         return UniversityService._save_university(university)
@@ -128,6 +130,7 @@ class UniversityService:
         code: str,
         name: str,
         website: str = "",
+        default_timezone: str | None = None,
     ) -> University:
         """Update university details without changing operational status."""
 
@@ -149,6 +152,8 @@ class UniversityService:
         university.code = code.strip()
         university.name = name.strip()
         university.website = website.strip()
+        if default_timezone is not None:
+            university.default_timezone = default_timezone
 
         return UniversityService._save_university(university)
     

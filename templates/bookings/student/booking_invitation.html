@@ -1,0 +1,18 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Respond to invitation{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:student_booking_detail" booking.pk as detail_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Booking details" parent_url=detail_url current_label="Respond to invitation" only %}
+{% endblock %}
+{% block content %}
+    {% url "bookings:student_booking_detail" booking.pk as detail_url %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Respond to invitation</h1>
+            <p class="dms-page-description">{{ booking.room.floor.building }} · {{ booking.room }} · {{ booking.planned_check_in }}</p>
+            <p class="mb-0">Accept to join the application. The final acceptance checks that the room can hold the whole group. Declining closes the group application.</p>
+        </div>
+    </header>
+    {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Submit response" button_style="primary" %}
+{% endblock %}

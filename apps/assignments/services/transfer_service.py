@@ -1,6 +1,5 @@
 from datetime import date, datetime
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -42,10 +41,6 @@ from apps.core.policies.assignment_policy import AssignmentPolicy
 ACTIVE_ASSIGNMENT_STATUSES = (
     Assignment.Status.RESERVED,
     Assignment.Status.CHECKED_IN,
-)
-OPEN_TRANSFER_STATUSES = (
-    TransferRequest.Status.PENDING,
-    TransferRequest.Status.APPROVED,
 )
 
 
@@ -180,6 +175,10 @@ def _validate_destination(source, destination, *, destination_reservation=None):
     ):
         raise ConflictError("The destination bed is unavailable for transfer.")
 
+    configuration = room.effective_bed_configuration
+    if configuration is None or destination.position > configuration.bed_count:
+        raise ConflictError("The destination bed exceeds the room's configured capacity.")
+
     if (
         student.admission_status != student.AdmissionStatus.ACCEPTED
         or student.eligibility_status != student.EligibilityStatus.ELIGIBLE
@@ -291,7 +290,7 @@ class TransferService:
                 local_date=_campus_local_date(campus, timezone.now()),
             )
 
-        if TransferRequest.objects.filter(status__in=OPEN_TRANSFER_STATUSES).filter(
+        if TransferRequest.objects.filter(status__in=TransferRequest.OPEN_STATUSES).filter(
             Q(source_assignment_id=source.pk) | Q(destination_bed_id=destination.pk)
         ).exists():
             raise ConflictError("The source or destination already has an open transfer.")
@@ -539,7 +538,7 @@ class TransferService:
                 "You can only request cancellation of your own same-building transfer."
             )
 
-        if transfer.status not in OPEN_TRANSFER_STATUSES:
+        if transfer.status not in TransferRequest.OPEN_STATUSES:
             raise ConflictError("Only an open transfer can be cancelled.")
 
         if transfer.cancellation_requested_at is not None:
@@ -573,7 +572,7 @@ class TransferService:
         ):
             raise PermissionDenied("You do not have permission to cancel this transfer.")
 
-        if transfer.status not in OPEN_TRANSFER_STATUSES:
+        if transfer.status not in TransferRequest.OPEN_STATUSES:
             raise ConflictError("Only an open transfer can be cancelled.")
 
         # Preserve the student's reason when staff processes their request.

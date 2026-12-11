@@ -1,0 +1,42 @@
+{% extends "profiles/imports/base.html" %}
+
+{% block title %}Configure profile import{% endblock %}
+{% block import_title %}Configure {{ kind }} import{% endblock %}
+{% block import_description %}Choose the operation and any defaults for new profiles.{% endblock %}
+
+{% block import_actions %}
+    <a class="btn btn-outline-secondary" href="{% url 'profiles:import-history' %}">Import history</a>
+{% endblock %}
+
+{% block import_content %}
+    <form method="post" class="dms-form-shell">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            <h2 class="h5">Import configuration</h2>
+            <div class="row g-3">
+                {% for field in form %}
+                    {% if field.name not in form.default_names %}
+                        <div class="col-12 col-md-6">
+                            {% include "includes/form_field.html" with field=field only %}
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </section>
+        <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            <h2 class="h5">Creation defaults</h2>
+            <p class="text-muted">Source values override these defaults. Leave all defaults blank for update-only imports.</p>
+            <div class="row g-3">
+                {% for field in form %}
+                    {% if field.name in form.default_names %}
+                        <div class="col-12 col-md-6">
+                            {% include "includes/form_field.html" with field=field only %}
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </section>
+        <button class="btn btn-primary" type="submit">Continue to upload</button>
+    </form>
+{% endblock %}

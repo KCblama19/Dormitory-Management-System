@@ -4,25 +4,35 @@ from django.core import signing
 
 # MODELS
 from apps.accommodations.models import Bed, Building
+from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
 
 
-class AllocationScheduleForm(forms.Form):
+class AllocationScheduleForm(StyledFormMixin, forms.Form):
     """Collect the building and reservation schedule shared by an allocation."""
 
-    building_id = forms.ModelChoiceField(queryset=Building.objects.none())
-    expected_check_in = forms.DateField(input_formats=["%Y-%m-%d"])
-    check_in_deadline = forms.DateField(input_formats=["%Y-%m-%d"])
+    building_id = forms.ModelChoiceField(queryset=Building.objects.none(), label="Building")
+    expected_check_in = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    check_in_deadline = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="The deadline runs through the end of the campus-local day, plus any grace days.",
+    )
     expected_check_out = forms.DateField(
         input_formats=["%Y-%m-%d"],
         required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
     )
     grace_period_days = forms.IntegerField(min_value=0, required=False)
-    notes = forms.CharField(required=False)
+    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
-    def __init__(self, *args, buildings, **kwargs):
+    def __init__(self, *args, buildings, students=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building_id"].queryset = buildings
+        for key in ("student_id", "students"):
+            if key in self.fields and students is not None:
+                self.fields[key].queryset = students
 
     def clean_grace_period_days(self):
         days = self.cleaned_data["grace_period_days"]
@@ -32,7 +42,7 @@ class AllocationScheduleForm(forms.Form):
 class AutomaticAllocationForm(AllocationScheduleForm):
     """Collect the student for an individual automatic allocation."""
 
-    student_id = forms.ModelChoiceField(queryset=Student.objects.all())
+    student_id = forms.ModelChoiceField(queryset=Student.objects.none(), label="Student")
 
 
 class GroupAllocationOptionsForm(AllocationScheduleForm):
@@ -48,7 +58,7 @@ class AllocationStudentsForm(GroupAllocationOptionsForm):
     """Collect one or more students for a recommendation."""
 
     students = forms.ModelMultipleChoiceField(
-        queryset=Student.objects.order_by("pk"),
+        queryset=Student.objects.none(),
     )
 
 
@@ -64,15 +74,16 @@ class AutomaticGroupAllocationForm(AllocationStudentsForm):
         return students
 
 
-class ManualAllocationRowForm(forms.Form):
+class ManualAllocationRowForm(StyledFormMixin, forms.Form):
     """Record a group member and the bed staff propose for that member."""
 
-    student = forms.ModelChoiceField(queryset=Student.objects.all())
+    student = forms.ModelChoiceField(queryset=Student.objects.none())
     bed = forms.ModelChoiceField(queryset=Bed.objects.none(), required=False)
 
-    def __init__(self, *args, beds, **kwargs):
+    def __init__(self, *args, beds, students, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["bed"].queryset = beds
+        self.fields["student"].queryset = students
 
 
 class BaseManualAllocationFormSet(BaseFormSet):
@@ -88,7 +99,7 @@ class BaseManualAllocationFormSet(BaseFormSet):
         seen_beds = set()
 
         for row in self.forms:
-            if not row.cleaned_data:
+            if not row.cleaned_data or row.cleaned_data.get("DELETE"):
                 continue
 
             student = row.cleaned_data["student"]
@@ -112,47 +123,55 @@ ManualAllocationFormSet = formset_factory(
     formset=BaseManualAllocationFormSet,
     min_num=1,
     validate_min=True,
+    max_num=50,
+    validate_max=True,
+    absolute_max=60,
+    can_delete=True,
     extra=0,
 )
 
 
-class AssignmentCheckInForm(forms.Form):
+class AssignmentCheckInForm(OperationForm):
     """Record whether staff approve an early arrival."""
 
     approve_early = forms.TypedChoiceField(
-        choices=(("true", "Approve early arrival"), ("false", "Normal check-in")),
+        choices=(("", "Select if approving early arrival"), ("true", "Approve early arrival"), ("false", "Normal check-in")),
         coerce=lambda value: value == "true",
         empty_value=False,
         required=False,
     )
 
 
-class ReservationCancellationForm(forms.Form):
+class ReservationCancellationForm(OperationForm):
     """Require the reason recorded by the reservation cancellation service."""
 
     reason = forms.CharField()
 
 
-class AssignmentExtensionRequestForm(forms.Form):
+class AssignmentExtensionRequestForm(OperationForm):
     """Collect the later check-in deadline requested by the student."""
 
-    requested_check_in_deadline = forms.DateField(input_formats=["%Y-%m-%d"])
+    requested_check_in_deadline = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
     reason = forms.CharField(required=False)
 
 
-class CheckoutRequestForm(forms.Form):
+class CheckoutRequestForm(OperationForm):
     """Collect the student's preferred checkout date."""
 
-    requested_checkout_date = forms.DateField(input_formats=["%Y-%m-%d"])
+    requested_checkout_date = forms.DateField(
+        input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
+    )
     reason = forms.CharField(required=False)
 
 
-class WorkflowDecisionForm(forms.Form):
+class WorkflowDecisionForm(OperationForm):
     """Require an explicit approval or rejection from the reviewer."""
 
     approve = forms.TypedChoiceField(
         label="Decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
     decision_note = forms.CharField(required=False)
@@ -180,31 +199,42 @@ class CheckoutDecisionForm(WorkflowDecisionForm):
         return cleaned_data
 
 
-class TransferRequestForm(forms.Form):
+class TransferDestinationField(forms.ModelChoiceField):
+    def label_from_instance(self, bed):
+        return f"{bed.room.floor.building.campus.name} \u00b7 {bed.room.floor.building.name} \u00b7 {bed.code}"
+
+
+class TransferRequestForm(OperationForm):
     """Collect a destination bed, a reason, and the preferred move date."""
 
-    destination_bed = forms.ModelChoiceField(queryset=Bed.objects.none())
+    destination_bed = TransferDestinationField(
+        queryset=Bed.objects.none(),
+        error_messages={"invalid_choice": "Choose a destination bed that is still available and compatible."},
+    )
     reason = forms.CharField()
     requested_move_date = forms.DateField(
         input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
         required=False,
     )
 
-    def __init__(self, *args, destination_beds, **kwargs):
+    def __init__(self, *args, destination_beds, require_move_date=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["destination_bed"].queryset = destination_beds
+        self.fields["requested_move_date"].required = require_move_date
 
 
-class TransferDecisionForm(forms.Form):
+class TransferDecisionForm(OperationForm):
     """Require an approved move date when the reviewer accepts the transfer."""
 
     approve = forms.TypedChoiceField(
         label="Decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
     approved_move_date = forms.DateField(
         input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
         required=False,
     )
 
@@ -222,40 +252,40 @@ class TransferCompletionForm(AssignmentCheckInForm):
 
     move_confirmed = forms.TypedChoiceField(
         label="Physical move",
-        choices=(("yes", "The student has moved"),),
+        choices=(("", "Select confirmation"), ("yes", "The student has moved"),),
         coerce=lambda value: value == "yes",
     )
 
 
-class TransferCancellationRequestForm(forms.Form):
+class TransferCancellationRequestForm(OperationForm):
     """Collect the student's reason for asking to cancel the transfer."""
 
     reason = forms.CharField()
 
 
-class TransferCancellationForm(forms.Form):
+class TransferCancellationForm(OperationForm):
     """Allow staff to add a reason when carrying out a cancellation."""
 
     reason = forms.CharField(required=False)
 
 
-class AssignmentEligibilityDecisionForm(forms.Form):
+class AssignmentEligibilityDecisionForm(OperationForm):
     """Collect the manager's decision on a pending eligibility review."""
 
     approve = forms.TypedChoiceField(
         label="Eligibility decision",
-        choices=(("approve", "Approve"), ("reject", "Reject")),
+        choices=(("", "Select a decision"), ("approve", "Approve"), ("reject", "Reject")),
         coerce=lambda value: value == "approve",
     )
 
 
-class AssignmentTerminationForm(forms.Form):
+class AssignmentTerminationForm(OperationForm):
     """Record why the stay is ending and confirm the student has departed."""
 
     reason = forms.CharField(label="Reason for termination", widget=forms.Textarea)
     departure_confirmed = forms.TypedChoiceField(
         label="Physical departure",
-        choices=(("yes", "The student has physically departed"),),
+        choices=(("", "Select confirmation"), ("yes", "The student has physically departed"),),
         coerce=lambda value: value == "yes",
     )
     
@@ -310,7 +340,7 @@ class AllocationProposalApprovalForm(forms.Form):
         }
 
 
-class ManualAllocationRevisionForm(forms.Form):
+class ManualAllocationRevisionForm(StyledFormMixin, forms.Form):
     """Let staff replace bed choices for the request's unfinished members."""
 
     def __init__(self, *args, members, beds, **kwargs):
@@ -325,6 +355,7 @@ class ManualAllocationRevisionForm(forms.Form):
                 queryset=beds,
                 initial=member.assigned_bed_id,
                 required=False,
+                widget=forms.Select(attrs={"class": "form-select"}),
             )
 
     def selected_beds_by_student(self):
@@ -338,10 +369,10 @@ class ManualAllocationRevisionForm(forms.Form):
 
         return selections
     
-class AllocationResolutionForm(forms.Form):
+class AllocationResolutionForm(StyledFormMixin, forms.Form):
     """Collect an optional reason for closing an unfinished allocation."""
 
     reason = forms.CharField(
         required=False,
-        widget=forms.Textarea,
+        widget=forms.Textarea(attrs={"rows": 3}),
     )

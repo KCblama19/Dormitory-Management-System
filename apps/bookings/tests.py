@@ -1,3 +1,780 @@
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
+from threading import Barrier
+from unittest.mock import patch
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
-# Create your tests here.
+from django.core.management import call_command
+from django.db import connection, connections
+from django.test import TransactionTestCase
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.accommodations.models import Bed, Building, Campus, Floor
+from apps.accommodations.services.room_service import RoomService
+from apps.accommodations.tests import make_hierarchy
+from apps.assignments.models import AllocationRequest, Assignment
+from apps.assignments.services.allocation_service import AllocationService
+from apps.assignments.tests import make_staff, make_student, make_year
+from apps.bookings.forms import GroupBookingAllocationConfirmationForm
+from apps.bookings.models.booking_models import (
+    BookingHold,
+    BookingParticipant,
+    BookingPeriod,
+    BookingRequest,
+)
+from apps.bookings.models.roommates_models import RoommateGroup
+from apps.bookings.services.booking_service import BookingService
+from apps.bookings.services.roommate_group_service import save_roommate_group
+from apps.core.exceptions import ConflictError
+from apps.profiles.student.models.student_models import Student
+from apps.profiles.staff.models.staff_models import Staff
+
+
+class RoommateGroupTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.floor = make_hierarchy()
+        building = cls.floor.building
+        year = make_year(building)
+        cls.organizer, cls.first, cls.second, cls.replacement, cls.inactive = [
+            make_student(number, building.campus, year)
+            for number in ("000101", "000102", "TEST103", "TEST104", "TEST105")
+        ]
+        cls.inactive.user.accountStatus = User.AccountStatus.SUSPENDED
+        cls.inactive.user.save(update_fields=["accountStatus"])
+        cls.first.user.email = "private-roommate@example.test"
+        cls.first.user.save(update_fields=["email"])
+        cls.admin = User.objects.create_superuser(
+            email="roommate-admin@example.test", password="OnlyTestFixtures!",
+        )
+        cls.staff = make_staff("GROUPSTAFF", building, Staff.Role.BUILDING_MANAGER)
+        cls.no_profile = User.objects.create_student(date_of_birth=date(2003, 1, 1))
+        cls.no_profile.is_claimed = True
+        cls.no_profile.save(update_fields=["is_claimed"])
+
+    def setUp(self):
+        self.list_url = reverse("bookings:student_roommate_group_list")
+        self.create_url = reverse("bookings:student_roommate_group_create")
+        self.client.force_login(self.organizer.user)
+
+    def edit_url(self, group_pk):
+        return reverse("bookings:student_roommate_group_update", args=[group_pk])
+
+    def create_group(self):
+        response = self.client.post(self.create_url, {
+            "name": "River roommates",
+            "roommate_numbers": " 000102, TEST103\n000102 ",
+            "organizer": self.first.pk,
+        }, follow=True)
+        self.assertRedirects(response, self.list_url)
+        self.assertContains(response, "Roommate group created.")
+        return RoommateGroup.objects.get(organizer=self.organizer)
+
+    def assert_roster(self, group, *students):
+        self.assertCountEqual(
+            group.memberships.values_list("student__student_id", flat=True),
+            [student.student_id for student in students],
+        )
+
+    def test_list_create_edit_and_roster_privacy(self):
+        empty = self.client.get(self.list_url)
+        self.assertContains(empty, "No roommate groups yet")
+        self.assertContains(empty, 'aria-current="page"')
+        group = self.create_group()
+        self.assert_roster(group, self.organizer, self.first, self.second)
+        listing = self.client.get(self.list_url)
+        self.assertEqual(listing.context["groups"][0].member_count, 3)
+        self.assertContains(listing, "River roommates")
+        self.assertNotContains(listing, self.first.student_id)
+
+        edit_url = self.edit_url(group.pk)
+        page = self.client.get(edit_url)
+        self.assertContains(page, 'aria-current="location"')
+        self.assertContains(page, self.organizer.student_id)
+        self.assertEqual(page.context["form"]["roommate_numbers"].value(), "000102\nTEST103")
+        self.assertNotContains(page, self.first.user.email)
+        self.assertNotContains(page, self.first.user.date_of_birth.isoformat())
+        self.assertNotContains(page, self.first.user.username)
+        self.assertNotContains(page, self.replacement.student_id)
+
+        retained_membership = group.memberships.get(student=self.second)
+        response = self.client.post(edit_url, {
+            "name": "Updated roster",
+            "roommate_numbers": "TEST103,TEST104",
+        }, follow=True)
+        self.assertRedirects(response, self.list_url)
+        self.assertContains(response, "Roommate group updated.")
+        group.refresh_from_db()
+        self.assertEqual(group.name, "Updated roster")
+        self.assert_roster(group, self.organizer, self.second, self.replacement)
+        self.assertEqual(group.memberships.get(student=self.second), retained_membership)
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertFalse(BookingHold.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_invalid_rosters_preserve_input_and_leave_edit_atomic(self):
+        group = self.create_group()
+        invalid_inputs = {
+            " , ": "Enter at least one roommate",
+            "000102,THISIS11CHARS": "10 characters or fewer",
+            "000102,102": "One or more student numbers could not be added.",
+            "000102,test103": "One or more student numbers could not be added.",
+            "000102,TEST105": "One or more student numbers could not be added.",
+            "000102,000101": "Your own student number is added automatically.",
+        }
+        for numbers, error in invalid_inputs.items():
+            with self.subTest(numbers=numbers):
+                response = self.client.post(self.edit_url(group.pk), {
+                    "name": "Invalid edit", "roommate_numbers": numbers,
+                })
+                self.assertContains(response, error, count=1)
+                self.assertEqual(response.context["form"]["roommate_numbers"].value(), numbers)
+                group.refresh_from_db()
+                self.assertEqual(group.name, "River roommates")
+                self.assert_roster(group, self.organizer, self.first, self.second)
+        invalid_name = self.client.post(self.create_url, {
+            "name": " ", "roommate_numbers": "000102",
+        })
+        self.assertFormError(invalid_name.context["form"], "name", "This field is required.")
+        self.assertEqual(RoommateGroup.objects.count(), 1)
+
+    def test_direct_access_is_role_and_organizer_scoped(self):
+        group = self.create_group()
+        edit_url = self.edit_url(group.pk)
+        values = {"name": "Forged roster", "roommate_numbers": "TEST104"}
+        self.client.force_login(self.first.user)
+        self.assertNotContains(self.client.get(self.list_url), group.name)
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(self.client.post(edit_url, values).status_code, 404)
+        for invalid_pk in ("bad-id", group.pk + 100):
+            url = self.edit_url(invalid_pk)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url, values).status_code, 404)
+
+        for actor in (self.admin, self.staff, self.no_profile):
+            with self.subTest(actor=actor.account_type):
+                self.client.force_login(actor)
+                for url in (self.list_url, self.create_url, edit_url):
+                    self.assertEqual(self.client.get(url).status_code, 403)
+                for url in (self.create_url, edit_url):
+                    self.assertEqual(self.client.post(url, values).status_code, 403)
+                dashboard = self.client.get(reverse("accounts:dashboard"))
+                self.assertNotContains(dashboard, self.list_url)
+
+        self.client.force_login(self.inactive.user)
+        for url in (self.list_url, self.create_url, edit_url):
+            self.assertRedirects(
+                self.client.get(url), f"{reverse('accounts:login')}?next={url}",
+            )
+        group.refresh_from_db()
+        self.assertEqual(group.name, "River roommates")
+        self.assertEqual(RoommateGroup.objects.count(), 1)
+
+    def test_anonymous_redirect_and_csrf(self):
+        self.client.logout()
+        for url in (self.list_url, self.create_url, self.edit_url(1)):
+            destination = f"{reverse('accounts:login')}?next={url}"
+            self.assertRedirects(self.client.get(url), destination)
+            if url != self.list_url:
+                self.assertRedirects(self.client.post(url), destination)
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.organizer.user)
+        data = {"name": "CSRF test", "roommate_numbers": "000102"}
+        self.assertEqual(client.post(self.create_url, data).status_code, 403)
+        self.assertFalse(RoommateGroup.objects.exists())
+        self.assertContains(client.get(self.create_url), 'name="csrfmiddlewaretoken"')
+        data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+        self.assertRedirects(client.post(self.create_url, data), self.list_url)
+        self.assertEqual(client.post(self.edit_url(RoommateGroup.objects.get().pk)).status_code, 403)
+
+    def test_booking_submission_snapshots_roster_and_edit_preserves_consent(self):
+        self.assertEqual(connection.vendor, "postgresql")
+        group = self.create_group()
+        room = RoomService.create_room(actor=self.admin, floor=self.floor)
+        building = self.floor.building
+        now = timezone.now()
+        period = BookingPeriod.objects.create(
+            building=building, name="Fictional booking period",
+            opens_at=now - timedelta(days=1), closes_at=now + timedelta(days=2),
+        )
+        booking = BookingService.submit_group(
+            actor=self.organizer.user, group_id=group.pk, room_id=room.pk,
+            period_id=period.pk, planned_check_in=timezone.localdate(
+                now, timezone=ZoneInfo(building.campus.timezone),
+            ),
+        )
+        consent = BookingParticipant.ConsentStatus
+        self.assertEqual(dict(booking.participants.values_list("student_id", "consent_status")), {
+            self.organizer.pk: consent.ACCEPTED,
+            self.first.pk: consent.PENDING,
+            self.second.pk: consent.PENDING,
+        })
+        BookingService.respond_to_group_invitation(
+            actor=self.first.user, booking_id=booking.pk, accept=True,
+        )
+        snapshot = list(booking.participants.order_by("pk").values())
+        booking_state = BookingRequest.objects.values().get(pk=booking.pk)
+        edit_url = self.edit_url(group.pk)
+        self.assertContains(self.client.get(edit_url), "Roster changes apply to future booking submissions.")
+        self.assertRedirects(self.client.post(edit_url, {
+            "name": "Future roster", "roommate_numbers": "TEST103,TEST104",
+        }), self.list_url)
+        self.assert_roster(group, self.organizer, self.second, self.replacement)
+        self.assertEqual(list(booking.participants.order_by("pk").values()), snapshot)
+        self.assertEqual(BookingRequest.objects.values().get(pk=booking.pk), booking_state)
+        self.assertFalse(BookingHold.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+
+
+class BookingFixtures:
+    @classmethod
+    def set_up_booking_data(cls):
+        cls.floor = make_hierarchy()
+        cls.building = cls.floor.building
+        cls.campus = cls.building.campus
+        cls.admin = User.objects.create_superuser(email="booking@example.test", password="FixturesOnly!")
+        cls.manager = make_staff("BOOKMGR", cls.building, Staff.Role.BUILDING_MANAGER)
+        cls.staff = make_staff("BOOKSTAFF", cls.building, Staff.Role.BUILDING_STAFF)
+        cls.room = RoomService.create_room(actor=cls.admin, floor=cls.floor)
+        year = make_year(cls.building)
+        cls.day = year.start_date + timedelta(days=9)
+        cls.organizer = make_student("TEST201", cls.campus, year, start_date=cls.day)
+        cls.invitee = make_student("TEST202", cls.campus, year)
+        cls.competitor = make_student("TEST203", cls.campus, year)
+        cls.group = save_roommate_group(
+            actor=cls.organizer.user, name="Booking roster",
+            roommate_numbers={cls.invitee.student_id},
+        )
+        now = timezone.now()
+        cls.period = BookingPeriod.objects.create(
+            building=cls.building, name="Allocation intake",
+            opens_at=now - timedelta(days=1), closes_at=now + timedelta(days=1),
+        )
+
+    def data(self, **overrides):
+        return {
+            "room_id": self.room.pk,
+            "period_id": self.period.pk,
+            "planned_check_in": self.day.isoformat(),
+            **overrides,
+        }
+
+    def schedule(self):
+        return {"check_in_deadline": self.day.isoformat(), "grace_period_days": 1}
+
+    def staff_url(self, action, booking=None):
+        args = [self.building.pk]
+        if booking:
+            args.append(booking.pk)
+        return reverse(f"bookings:staff_booking_{action}", args=args)
+
+    def student_url(self, action, booking=None):
+        return reverse(f"bookings:student_booking_{action}", args=[booking.pk] if booking else [])
+
+    def set_strategy(self, strategy):
+        self.building.allocation_strategy = strategy
+        self.building.save(update_fields=["allocation_strategy"])
+
+    def submit(self, student=None, *, group=False, room=None):
+        values = {
+            "actor": (student or self.organizer).user,
+            "room_id": (room or self.room).pk,
+            "period_id": self.period.pk,
+            "planned_check_in": self.day,
+        }
+        if group:
+            return BookingService.submit_group(group_id=self.group.pk, **values)
+        return BookingService.submit_solo(**values)
+
+    def accept(self, booking):
+        return BookingService.respond_to_group_invitation(
+            actor=self.invitee.user, booking_id=booking.pk, accept=True,
+        )
+
+    def holds(self, booking):
+        return BookingHold.objects.filter(participant__booking=booking, closed_at__isnull=True)
+
+
+class BookingWorkflowTests(BookingFixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.set_up_booking_data()
+
+    def setUp(self):
+        self.client.force_login(self.organizer.user)
+
+    def test_solo_discovery_submission_and_reservation_navigation(self):
+        self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
+        url = self.student_url("create")
+        page = self.client.get(url, self.data())
+        self.assertContains(page, "Search rooms")
+        self.assertContains(page, self.room.full_code)
+        self.assertEqual(page.context["selected_room"].uncommitted_beds, 2)
+        self.assertContains(page, self.period.name)
+        self.assertContains(page, "Asia/Shanghai")
+        self.assertFalse(BookingHold.objects.exists())
+        response = self.client.post(url, self.data())
+        booking = BookingRequest.objects.get()
+        self.assertRedirects(response, self.student_url("detail", booking))
+        self.assertEqual(self.holds(booking).count(), 1)
+        self.assertFalse(Assignment.objects.exists())
+
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(self.staff_url("queue")), self.organizer.full_name)
+        approve = self.staff_url("approve", booking)
+        self.assertContains(self.client.get(approve), "Check-in deadline")
+        self.assertRedirects(self.client.post(approve, self.schedule()), self.staff_url("detail", booking))
+        booking.refresh_from_db()
+        self.assertIsNotNone(booking.closed_at)
+        self.assertFalse(self.holds(booking).exists())
+
+        self.client.force_login(self.organizer.user)
+        detail = self.client.get(self.student_url("detail", booking))
+        reservation = Assignment.objects.get(student=self.organizer)
+        self.assertContains(detail, reverse("assignments:assignment-detail", args=[reservation.pk]))
+        self.assertContains(detail, "My accommodation")
+        self.assertNotContains(detail, "Withdraw booking")
+        self.assertContains(self.client.get(self.student_url("list"), {"section": "history"}), self.room.full_code)
+
+    def test_discovery_and_submission_restrict_dated_inventory_and_forged_fields(self):
+        url = self.student_url("create")
+        for data in (
+            self.data(planned_check_in=(self.day - timedelta(days=1)).isoformat()),
+            self.data(planned_check_in=(self.day + timedelta(days=45)).isoformat()),
+            self.data(room_id="invalid"),
+            self.data(period_id="invalid"),
+        ):
+            with self.subTest(data=data):
+                self.assertEqual(self.client.post(url, data).status_code, 200)
+                self.assertFalse(BookingRequest.objects.exists())
+
+        other_campus = Campus.objects.create(
+            university=self.campus.university, name="Unrelated Campus", code="OTHER",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        other_building = Building.objects.create(
+            campus=other_campus, building_number="30", name="Cedar Hall", code="CEDAR",
+            student_population=self.building.student_population,
+            gender_policy=self.building.gender_policy,
+            default_bed_configuration=self.building.default_bed_configuration,
+            max_floors=2,
+        )
+        other_floor = Floor.objects.create(building=other_building, floor_number=1, max_rooms_per_floor=2)
+        other_room = RoomService.create_room(actor=self.admin, floor=other_floor)
+        other_period = BookingPeriod.objects.create(
+            building=other_building, name="Foreign window",
+            opens_at=self.period.opens_at, closes_at=self.period.closes_at,
+        )
+        self.assertNotContains(self.client.get(url, self.data()), other_building.name)
+        self.assertEqual(self.client.post(url, self.data(room_id=other_room.pk, period_id=other_period.pk)).status_code, 200)
+        self.assertEqual(self.client.post(url, self.data(period_id=other_period.pk)).status_code, 200)
+        self.assertFalse(BookingRequest.objects.exists())
+
+        for record, field, value in (
+            (self.building, "student_population", Building.StudentPopulation.CHINESE),
+            (self.building, "gender_policy", Building.GenderPolicy.FEMALE_ONLY),
+            (self.floor, "gender_configuration", Floor.GenderConfiguration.FEMALE),
+            (self.floor, "is_restricted", True),
+            (self.period, "closes_at", timezone.now()),
+        ):
+            with self.subTest(field=field):
+                model = type(record)
+                old = getattr(record, field)
+                model.objects.filter(pk=record.pk).update(**{field: value})
+                self.assertContains(self.client.get(url, self.data()), "No compatible rooms")
+                self.assertEqual(self.client.post(url, self.data()).status_code, 200)
+                self.assertFalse(BookingRequest.objects.exists())
+                model.objects.filter(pk=record.pk).update(**{field: old})
+
+        self.room.beds.update(status=Bed.Status.MAINTENANCE)
+        self.assertContains(self.client.post(url, self.data()), "The selected room is unavailable")
+
+    def test_access_scope_and_csrf(self):
+        no_profile = User.objects.create_student(date_of_birth=date(2003, 1, 1))
+        no_profile.is_claimed = True
+        no_profile.save(update_fields=["is_claimed"])
+        url = self.student_url("create")
+        anonymous = Client()
+        self.assertRedirects(anonymous.get(url), f"{reverse('accounts:login')}?next={url}")
+        for actor in (no_profile, self.staff):
+            self.client.force_login(actor)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, self.data()).status_code, 403)
+        booking = self.submit()
+        self.client.force_login(self.invitee.user)
+        for action in ("detail", "withdraw", "invitation"):
+            endpoint = self.student_url(action, booking)
+            self.assertEqual(self.client.get(endpoint).status_code, 404)
+            if action != "detail":
+                self.assertEqual(self.client.post(endpoint).status_code, 404)
+
+        self.assertEqual(self.client.get(self.staff_url("queue")).status_code, 404)
+        self.client.force_login(self.staff)
+        for action in ("approve", "reject"):
+            endpoint = self.staff_url(action, booking)
+            self.assertEqual(self.client.get(endpoint).status_code, 403)
+            self.assertEqual(self.client.post(endpoint, self.schedule()).status_code, 403)
+        self.assertEqual(self.client.get(reverse("bookings:staff_booking_detail", args=[self.building.pk, "bad"])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("bookings:staff_booking_queue", args=["bad"])).status_code, 404)
+        foreign = Building.objects.create(
+            campus=self.campus, building_number="12", name="Foreign Hall", code="FOREIGN",
+            student_population=self.building.student_population,
+            gender_policy=self.building.gender_policy,
+            default_bed_configuration=self.building.default_bed_configuration,
+            max_floors=2,
+        )
+        self.assertEqual(self.client.get(reverse("bookings:staff_booking_queue", args=[foreign.pk])).status_code, 404)
+        foreign_detail = reverse("bookings:staff_booking_approve", args=[foreign.pk, booking.pk])
+        self.assertEqual(self.client.get(foreign_detail).status_code, 404)
+        self.assertEqual(self.client.post(foreign_detail, self.schedule()).status_code, 404)
+
+        secured = Client(enforce_csrf_checks=True)
+        secured.force_login(self.organizer.user)
+        self.assertContains(secured.get(url, self.data()), "csrfmiddlewaretoken")
+        self.assertEqual(secured.post(url, self.data()).status_code, 403)
+        self.assertEqual(BookingRequest.objects.count(), 1)
+
+    def test_group_http_consent_capacity_and_decline(self):
+        url = reverse("bookings:student_group_booking_create")
+        group_data = self.data(group_id=self.group.pk)
+        review = self.client.get(url, group_data)
+        self.assertContains(review, self.invitee.student_id)
+        group_data["reviewed_roster"] = review.context["reviewed_roster"]
+        self.assertEqual(self.client.post(url, {**group_data, "reviewed_roster": "invalid"}).status_code, 200)
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertEqual(self.client.post(url, group_data).status_code, 302)
+        booking = BookingRequest.objects.get()
+        self.assertFalse(self.holds(booking).exists())
+        invitation = self.student_url("invitation", booking)
+        withdraw = self.student_url("withdraw", booking)
+        self.assertEqual(self.client.get(invitation).status_code, 404)
+        self.client.force_login(self.competitor.user)
+        self.assertEqual(self.client.post(invitation, {"response": "accept"}).status_code, 404)
+
+        competing_booking = self.submit(self.competitor)
+        self.client.force_login(self.invitee.user)
+        self.assertContains(self.client.get(self.student_url("list"), {"section": "invitations"}), "response pending")
+        self.assertContains(self.client.get(invitation), "Declining closes")
+        self.assertEqual(self.client.post(withdraw).status_code, 404)
+        self.assertContains(self.client.post(invitation, {"response": "accept"}), "enough")
+        self.assertFalse(self.holds(booking).exists())
+        self.assertEqual(
+            booking.participants.get(student=self.invitee).consent_status,
+            BookingParticipant.ConsentStatus.PENDING,
+        )
+        BookingService.withdraw_solo(actor=self.competitor.user, booking_id=competing_booking.pk)
+        self.assertRedirects(self.client.post(invitation, {"response": "accept"}), self.student_url("detail", booking))
+        self.assertEqual(self.holds(booking).values("bed_id").distinct().count(), 2)
+        self.assertEqual(self.client.post(invitation, {"response": "accept"}).status_code, 404)
+
+        BookingService.withdraw_solo(actor=self.organizer.user, booking_id=booking.pk)
+        self.assertFalse(self.holds(booking).exists())
+        second = self.submit(group=True)
+        self.assertEqual(self.client.post(self.student_url("invitation", second), {"response": "decline"}).status_code, 302)
+        second.refresh_from_db()
+        self.assertEqual(second.status, BookingRequest.Status.CANCELLED)
+
+    def test_group_submission_requires_review_of_changed_roster(self):
+        url = reverse("bookings:student_group_booking_create")
+        data = self.data(group_id=self.group.pk)
+        review = self.client.get(url, data)
+        data["reviewed_roster"] = review.context["reviewed_roster"]
+        save_roommate_group(
+            actor=self.organizer.user, group_id=self.group.pk, name=self.group.name,
+            roommate_numbers={self.competitor.student_id},
+        )
+        result = self.client.post(url, data)
+        self.assertContains(result, "The roommate roster changed")
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertFalse(BookingHold.objects.exists())
+        data["reviewed_roster"] = result.context["reviewed_roster"]
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertCountEqual(
+            BookingParticipant.objects.values_list("student_id", flat=True),
+            [self.organizer.pk, self.competitor.pk],
+        )
+
+    def test_group_automatic_consumes_holds_once(self):
+        self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
+        booking = self.submit(group=True)
+        self.accept(booking)
+        self.client.force_login(self.manager)
+        url = self.staff_url("approve", booking)
+        self.assertEqual(self.client.post(url, self.schedule()).status_code, 302)
+        self.assertEqual(self.client.post(url, self.schedule()).status_code, 404)
+        self.assertEqual(Assignment.objects.count(), 2)
+        self.assertEqual(
+            BookingHold.objects.filter(closure_reason=BookingHold.ClosureReason.CONSUMED).count(), 2,
+        )
+
+    def verify_deferred_group(self, strategy):
+        self.set_strategy(strategy)
+        booking = self.submit(group=True)
+        self.accept(booking)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(self.staff_url("approve", booking), self.schedule()).status_code, 302)
+        allocation = AllocationRequest.objects.get(booking_request=booking)
+        self.assertEqual(allocation.allocation_strategy, strategy)
+        self.assertEqual(self.holds(booking).count(), 2)
+        self.assertFalse(Assignment.objects.exists())
+        self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
+        with self.assertRaises(ConflictError):
+            AllocationService.execute_automatic_allocation(
+                actor=self.admin, student=self.competitor, building=self.building,
+                expected_check_in=self.day, check_in_deadline=self.day,
+            )
+        with self.assertRaises(ConflictError):
+            self.submit(self.competitor)
+
+        confirm = self.staff_url("confirm_group", booking)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(confirm).status_code, 403)
+        self.assertEqual(self.client.post(confirm).status_code, 403)
+        self.client.force_login(self.manager)
+        for wrong in ("prepare", "confirm"):
+            self.assertEqual(self.client.get(self.staff_url(wrong, booking)).status_code, 404)
+            self.assertEqual(self.client.post(self.staff_url(wrong, booking)).status_code, 404)
+        self.assertContains(self.client.post(confirm, {"reviewed_proposal": "tampered"}), "review the proposal again")
+        review = self.client.get(confirm)
+        self.assertContains(review, self.invitee.full_name)
+        token = review.context["form"]["reviewed_proposal"].value()
+        members = list(allocation.members.order_by("pk"))
+        first, second = members
+        first.assigned_bed_id, second.assigned_bed_id = second.assigned_bed_id, first.assigned_bed_id
+        stale = GroupBookingAllocationConfirmationForm.sign_proposal(booking_id=booking.pk, members=members)
+        self.assertContains(self.client.post(confirm, {"reviewed_proposal": stale}), "proposal")
+        self.assertEqual(self.holds(booking).count(), 2)
+        self.assertFalse(Assignment.objects.exists())
+        self.assertEqual(self.client.post(confirm, {"reviewed_proposal": token}).status_code, 302)
+        self.assertEqual(self.client.post(confirm, {"reviewed_proposal": token}).status_code, 404)
+        self.assertEqual(Assignment.objects.count(), 2)
+        self.assertFalse(self.holds(booking).exists())
+        self.assertEqual(BookingHold.objects.filter(closure_reason=BookingHold.ClosureReason.CONSUMED).count(), 2)
+        self.client.force_login(self.invitee.user)
+        detail = self.client.get(self.student_url("detail", booking))
+        for assignment in Assignment.objects.all():
+            link = reverse("assignments:assignment-detail", args=[assignment.pk])
+            if assignment.student_id == self.invitee.pk:
+                self.assertContains(detail, link)
+            else:
+                self.assertNotContains(detail, link)
+
+    def test_group_recommended_retains_capacity_until_confirmation(self):
+        self.verify_deferred_group(Building.AllocationStrategy.RECOMMENDED)
+
+    def test_group_manual_retains_capacity_until_confirmation(self):
+        self.verify_deferred_group(Building.AllocationStrategy.MANUAL)
+
+    def verify_deferred_solo(self, strategy):
+        self.set_strategy(strategy)
+        booking = self.submit()
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.post(self.staff_url("approve", booking), self.schedule()).status_code, 302)
+        self.assertEqual(self.holds(booking).count(), 1)
+        self.assertFalse(Assignment.objects.exists())
+
+        prepare = self.staff_url("prepare", booking)
+        confirm = self.staff_url("confirm", booking)
+        self.assertEqual(self.client.get(confirm).status_code, 404)
+        held = self.holds(booking).get().bed_id
+        other = self.room.beds.exclude(pk=held).get().pk
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(prepare).status_code, 200)
+        if strategy == Building.AllocationStrategy.MANUAL:
+            self.assertEqual(self.client.post(prepare, {"selected_bed_id": other}).status_code, 200)
+        self.assertEqual(self.client.post(prepare, {"selected_bed_id": held}).status_code, 302)
+        self.assertEqual(self.client.get(confirm).status_code, 403)
+        self.assertEqual(self.client.post(confirm, {"expected_bed_id": held}).status_code, 403)
+
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(self.staff_url("confirm_group", booking)).status_code, 404)
+        self.assertContains(self.client.post(confirm, {"expected_bed_id": other}), "proposal")
+        review = self.client.get(confirm)
+        self.assertEqual(review.context["form"]["expected_bed_id"].value(), held)
+        self.assertEqual(self.client.post(confirm, {"expected_bed_id": held}).status_code, 302)
+        self.assertEqual(Assignment.objects.get(student=self.organizer).bed_id, held)
+        self.assertFalse(self.holds(booking).exists())
+
+    def test_solo_recommended_prepared_by_staff_and_confirmed_by_manager(self):
+        self.verify_deferred_solo(Building.AllocationStrategy.RECOMMENDED)
+
+    def test_solo_manual_prepared_by_staff_and_confirmed_by_manager(self):
+        self.verify_deferred_solo(Building.AllocationStrategy.MANUAL)
+
+    def test_period_local_time_scope_and_window_boundaries(self):
+        url = self.staff_url("period_create")
+        opens = timezone.localtime(self.period.opens_at, ZoneInfo(self.campus.timezone))
+        closes = opens + timedelta(days=3)
+        values = {
+            "name": "New intake", "opens_at": opens.strftime("%Y-%m-%dT%H:%M:%S"),
+            "closes_at": closes.strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(self.staff_url("period_list")), self.period.name)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, values).status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(url), "Asia/Shanghai")
+        Campus.objects.filter(pk=self.campus.pk).update(timezone="America/New_York")
+        ambiguous = {**values, "opens_at": "2026-11-01T01:30", "closes_at": "2026-11-02T12:00"}
+        response = self.client.post(url, ambiguous)
+        self.assertTrue(response.context["form"].errors["opens_at"])
+        Campus.objects.filter(pk=self.campus.pk).update(timezone=self.campus.timezone)
+        self.assertFalse(BookingPeriod.objects.filter(name=values["name"]).exists())
+        self.assertRedirects(self.client.post(url, values), self.staff_url("period_list"))
+        period = BookingPeriod.objects.get(name="New intake")
+        self.assertEqual(period.opens_at, opens.replace(microsecond=0))
+        edit = reverse("bookings:staff_booking_period_update", args=[self.building.pk, period.pk])
+        self.assertContains(self.client.get(edit), values["opens_at"])
+        self.assertEqual(self.client.post(edit, {**values, "name": "Edited intake"}).status_code, 302)
+
+        self.client.force_login(self.organizer.user)
+        discovery = self.student_url("create")
+        for boundary, expected in ((self.period.opens_at, True), (period.closes_at, False)):
+            with patch("apps.bookings.views.timezone.now", return_value=boundary):
+                page = self.client.get(discovery, self.data())
+                self.assertEqual(page.context["page_obj"].paginator.count > 0, expected)
+
+    def test_deadline_command_closes_due_requests_once(self):
+        completed = self.submit(self.competitor)
+        self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
+        BookingService.approve_solo(
+            actor=self.manager, booking_id=completed.pk, check_in_deadline=self.day,
+        )
+        waiting = self.submit(group=True)
+        solo = self.submit(self.invitee)
+        BookingRequest.objects.filter(pk__in=[waiting.pk, solo.pk, completed.pk]).update(
+            expires_at=timezone.now(),
+        )
+        out = StringIO()
+        call_command("process_booking_deadlines", stdout=out)
+        self.assertIn("Expired 2, skipped 0, failed 0.", out.getvalue())
+        for booking in (waiting, solo):
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, BookingRequest.Status.EXPIRED)
+            self.assertFalse(self.holds(booking).exists())
+
+        room = RoomService.create_room(actor=self.admin, floor=self.floor)
+        pending = self.submit(group=True, room=room)
+        self.accept(pending)
+        BookingRequest.objects.filter(pk=pending.pk).update(expires_at=timezone.now())
+        out = StringIO()
+        call_command("process_booking_deadlines", stdout=out)
+        self.assertIn("Expired 1, skipped 0, failed 0.", out.getvalue())
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, BookingRequest.Status.EXPIRED)
+        self.assertFalse(self.holds(pending).exists())
+
+        deferred = self.submit(group=True, room=room)
+        self.accept(deferred)
+        self.set_strategy(Building.AllocationStrategy.RECOMMENDED)
+        BookingService.approve_group(
+            actor=self.manager, booking_id=deferred.pk, check_in_deadline=self.day,
+        )
+        BookingRequest.objects.filter(pk=deferred.pk).update(expires_at=timezone.now())
+        out = StringIO()
+        call_command("process_booking_deadlines", stdout=out)
+        self.assertIn("Expired 1, skipped 0, failed 0.", out.getvalue())
+        deferred.refresh_from_db()
+        self.assertEqual(deferred.status, BookingRequest.Status.EXPIRED)
+        self.assertEqual(deferred.allocation_request.status, AllocationRequest.Status.CANCELLED)
+        self.assertFalse(self.holds(deferred).exists())
+        self.assertEqual(Assignment.objects.count(), 1)
+        out = StringIO()
+        call_command("process_booking_deadlines", stdout=out)
+        self.assertIn("Expired 0, skipped 0, failed 0.", out.getvalue())
+
+    def test_review_outcomes_rejection_expiry_and_invalidation(self):
+        initial = self.submit()
+        self.client.force_login(self.manager)
+        reject = self.staff_url("reject", initial)
+        self.assertContains(self.client.get(reject), "Reject booking")
+        self.assertEqual(self.client.post(reject, {"reason": "Test outcome"}).status_code, 302)
+        initial.refresh_from_db()
+        self.assertEqual(initial.status, BookingRequest.Status.REJECTED)
+        self.assertFalse(self.holds(initial).exists())
+
+        due = self.submit()
+        BookingRequest.objects.filter(pk=due.pk).update(expires_at=timezone.now())
+        self.assertContains(self.client.post(self.staff_url("approve", due), self.schedule(), follow=True), "Booking outcome: Expired")
+        self.assertFalse(self.holds(due).exists())
+
+        ineligible = self.submit()
+        Student.objects.filter(pk=self.organizer.pk).update(eligibility_status=Student.EligibilityStatus.INELIGIBLE)
+        result = self.client.post(self.staff_url("approve", ineligible), self.schedule(), follow=True)
+        self.assertContains(result, "Booking outcome: Invalidated")
+        self.assertFalse(self.holds(ineligible).exists())
+        self.assertFalse(Assignment.objects.exists())
+        self.assertFalse(AllocationRequest.objects.exists())
+
+
+class BookingContentionTests(BookingFixtures, TransactionTestCase):
+    def setUp(self):
+        self.assertEqual(connection.vendor, "postgresql")
+        self.set_up_booking_data()
+
+    def race(self, *actions):
+        start = Barrier(len(actions), timeout=5)
+
+        def run(action):
+            try:
+                with connections["default"].cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                start.wait()
+                return action()
+            except ConflictError:
+                return "conflict"
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=len(actions)) as pool:
+            attempts = [pool.submit(run, action) for action in actions]
+            return [attempt.result(timeout=20) for attempt in attempts]
+
+    def test_last_acceptance_competes_with_solo_and_admin_for_same_room(self):
+        booking = self.submit(group=True)
+        year = self.competitor.campus_assignments.get().academic_year
+        fourth = make_student("TEST204", self.campus, year)
+        self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
+        results = self.race(
+            lambda: self.accept(booking),
+            lambda: self.submit(self.competitor),
+            lambda: AllocationService.execute_automatic_allocation(
+                actor=self.admin, student=fourth, building=self.building,
+                expected_check_in=self.day, check_in_deadline=self.day,
+            ),
+        )
+        self.assertIn("conflict", results)
+        held = set(BookingHold.objects.filter(closed_at__isnull=True).values_list("bed_id", flat=True))
+        reserved = set(Assignment.objects.values_list("bed_id", flat=True))
+        self.assertFalse(held & reserved)
+        self.assertLessEqual(len(held) + len(reserved), 2)
+        self.assertIn(self.holds(booking).count(), (0, 2))
+
+    def test_last_acceptance_and_withdrawal_cannot_leave_holds(self):
+        booking = self.submit(group=True)
+        self.race(
+            lambda: self.accept(booking),
+            lambda: BookingService.withdraw_solo(actor=self.organizer.user, booking_id=booking.pk),
+        )
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingRequest.Status.CANCELLED)
+        self.assertFalse(self.holds(booking).exists())
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_last_acceptance_and_deadline_recheck_cannot_leave_holds(self):
+        booking = self.submit(group=True)
+        BookingRequest.objects.filter(pk=booking.pk).update(expires_at=timezone.now())
+        self.race(
+            lambda: self.accept(booking),
+            lambda: BookingService.expire_solo(booking_id=booking.pk),
+        )
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingRequest.Status.EXPIRED)
+        self.assertFalse(self.holds(booking).exists())

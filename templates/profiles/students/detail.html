@@ -85,6 +85,13 @@
         <div class="dms-profile-content">
 
             {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
+            {% if can_manage_student %}
+                <p>
+                    <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-list' %}?student={{ student.pk }}&amp;scope=all">
+                        Accommodation assignments
+                    </a>
+                </p>
+            {% endif %}
 
 
             <!-- Administrative operations. -->
@@ -131,7 +138,7 @@
                 </div>
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/students/includes/current_campus.html" with current_campus_assignment=current_campus_assignment only %}
+                    {% include "profiles/students/includes/current_campus.html" with student=student current_campus_assignment=current_campus_assignment can_create_campus_assignment=can_create_campus_assignment only %}
                 </div>
 
             </div>

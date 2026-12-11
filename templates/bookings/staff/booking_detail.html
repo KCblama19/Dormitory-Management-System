@@ -1,0 +1,61 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Review booking{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:staff_booking_queue" building.pk as queue_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Booking reviews" parent_url=queue_url current_label="Booking details" only %}
+{% endblock %}
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ booking.applicant.full_name }}</h1>
+            <p class="dms-page-description">{{ building.name }} · {{ booking.room }}</p>
+            {% include "bookings/includes/status.html" %}
+        </div>
+        <div class="dms-page-actions">
+            {% if can_review %}
+                <a href="{% url 'bookings:staff_booking_approve' building.pk booking.pk %}" class="btn btn-primary">Approve booking</a>
+                <a href="{% url 'bookings:staff_booking_reject' building.pk booking.pk %}" class="btn btn-outline-danger">Reject booking</a>
+            {% elif can_prepare %}
+                <a href="{% url 'bookings:staff_booking_prepare' building.pk booking.pk %}" class="btn btn-primary">Prepare allocation</a>
+            {% elif can_confirm %}
+                {% if booking.roommate_group_id %}
+                    <a href="{% url 'bookings:staff_booking_confirm_group' building.pk booking.pk %}" class="btn btn-primary">Review and confirm group</a>
+                {% else %}
+                    <a href="{% url 'bookings:staff_booking_confirm' building.pk booking.pk %}" class="btn btn-primary">Review and confirm reservation</a>
+                {% endif %}
+            {% endif %}
+        </div>
+    </header>
+    {% include "bookings/includes/detail.html" %}
+    {% if booking.allocation_request or booking.decision_notes or booking.closure_reason %}
+        <section class="dms-panel dms-form-section" aria-labelledby="booking-review-record">
+            <h2 class="h5" id="booking-review-record">Review record</h2>
+            <dl class="dms-form-grid">
+                {% if booking.allocation_request %}
+                    {% include "includes/detail_field.html" with label="Saved strategy" value=booking.allocation_request.get_allocation_strategy_display only %}
+                {% endif %}
+                {% if booking.decision_notes %}
+                    {% include "includes/detail_field.html" with label="Decision notes" value=booking.decision_notes only %}
+                {% endif %}
+                {% if booking.closure_reason %}
+                    {% include "includes/detail_field.html" with label="Closure reason" value=booking.closure_reason only %}
+                {% endif %}
+            </dl>
+            {% if booking.allocation_request %}
+                <p><a href="{% url 'assignments:allocation-request-detail' booking.allocation_request.pk %}">View linked allocation</a></p>
+            {% endif %}
+            {% if reservations %}
+                <h3 class="h6">Reservations</h3>
+                <ul class="mb-0">
+                    {% for assignment in reservations %}
+                        <li>
+                            <a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }} · {{ assignment.bed }}</a>
+                            <span class="text-muted"> · {{ assignment.get_status_display }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </section>
+    {% endif %}
+{% endblock %}

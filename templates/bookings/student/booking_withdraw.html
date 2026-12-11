@@ -1,0 +1,18 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Withdraw booking{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:student_booking_detail" booking.pk as detail_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Booking details" parent_url=detail_url current_label="Withdraw booking" only %}
+{% endblock %}
+{% block content %}
+    {% url "bookings:student_booking_detail" booking.pk as detail_url %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Withdraw booking</h1>
+            <p class="dms-page-description">{{ booking.room.floor.building }} · {{ booking.room }} · {{ booking.planned_check_in }}</p>
+            <p class="mb-0">Withdrawing closes the application, releases its holds and cancels any unfinished allocation.</p>
+        </div>
+    </header>
+    {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Withdraw booking" button_style="danger" %}
+{% endblock %}

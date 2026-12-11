@@ -1,0 +1,58 @@
+{% extends "layouts/workspace.html" %}
+{% load tz %}
+
+{% block title %}Booking periods{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:staff_booking_queue" building.pk as queue_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Booking reviews" parent_url=queue_url current_label="Booking periods" only %}
+{% endblock %}
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">Booking periods</h1>
+            <p class="dms-page-description">{{ building.name }} · {{ building.campus.timezone }}</p>
+        </div>
+        {% if can_manage_periods %}
+            <div class="dms-page-actions">
+                <a href="{% url 'bookings:staff_booking_period_create' building.pk %}" class="btn btn-primary">Create booking period</a>
+            </div>
+        {% endif %}
+    </header>
+    {% if periods %}
+        <div class="dms-panel table-responsive">
+            <table class="table dms-table" aria-label="Booking periods">
+                <thead>
+                    <tr>
+                        <th scope="col">Period</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Opens</th>
+                        <th scope="col">Closes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for period in periods %}
+                        <tr>
+                            <th scope="row">
+                                {% if can_manage_periods %}
+                                    <a href="{% url 'bookings:staff_booking_period_update' building.pk period.pk %}">{{ period.name }}</a>
+                                {% else %}
+                                    {{ period.name }}
+                                {% endif %}
+                            </th>
+                            <td>
+                                {% if now < period.opens_at %}Upcoming
+                                {% elif now < period.closes_at %}Open
+                                {% else %}Closed{% endif %}
+                            </td>
+                            <td>{{ period.opens_at|timezone:building.campus.timezone }}</td>
+                            <td>{{ period.closes_at|timezone:building.campus.timezone }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "includes/pagination.html" %}
+    {% else %}
+        {% include "includes/empty_state.html" with title="No booking periods for this building" only %}
+    {% endif %}
+{% endblock %}

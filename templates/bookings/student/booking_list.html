@@ -1,0 +1,51 @@
+{% extends "layouts/workspace.html" %}
+{% load tz %}
+
+{% block title %}Bookings{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% include "includes/breadcrumbs.html" with current_label="Bookings" only %}
+{% endblock %}
+{% block content %}
+    <header class="dms-page-header">
+        <h1 class="dms-page-title">Bookings</h1>
+        <div class="dms-page-actions">
+            <a href="{% url 'bookings:student_booking_create' %}" class="btn btn-primary">Find a room</a>
+            <a href="{% url 'bookings:student_group_booking_create' %}" class="btn btn-outline-secondary">Book with roommates</a>
+        </div>
+    </header>
+    {% include "bookings/includes/tabs.html" with filter_label="Booking views" %}
+    {% if bookings %}
+        <div class="dms-panel table-responsive">
+            <table class="table dms-table" aria-label="Bookings">
+                <thead>
+                    <tr>
+                        <th scope="col">Booking</th>
+                        <th scope="col">Location</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Deadline (campus time)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for booking in bookings %}
+                        <tr>
+                            <th scope="row">
+                                <a href="{% url 'bookings:student_booking_detail' booking.pk %}">
+                                    {{ booking.room }} · {% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}
+                                </a>
+                                {% if booking.applicant.user_id != request.user.pk %}
+                                    <div class="small text-muted">Invitation{% if booking.my_consent == "PENDING" and not booking.closed_at %} · response pending{% endif %}</div>
+                                {% endif %}
+                            </th>
+                            <td>{{ booking.room.floor.building.campus }} · {{ booking.room.floor.building }}</td>
+                            <td>{% include "bookings/includes/status.html" %}</td>
+                            <td>{{ booking.expires_at|timezone:booking.room.floor.building.campus.timezone }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "includes/pagination.html" %}
+    {% else %}
+        {% include "includes/empty_state.html" with title="No bookings in this view" description="New applications and roommate invitations appear in their respective views." only %}
+    {% endif %}
+{% endblock %}

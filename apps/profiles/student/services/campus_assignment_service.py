@@ -31,6 +31,7 @@ class CampusAssignmentService:
         start_date: date,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
+        expected_campus_timezone: str | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
         if not AcademicPolicy.can_create_campus_assignment(actor):
@@ -45,6 +46,17 @@ class CampusAssignmentService:
         campus = CampusAssignmentService._lock_available_campus(
             campus,
         )
+        # A local arrival timestamp may have been interpreted before
+        # the campus reference lock was acquired. Ensure that the
+        # underlying timezone configuration has not changed.
+        if (
+            expected_campus_timezone is not None
+            and campus.timezone != expected_campus_timezone
+        ):
+            raise ConflictError(
+                "The campus timezone has changed. "
+                "Validate the actual arrival information again."
+            )
 
         assignments = (
             StudentAssignCampus.objects.
@@ -77,6 +89,8 @@ class CampusAssignmentService:
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_assignment_id: int | None = None,
+        expected_updated_at: datetime | None = None,
+        expected_destination_timezone: str | None = None,
     ) -> StudentAssignCampus:
         """
         Transfer a student's academic campus placement.
@@ -130,6 +144,11 @@ class CampusAssignmentService:
                 "Open the current assignment."
             )
 
+        CampusAssignmentService._check_expected_version(
+            current,
+            expected_updated_at,
+        )
+
         if current.campus_id == new_campus.pk:
             raise ConflictError(
                 "This student is already assigned "
@@ -162,6 +181,16 @@ class CampusAssignmentService:
             )
         )
 
+        if (
+            expected_destination_timezone is not None
+            and new_campus.timezone != expected_destination_timezone
+        ):
+            raise ConflictError(
+                "The destination campus timezone has changed. "
+                "Reload the transfer form and review the "
+                "destination arrival information."
+            )
+            
         # Close the source before creating the destination so the
         # conditional uniqueness constraint remains satisfied.
         current.status = (
@@ -195,26 +224,67 @@ class CampusAssignmentService:
         assignment: StudentAssignCampus,
         end_date: date,
         reason: str | None = None,
+        expected_updated_at: datetime | None = None,
     ) -> StudentAssignCampus:
-        """End an active placement on its effective end date."""
-        if not AcademicPolicy.can_end_campus_assignment(actor, assignment):
-            raise PermissionDenied("You do not have permission to end this campus assignment.")
+        """
+        Close an active academic campus placement.
 
-        assignment = CampusAssignmentService._lock_assignment(assignment)
-        if assignment.status != StudentAssignCampus.AssignmentStatus.ACTIVE:
-            raise ConflictError("Only active campus assignments can be ended.")
-        if end_date is None or end_date <= assignment.start_date:
-            raise ValidationError(
-                {"end_date": ["Assignment end date must be after the assignment start date."]}
+        Ending a placement preserves its institutional history and
+        actual arrival information. It does not modify enrollment,
+        admission, eligibility or accommodation assignments.
+        """
+        if not AcademicPolicy.can_end_campus_assignment(
+            actor,
+            assignment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to end "
+                "this campus assignment."
             )
 
-        assignment.status = StudentAssignCampus.AssignmentStatus.ENDED
+        # Reload the placement after acquiring the student and
+        # placement locks to avoid acting on stale information.
+        assignment = CampusAssignmentService._lock_assignment(
+            assignment,
+        )
+
+        CampusAssignmentService._check_expected_version(
+            assignment,
+            expected_updated_at,
+        )
+
+        if (
+            assignment.status
+            != StudentAssignCampus.AssignmentStatus.ACTIVE
+        ):
+            raise ConflictError(
+                "Only active campus assignments can be ended."
+            )
+
+        if end_date is None or end_date <= assignment.start_date:
+            raise ValidationError({
+                "end_date": [
+                    "Assignment end date must be after "
+                    "the assignment start date.",
+                ],
+            })
+
+        assignment.status = (
+            StudentAssignCampus.AssignmentStatus.ENDED
+        )
+
         assignment.end_date = end_date
+
+        # Retain the original reason unless the caller explicitly
+        # supplies a replacement.
         if reason is not None:
             assignment.reason = reason.strip()
 
-        return CampusAssignmentService._save(assignment, ("status", "end_date", "reason"))
-
+        return CampusAssignmentService._save(
+            assignment,
+            ("status", "end_date", "reason"),
+        )
+        
     @staticmethod
     @transaction.atomic
     def record_arrival(
@@ -222,21 +292,75 @@ class CampusAssignmentService:
         actor: User,
         assignment: StudentAssignCampus,
         campus_arrival_date: datetime,
+        expected_updated_at: datetime | None = None,
+        expected_campus_timezone: str | None = None,
     ) -> StudentAssignCampus:
-        """Record or correct the time a student actually arrived at the campus."""
-        if not AcademicPolicy.can_record_campus_arrival(actor, assignment):
-            raise PermissionDenied("You do not have permission to record this campus arrival.")
-        if campus_arrival_date is None:
-            raise ValidationError({"campus_arrival_date": ["Enter the actual arrival date and time."]})
-        CampusAssignmentService._validate_arrival(campus_arrival_date)
+        """
+        Record or correct an actual academic campus arrival.
 
-        assignment = CampusAssignmentService._lock_assignment(assignment)
+        Web callers provide the placement version and campus timezone
+        reviewed by the administrator. Direct service callers retain
+        compatibility with the original operation signature.
+
+        Historical placements remain eligible for arrival corrections.
+        """
+        if not AcademicPolicy.can_record_campus_arrival(
+            actor,
+            assignment,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to record this campus arrival."
+            )
+
+        if campus_arrival_date is None:
+            raise ValidationError({
+                "campus_arrival_date": [
+                    "Enter the actual arrival date and time.",
+                ],
+            })
+
+        CampusAssignmentService._validate_arrival(
+            campus_arrival_date,
+        )
+
+        assignment = CampusAssignmentService._lock_assignment(
+            assignment,
+        )
+
+        CampusAssignmentService._check_expected_version(
+            assignment,
+            expected_updated_at,
+        )
+
+        if expected_campus_timezone is not None:
+            # An arrival input is interpreted in the campus timezone.
+            # Protect that configuration until the correction commits.
+            # Inactive campuses remain valid historical references.
+            campus = get_locked_instance(
+                Campus,
+                assignment.campus_id,
+                mode="shared",
+            )
+
+            if campus.timezone != expected_campus_timezone:
+                raise ConflictError(
+                    "The campus timezone has changed. "
+                    "Reload the placement and review the local "
+                    "arrival time before continuing."
+                )
+
         if assignment.campus_arrival_date == campus_arrival_date:
+            # Avoid rewriting an unchanged arrival or its version.
             return assignment
 
         assignment.campus_arrival_date = campus_arrival_date
-        return CampusAssignmentService._save(assignment, ("campus_arrival_date",))
 
+        return CampusAssignmentService._save(
+            assignment,
+            ("campus_arrival_date",),
+        )
+        
+        
     @staticmethod
     def _validate_arrival(value: datetime | None) -> None:
         """Accept an actual timestamp in the project's timezone configuration."""
@@ -289,6 +413,28 @@ class CampusAssignmentService:
 
         return campus
     
+
+    @staticmethod
+    def _check_expected_version(
+        assignment: StudentAssignCampus,
+        expected_updated_at: datetime | None,
+    ) -> None:
+        """
+        Reject an operation based on an outdated placement version.
+
+        The caller must have already reloaded the placement while
+        holding its exclusive row lock.
+        """
+        if (
+            expected_updated_at is not None
+            and assignment.updated_at != expected_updated_at
+        ):
+            raise ConflictError(
+                "This campus placement has changed since you "
+                "opened the form. Reload the record and review "
+                "its current information before continuing."
+            )
+            
     
     @staticmethod
     def _lock_student(student_id: int) -> None:

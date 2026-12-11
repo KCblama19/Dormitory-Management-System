@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from apps.assignments.services.commitment_queries import (
-    committed_bed_ids,
+    beds_with_housing_commitments,
     beds_requiring_valid_position,
 )
 
@@ -239,12 +239,9 @@ class BedService:
     def _validate_floor_operational(floor: Floor) -> None:
         """Prevent bed creation on floors that cannot accept operations."""
 
-        if (
-            floor.status != Floor.FloorStatus.ACTIVE
-        ):
+        if floor.status != Floor.FloorStatus.ACTIVE or not floor.building.is_active:
             raise ConflictError(
-                "Beds cannot be created on an inactive or "
-                "non-active floor."
+                "Beds can only be created on an active floor in an active building."
             )
 
     @staticmethod
@@ -495,6 +492,9 @@ class BedService:
                 "You do not have permission to change this bed's status."
             )
 
+        if locked_bed.status == Bed.Status.RETIRED:
+            raise ValidationError("Retired beds can only return through room reconfiguration.")
+
         unavailable_statuses = {
             Bed.Status.MAINTENANCE,
             Bed.Status.OUT_OF_SERVICE,
@@ -503,12 +503,12 @@ class BedService:
 
         # Allocation takes the same room lock before it can reserve the bed.
         # Check commitments here, while both locks are still held.
-        if new_status in unavailable_statuses and committed_bed_ids(
+        if new_status in unavailable_statuses and beds_with_housing_commitments(
             bed_ids=(locked_bed.pk,),
         ):
             raise ConflictError(
-                "This bed has a reservation or a checked-in student. "
-                "Resolve the assignment before making the bed unavailable."
+                "This bed has a reservation, checked-in stay, or open booking hold. "
+                "Resolve the commitment before making the bed unavailable."
             )
 
         locked_bed.status = new_status
@@ -531,7 +531,7 @@ class BedService:
                 "You do not have permission to change this bed's status."
             )
 
-        if locked_bed.status == Bed.Status.OUT_OF_SERVICE:
+        if locked_bed.status in {Bed.Status.OUT_OF_SERVICE, Bed.Status.RETIRED}:
             raise ValidationError(
                 "An out-of-service bed must be restored before "
                 "it can become available."

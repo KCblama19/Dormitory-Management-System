@@ -1,0 +1,61 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:allocation-request-detail" allocation_request.pk as request_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Allocation request" parent_url=request_url current_label=title only %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            <p class="dms-page-description">{{ allocation_request.building.name }} · {{ allocation_request.get_status_display }}</p>
+        </div>
+    </header>
+    <div class="dms-form-shell">
+        <form method="post" class="dms-panel">
+            {% csrf_token %}
+            <section class="dms-form-section" aria-label="{{ title }}">
+                {% include "includes/form_errors.html" with form=form only %}
+                {% for field in form.hidden_fields %}
+                    {{ field }}
+                    {{ field.errors }}
+                {% endfor %}
+                {% if allocation_member %}
+                    <p>Withdraw {{ allocation_member.student }} from this request?</p>
+                {% endif %}
+                {% if form.reason and not allocation_member %}
+                    <p>This decision applies to unfinished members. Existing reservations remain in place.</p>
+                {% endif %}
+                {% if form.snapshot %}
+                    {% if reviewed_members %}
+                        <p>Approving reserves the beds below after checking that they are still available.</p>
+                        <dl class="row g-3 mb-3">
+                            {% for member in reviewed_members %}
+                                {% include "includes/detail_field.html" with label=member.student value=member.assigned_bed only %}
+                            {% endfor %}
+                        </dl>
+                    {% else %}
+                        <p>There are no proposed beds awaiting approval.</p>
+                    {% endif %}
+                    {% if form.errors %}
+                        <a href="{{ request.path }}">Reload the proposal before approving again</a>
+                    {% endif %}
+                {% endif %}
+                <div class="dms-form-grid">
+                    {% for field in form.visible_fields %}
+                        {% include "includes/form_field.html" with field=field only %}
+                    {% endfor %}
+                </div>
+            </section>
+            <div class="dms-form-actions">
+                <a href="{% url 'assignments:allocation-request-detail' allocation_request.pk %}" class="btn btn-outline-secondary">Back to request</a>
+                {% if not form.snapshot or reviewed_members and not form.errors %}
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+{% endblock %}

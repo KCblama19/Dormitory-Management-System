@@ -1,0 +1,478 @@
+"""Exercise the bulk import workflow on the real PostgreSQL test database."""
+
+import csv
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from io import BytesIO, StringIO
+from threading import Barrier
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.db import close_old_connections, connection, connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from openpyxl import Workbook
+
+from apps.accounts.models import User
+from apps.accommodations.models import BedConfiguration, Building, Campus
+from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
+from apps.core.models.gender_model import Gender
+from apps.profiles.bulk_import.batch_service import ImportBatchService
+from apps.profiles.bulk_import.credentials import CredentialKeyError, deliver_credentials
+from apps.profiles.bulk_import.execution import process_next_row
+from apps.profiles.bulk_import.models import (
+    ImportBatch,
+    ImportBatchRow,
+    ImportCredential,
+    ImportCredentialDownload,
+    ImportUpload,
+)
+from apps.profiles.bulk_import.retention import cleanup_imports
+from apps.profiles.bulk_import.tabular import read_import_content
+from apps.profiles.models import AcademicYear, Program, Staff, Student, StudentAssignCampus, StudentEnrollment
+from apps.profiles.provisioning.credential_service import CredentialReissueService
+from apps.profiles.provisioning.service import IdentityProvisioningService
+from apps.university.models import University
+
+
+ADMIN_PASSWORD = "FictionalImportTestAdmin2026!"
+KEY = Fernet.generate_key()
+STUDENT_CSV = (
+    b"student_id,first_name,last_name,date_of_birth,gender,nationality,account_email\n"
+    b"0000000042,Test,Student,2004-01-01,M,GH,fictional42@example.test\n"
+)
+
+
+def stage(
+    actor, content=STUDENT_CSV, *, mode=ImportBatch.OperationMode.CREATE_AND_UPDATE,
+    **configuration,
+):
+    source = read_import_content(content, "test-roster.csv")
+    batch = ImportBatchService.create_draft(
+        actor=actor, kind="students", operation_mode=mode, source=source,
+        mapping={column: column for column in source.headers}, **configuration,
+    )
+    return ImportBatchService.validate_batch(
+        actor=actor, batch_id=batch.pk, expected_revision=batch.preview_revision,
+    )
+
+
+def confirm(actor, batch, **options):
+    return ImportBatchService.confirm(
+        actor=actor, batch_id=batch.pk, expected_revision=batch.preview_revision, **options,
+    )
+
+
+def setup_catalog():
+    university = University.objects.create(code="UNI-BULK", name="Fictional University")
+    campus = Campus.objects.create(
+        university=university, code="MAIN", name="Main Campus",
+        address="University Road", city="Taiyuan", province="Shanxi", country="CN",
+        timezone="Asia/Shanghai",
+    )
+    building = Building.objects.create(
+        campus=campus, building_number="1", name="Dormitory A", code="DORM-A",
+        student_population=Building.StudentPopulation.INTERNATIONAL,
+        gender_policy=Building.GenderPolicy.MALE_ONLY, max_floors=1,
+        default_bed_configuration=BedConfiguration.objects.create(name="Two beds", bed_count=2),
+    )
+    return campus, building
+
+
+@override_settings(PROFILE_IMPORT_CREDENTIAL_KEY=KEY)
+class ProfileImportWorkflowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(
+            email="workflow-admin@example.test", password=ADMIN_PASSWORD,
+        )
+        cls.other_admin = User.objects.create_superuser(
+            email="another-admin@example.test", password=ADMIN_PASSWORD,
+        )
+        cls.gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        cls.campus, cls.building = setup_catalog()
+        cls.today = timezone.localdate()
+        cls.year = AcademicYear.objects.create(
+            name="Fictional year", start_date=cls.today - timedelta(days=5),
+            end_date=cls.today + timedelta(days=200), is_active=True,
+        )
+        cls.program = Program.objects.create(
+            code="LANG", name="Language", program_type=Program.ProgramType.LANGUAGE,
+            instruction_language=Program.InstructionLanguage.CHINESE,
+        )
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def stage_web(self, kind, filename, content, mapping, *, sheet=None, defaults=None):
+        respond = self.client.post(
+            reverse("profiles:import-configure", args=[kind]),
+            {
+                "operation_mode": ImportBatch.OperationMode.CREATE_AND_UPDATE,
+                "purpose": ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+                **(defaults or {}),
+            },
+        )
+        self.assertEqual(respond.status_code, 302)
+        self.assertContains(self.client.get(respond.url), "Roster templates")
+        respond = self.client.post(respond.url, {"roster": SimpleUploadedFile(filename, content)})
+        self.assertEqual(respond.status_code, 302)
+        if sheet:
+            self.assertContains(self.client.get(respond.url), "Load worksheet columns")
+            self.assertContains(self.client.get(respond.url, {"sheet": sheet}), "Validate and preview")
+            mapping["sheet"] = sheet
+        else:
+            self.assertContains(self.client.get(respond.url), "Validate and preview")
+        respond = self.client.post(respond.url, mapping)
+        self.assertEqual(respond.status_code, 302)
+        self.assertFalse(ImportUpload.objects.exists())
+        return ImportBatch.objects.latest("created_at"), respond.url
+
+    def assert_claim_and_login(self, institutional_id, temporary_password):
+        recipient = Client()
+        response = recipient.post(reverse("accounts:verify-credentials"), {
+            "identifier": institutional_id, "temp_password": temporary_password,
+        })
+        self.assertRedirects(response, reverse("accounts:verify-dob"), fetch_redirect_response=False)
+        response = recipient.post(reverse("accounts:verify-dob"), {"date_of_birth": "2004-01-01"})
+        self.assertRedirects(response, reverse("accounts:update-password"), fetch_redirect_response=False)
+        new_password = "FictionalClaimedUser2026!"
+        response = recipient.post(reverse("accounts:update-password"), {
+            "new_password": new_password, "confirm_password": new_password,
+        })
+        self.assertEqual(response.status_code, 302)
+        response = recipient.post(reverse("accounts:login"), {
+            "identifier": institutional_id, "password": new_password,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", recipient.session)
+        self.assertEqual(recipient.get(reverse("profiles:import-history")).status_code, 403)
+
+    def run_receipt(self, batch, detail):
+        preview = self.client.get(detail)
+        self.assertContains(preview, "Confirm and queue")
+        action = reverse("profiles:import-action", args=[batch.pk, "confirm"])
+        response = self.client.post(action, {"expected_revision": batch.preview_revision - 1})
+        self.assertEqual(response.status_code, 409)
+        response = self.client.post(action, {"expected_revision": batch.preview_revision})
+        self.assertRedirects(response, detail)
+        self.assertContains(self.client.get(detail), "Refresh progress")
+        call_command("process_profile_imports", stdout=StringIO())
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.COMPLETED)
+        self.assertContains(self.client.get(detail), "1 created")
+        self.assertContains(self.client.get(detail), "1 available for download")
+
+        url = reverse("profiles:import-credentials", args=[batch.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url, {"password": "incorrect"}).status_code, 409)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin)
+        self.assertEqual(csrf_client.post(url, {"password": ADMIN_PASSWORD}).status_code, 403)
+
+        response = self.client.post(url, {"password": ADMIN_PASSWORD})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+        self.assertIn("sandbox", response["Content-Security-Policy"])
+        [receipt] = list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
+        secret = receipt["temporary_password"]
+        envelope = ImportCredential.objects.get(row__batch=batch)
+        self.assertNotIn(secret.encode(), bytes(envelope.ciphertext))
+        self.assertNotIn(secret, str(envelope.row.plan_data))
+        self.assertNotIn(secret, str(envelope.row.input_data))
+        self.assertEqual(ImportCredentialDownload.objects.get(batch=batch).count, 1)
+        return receipt["institutional_id"], secret
+
+    def test_student_csv_journey_with_owner_privacy_and_claim(self):
+        fields = "student_id first_name last_name date_of_birth gender nationality account_email".split()
+        batch, detail = self.stage_web(
+            "students", "fictional.csv", STUDENT_CSV, {name: name for name in fields},
+        )
+        self.client.force_login(self.other_admin)
+        response = self.client.get(detail)
+        self.assertContains(response, "Awaiting confirmation")
+        self.assertNotContains(response, "0000000042")
+        self.assertEqual(self.client.get(reverse("profiles:import-report", args=[batch.pk, "summary"])).status_code, 404)
+        self.client.force_login(self.admin)
+        identifier, secret = self.run_receipt(batch, detail)
+        self.assertEqual(identifier, "0000000042")
+        self.assert_claim_and_login(identifier, secret)
+        url = reverse("profiles:import-credentials", args=[batch.pk])
+        self.assertEqual(self.client.post(url, {"password": ADMIN_PASSWORD}).status_code, 409)
+
+    def test_staff_xlsx_explicit_worksheet_and_building_default_then_claim(self):
+        workbook = Workbook()
+        workbook.active.title = "Instructions"
+        sheet = workbook.create_sheet("Fictional staff")
+        fields = "staff_id first_name last_name date_of_birth gender".split()
+        sheet.append(fields)
+        sheet.append(["STAFF-TEST", "Test", "Employee", date(2004, 1, 1), "M"])
+        output = BytesIO()
+        workbook.save(output)
+        workbook.close()
+
+        batch, detail = self.stage_web(
+            "staff", "fictional.xlsx", output.getvalue(), {name: name for name in fields},
+            sheet="Fictional staff", defaults={"building_id": self.building.pk},
+        )
+        identifier, secret = self.run_receipt(batch, detail)
+        staff = Staff.objects.get(staff_id=identifier)
+        self.assertEqual(staff.building, self.building)
+        self.assert_claim_and_login(identifier, secret)
+
+    def test_partial_confirmation_replay_and_csv_formula_safety(self):
+        batch = stage(self.admin, STUDENT_CSV + b" =1+1,,,,,,\n")
+        self.assertEqual((batch.valid_rows, batch.invalid_rows), (1, 1))
+        with self.assertRaises(ValidationError):
+            confirm(self.admin, batch)
+        confirm(self.admin, batch, approve_partial=True)
+        with self.assertRaises(ConflictError):
+            confirm(self.admin, batch, approve_partial=True)
+        call_command("process_profile_imports", stdout=StringIO())
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.COMPLETED_WITH_ERRORS)
+        self.assertEqual(batch.processed_rows, 1)
+        correction = self.client.get(reverse("profiles:import-report", args=[batch.pk, "correction"]))
+        self.assertIn(b"'=1+1", correction.content.replace(b" ", b""))
+
+    def test_key_and_envelope_failures_are_retryable_without_writes(self):
+        batch = stage(self.admin)
+        confirm(self.admin, batch)
+        for bad_key in (None, "invalid"):
+            with override_settings(PROFILE_IMPORT_CREDENTIAL_KEY=bad_key):
+                with self.assertRaises(CredentialKeyError):
+                    process_next_row(batch.pk, self.admin)
+
+        with patch("apps.profiles.bulk_import.execution.persist_credential", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                process_next_row(batch.pk, self.admin)
+        self.assertFalse(Student.objects.filter(student_id="0000000042").exists())
+        self.assertFalse(User.objects.filter(email="fictional42@example.test").exists())
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.QUEUED)
+        self.assertEqual(batch.rows.get().status, ImportBatchRow.Status.VALID)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        self.assertEqual(ImportCredential.objects.filter(row__batch=batch).count(), 1)
+
+    def test_combines_personal_and_academic_updates_then_verifies_skip(self):
+        initial = stage(self.admin)
+        confirm(self.admin, initial)
+        call_command("process_profile_imports", stdout=StringIO())
+        source = (
+            "student_id,first_name,academic_year,program_code,enrollment_start_date,"
+            "year_of_study,campus_id,campus_start_date\n"
+            f"0000000042,Changed,{self.year.name},{self.program.code},{self.today},,"
+            f"{self.campus.pk},{self.today}\n"
+        ).encode()
+        batch = stage(self.admin, source, mode=ImportBatch.OperationMode.UPDATE_ONLY)
+        row = batch.rows.get()
+        self.assertEqual(row.planned_action, "UPDATE", row.validation_errors)
+        confirm(self.admin, batch)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        student = Student.objects.get(student_id="0000000042")
+        self.assertEqual(student.first_name, "Changed", batch.rows.get().result_message)
+        self.assertTrue(StudentEnrollment.objects.filter(student=student, program=self.program).exists())
+        self.assertTrue(StudentAssignCampus.objects.filter(student=student, campus=self.campus).exists())
+        self.assertFalse(ImportCredential.objects.filter(row__batch=batch).exists())
+        timestamp = student.updated_at
+
+        replay = stage(self.admin, source, mode=ImportBatch.OperationMode.UPDATE_ONLY)
+        self.assertEqual(replay.rows.get().planned_action, "SKIP")
+        confirm(self.admin, replay)
+        call_command("process_profile_imports", stdout=StringIO())
+        replay.refresh_from_db()
+        student.refresh_from_db()
+        self.assertEqual(replay.skipped_rows, 1)
+        self.assertEqual(student.updated_at, timestamp)
+
+    def test_combined_row_rolls_back_academic_changes_on_personal_write_failure(self):
+        initial = stage(self.admin)
+        confirm(self.admin, initial)
+        call_command("process_profile_imports", stdout=StringIO())
+        source = (
+            "student_id,first_name,academic_year,campus_id,campus_start_date\n"
+            f"0000000042,Changed,{self.year.name},{self.campus.pk},{self.today}\n"
+        ).encode()
+        batch = stage(self.admin, source, mode=ImportBatch.OperationMode.UPDATE_ONLY)
+        self.assertEqual(batch.rows.get().planned_action, "UPDATE")
+        confirm(self.admin, batch)
+        with patch(
+            "apps.profiles.bulk_import.execution._apply_student_changes",
+            side_effect=ConflictError("The profile correction failed."),
+        ):
+            self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        student = Student.objects.get(student_id="0000000042")
+        self.assertEqual(student.first_name, "Test")
+        self.assertFalse(StudentAssignCampus.objects.filter(student=student).exists())
+        batch.refresh_from_db()
+        self.assertEqual(batch.failed_rows, 1)
+
+    def test_import_upload_boundary_rejects_oversized_request(self):
+        response = self.client.post(
+            reverse("profiles:import-configure", args=["students"]),
+            {
+                "operation_mode": ImportBatch.OperationMode.CREATE_ONLY,
+                "purpose": ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+            },
+        )
+        upload = response.url
+        response = self.client.post(
+            upload, {"roster": SimpleUploadedFile("large.csv", b"x" * (11 * 1024 * 1024))},
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertFalse(ImportUpload.objects.get().content)
+
+    def test_ready_creation_writes_dated_academic_placement(self):
+        source = (
+            "student_id,first_name,last_name,date_of_birth,gender,nationality,"
+            "admission_status,eligibility_status,academic_year,campus_id,campus_start_date\n"
+            f"0000000042,Ready,Student,2004-01-01,M,GH,ACCEPTED,ELIGIBLE,"
+            f"{self.year.name},{self.campus.pk},{self.today}\n"
+        ).encode()
+        batch = stage(
+            self.admin, source, purpose=ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
+            expected_check_in=self.today + timedelta(days=1),
+        )
+        row = batch.rows.get()
+        self.assertEqual(row.planned_action, "CREATE", row.validation_errors)
+        confirm(self.admin, batch)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        batch.refresh_from_db()
+        self.assertEqual(batch.created_rows, 1, batch.rows.get().result_message)
+        self.assertTrue(StudentAssignCampus.objects.filter(
+            student__student_id="0000000042", campus=self.campus, academic_year=self.year,
+        ).exists())
+
+    def test_revocation_and_stale_identity_leave_no_unreviewed_changes(self):
+        batch = stage(self.admin)
+        confirm(self.admin, batch)
+        User.objects.filter(pk=self.admin.pk).update(is_active=False)
+        with self.assertRaises(PermissionDenied):
+            process_next_row(batch.pk, self.admin)
+        User.objects.filter(pk=self.admin.pk).update(is_active=True)
+        account = User.objects.create_student(date_of_birth=date(2004, 1, 1))
+        Student.objects.create(
+            user=account, student_id="0000000042", first_name="Other", last_name="Student",
+            gender=self.gender, nationality="GH",
+        )
+        call_command("process_profile_imports", stdout=StringIO())
+        batch.refresh_from_db()
+        self.assertEqual(batch.failed_rows, 1)
+        self.assertEqual(Student.objects.get(student_id="0000000042").first_name, "Other")
+
+    def test_reissue_expiry_and_cleanup(self):
+        batch = stage(self.admin)
+        confirm(self.admin, batch)
+        call_command("process_profile_imports", stdout=StringIO())
+        student = Student.objects.get(student_id="0000000042")
+        account = student.user
+        token = CredentialReissueService.confirmation_token(profile=student, account=account)
+        CredentialReissueService.reissue(actor=self.admin, profile=student, expected_token=token)
+        self.assertFalse(deliver_credentials(actor=self.admin, batch_id=batch.pk, password=ADMIN_PASSWORD))
+
+        queued = stage(self.admin)
+        confirm(self.admin, queued)
+        expired = timezone.now() - timedelta(days=2)
+        ImportBatch.objects.filter(pk=batch.pk).update(completed_at=expired)
+        ImportBatch.objects.filter(pk=queued.pk).update(expires_at=expired)
+        ImportCredential.objects.filter(row__batch=batch).update(expires_at=expired)
+        cleanup_imports()
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.COMPLETED)
+        self.assertEqual(batch.rows.get().input_data, {})
+        self.assertEqual(batch.rows.get().institutional_id, "")
+        self.assertTrue(queued.rows.get().input_data)
+        self.assertFalse(ImportCredential.objects.filter(row__batch=batch).exists())
+
+
+@override_settings(PROFILE_IMPORT_CREDENTIAL_KEY=KEY)
+class ProfileImportConcurrencyTests(TransactionTestCase):
+    def race(self, *operations):
+        self.assertEqual(connection.vendor, "postgresql")
+        barrier = Barrier(len(operations))
+
+        def run(operation):
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '8s'")
+                barrier.wait(timeout=8)
+                return operation()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=len(operations)) as pool:
+            tasks = [pool.submit(run, operation) for operation in operations]
+            return [task.result(timeout=20) for task in tasks]
+
+    def test_competing_validation_confirmation_and_workers_commit_one_row(self):
+        admin = User.objects.create_superuser(email="parallel-import@example.test", password=ADMIN_PASSWORD)
+        Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        batch = stage(admin)
+
+        def validate():
+            try:
+                ImportBatchService.validate_batch(
+                    actor=admin, batch_id=batch.pk, expected_revision=batch.preview_revision,
+                )
+            except ConflictError:
+                return False
+            return True
+
+        self.assertCountEqual(self.race(validate, validate), [True, False])
+        batch.refresh_from_db()
+
+        def approve():
+            try:
+                confirm(admin, batch)
+            except ConflictError:
+                return False
+            return True
+
+        self.assertCountEqual(self.race(approve, approve), [True, False])
+        def process():
+            return process_next_row(batch.pk, admin)
+
+        self.assertCountEqual(self.race(process, process), [True, False])
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.COMPLETED)
+        self.assertEqual(batch.created_rows, 1)
+        self.assertEqual(ImportCredential.objects.filter(row__batch=batch).count(), 1)
+
+    def test_worker_and_individual_provisioning_serialize_the_same_identifier(self):
+        admin = User.objects.create_superuser(email="batch-admin@example.test", password=ADMIN_PASSWORD)
+        individual_admin = User.objects.create_superuser(
+            email="individual-admin@example.test", password=ADMIN_PASSWORD,
+        )
+        gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        batch = stage(admin)
+        confirm(admin, batch)
+
+        def provision():
+            try:
+                IdentityProvisioningService.provision_student(
+                    actor=individual_admin, student_id="0000000042",
+                    first_name="Individual", last_name="Student",
+                    gender=gender, nationality="GH", date_of_birth=date(2004, 1, 1),
+                    email="fictional42@example.test",
+                )
+            except (ConflictError, ValidationError):
+                return False
+            return True
+
+        _, provisioned_individually = self.race(lambda: process_next_row(batch.pk, admin), provision)
+        self.assertFalse(process_next_row(batch.pk, admin))
+        batch.refresh_from_db()
+        self.assertEqual(Student.objects.filter(student_id="0000000042").count(), 1)
+        self.assertEqual(User.objects.filter(email="fictional42@example.test").count(), 1)
+        self.assertEqual(batch.failed_rows, int(provisioned_individually))
+        self.assertEqual(batch.created_rows, int(not provisioned_individually))

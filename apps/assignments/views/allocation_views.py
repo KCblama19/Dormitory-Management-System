@@ -1,10 +1,10 @@
-from django.shortcuts import redirect
 from django import forms
+from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 
 
-from apps.accommodations.models import Bed, Building
+from apps.accommodations.models import Building
 from apps.assignments.forms import (
     AllocationStudentsForm,
     AutomaticGroupAllocationForm,
@@ -15,25 +15,39 @@ from apps.assignments.forms import (
     AllocationResolutionForm,
 )
 from apps.assignments.services.allocation_service import AllocationService
+from apps.assignments.views.allocation_choices import AllocationChoicesMixin, available_beds
 from apps.assignments.views.views import AssignmentServiceFormView
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.views.generic import DetailView, ListView
 
 from apps.assignments.models import AllocationRequest, AllocationRequestMember
 from apps.core.policies.allocation_policy import AllocationPolicy
+from apps.core.forms import StyledFormMixin
+
+
+class AllocationFilters(StyledFormMixin, forms.Form):
+    building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False)
+    source = forms.ChoiceField(required=False, choices=[("", "All sources"), *AllocationRequest.Source.choices])
+    allocation_strategy = forms.ChoiceField(
+        label="Strategy", required=False, choices=[("", "All strategies"), *AllocationRequest.AllocationStrategy.choices],
+    )
+    status = forms.ChoiceField(required=False, choices=[("", "All statuses"), *AllocationRequest.Status.choices])
 
 
 class AllocationRequestAccessMixin:
     """Scope allocation queries to buildings the signed-in user can view."""
 
+    login_url = "accounts:login"
+
     def get_queryset(self):
         actor = self.request.user
         requests = AllocationRequest.objects.select_related(
-            "building",
+            "building__campus",
             "requested_by",
+            "requested_by__staff_profile",
             "decided_by",
         )
 
@@ -70,9 +84,27 @@ class AllocationRequestListView(
         if not self.show_history:
             # A partially allocated request stays in the queue as long as
             # it has a member whose outcome is still unfinished.
-            requests = requests.unresolved()
+            requests = requests.filter(
+                pk__in=AllocationRequest.objects.unresolved().order_by().values("pk"),
+            )
 
-        return requests.order_by("-created_at", "-pk")
+        filters = AllocationFilters(self.request.GET)
+        actor = self.request.user
+        buildings = Building.objects.all()
+        if not AllocationPolicy.is_global_admin(actor):
+            buildings = buildings.filter(pk=AllocationPolicy.managed_building(actor).pk)
+        filters.fields["building"].queryset = buildings
+        self.filters = filters
+        if filters.is_valid():
+            requests = requests.filter(**{key: value for key, value in filters.cleaned_data.items() if value})
+        else:
+            requests = requests.none()
+
+        return requests.annotate(**{
+            f"{status.lower()}_count": Count(
+                "members", filter=Q(members__status=status), distinct=True,
+            ) for status in AllocationRequestMember.Status.values
+        }).order_by("-created_at", "-pk")
 
     @property
     def show_history(self):
@@ -82,6 +114,18 @@ class AllocationRequestListView(
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
+        context["filters"] = self.filters
+        entry_building = self.filters.cleaned_data.get("building")
+        actor = self.request.user
+        if entry_building is None and not AllocationPolicy.is_global_admin(actor):
+            entry_building = AllocationPolicy.managed_building(actor)
+        eligible = self.filters.fields["building"].queryset.filter(
+            is_active=True, campus__is_active=True, campus__university__is_active=True,
+        )
+        if entry_building:
+            eligible = eligible.filter(pk=entry_building.pk)
+        context["entry_building"] = entry_building
+        context["strategies"] = set(eligible.order_by().values_list("allocation_strategy", flat=True))
         return context
 
 
@@ -110,35 +154,35 @@ class AllocationRequestDetailView(
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["members"] = self.object.members.all()
+        allocation = self.object
+        context["campus"] = allocation.building.campus
+        if allocation.source == AllocationRequest.Source.ADMINISTRATIVE:
+            actor = self.request.user
+            building = allocation.building
+            unresolved = any(member.status in member.UNRESOLVED_STATUSES for member in context["members"])
+            approve = AllocationPolicy.can_approve_allocation(actor, building)
+            open_proposal = allocation.status in (
+                AllocationRequest.Status.PENDING, AllocationRequest.Status.AWAITING_CONFIRMATION,
+            )
+            has_selection = any(
+                member.status == AllocationRequestMember.Status.AWAITING_CONFIRMATION
+                and member.assigned_bed_id for member in context["members"]
+            )
+            context.update(
+                can_reject=unresolved and approve,
+                can_cancel=unresolved and (approve or (
+                    allocation.requested_by_id == actor.pk
+                    and AllocationPolicy.can_initiate_allocation(actor, building)
+                )),
+                can_prepare=open_proposal and AllocationPolicy.can_initiate_allocation(actor, building),
+                can_approve=open_proposal and has_selection and approve,
+            )
         return context
     
-class AllocationPreparationView(LoginRequiredMixin, AssignmentServiceFormView):
+class AllocationPreparationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
     """Prepare an allocation within the actor's building scope."""
 
     form_class = AllocationStudentsForm
-
-    def get_buildings(self):
-        actor = self.request.user
-        buildings = Building.objects.filter(
-            is_active=True,
-            allocation_strategy=self.strategy,
-        )
-
-        if AllocationPolicy.is_global_admin(actor):
-            return buildings
-
-        building = AllocationPolicy.managed_building(actor)
-        if building is None or not self.preparation_policy(actor, building):
-            raise PermissionDenied(
-                "You do not have permission to prepare this allocation."
-            )
-
-        return buildings.filter(pk=building.pk)
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["buildings"] = self.get_buildings()
-        return kwargs
 
     def form_valid(self, form):
         data = form.cleaned_data.copy()
@@ -159,6 +203,7 @@ class AllocationPreparationView(LoginRequiredMixin, AssignmentServiceFormView):
         )
 
     def redirect_to_allocation_request(self, allocation_request):
+        messages.success(self.request, f"Allocation saved. {allocation_request.get_status_display()}.")
         return redirect(
             "assignments:allocation-request-detail",
             request_id=allocation_request.pk,
@@ -169,7 +214,8 @@ class AutomaticGroupAllocationView(AllocationPreparationView):
     """Allocate an entire group, or the agreed subset, through the service."""
 
     form_class = AutomaticGroupAllocationForm
-    template_name = "assignments/automatic_group_allocation_form.html"
+    template_name = "assignments/allocation_prepare.html"
+    extra_context = {"title": "Automatic group allocation", "submit_label": "Reserve beds"}
     strategy = AllocationRequest.AllocationStrategy.AUTOMATIC
     preparation_policy = staticmethod(
         AllocationPolicy.can_execute_automatic_allocation
@@ -188,7 +234,8 @@ class AutomaticGroupAllocationView(AllocationPreparationView):
 class RecommendedAllocationPreparationView(AllocationPreparationView):
     """Generate recommendations for an individual student or a group."""
 
-    template_name = "assignments/recommended_allocation_form.html"
+    template_name = "assignments/allocation_prepare.html"
+    extra_context = {"title": "Prepare recommended allocation", "submit_label": "Generate proposal"}
     strategy = AllocationRequest.AllocationStrategy.RECOMMENDED
     preparation_policy = staticmethod(
         AllocationPolicy.can_prepare_recommended_allocation
@@ -200,7 +247,8 @@ class ManualAllocationPreparationView(AllocationPreparationView):
     """Save staff-selected beds for manager review."""
 
     form_class = GroupAllocationOptionsForm
-    template_name = "assignments/manual_allocation_form.html"
+    template_name = "assignments/allocation_prepare.html"
+    extra_context = {"title": "Prepare manual allocation", "submit_label": "Save proposal"}
     strategy = AllocationRequest.AllocationStrategy.MANUAL
     preparation_policy = staticmethod(
         AllocationPolicy.can_prepare_manual_allocation
@@ -208,24 +256,17 @@ class ManualAllocationPreparationView(AllocationPreparationView):
     operation = staticmethod(AllocationService.prepare_manual_allocation)
 
     def get_selection_formset(self, building=None):
-        beds = Bed.objects.select_related("room__floor__building").filter(
-            room__floor__building__in=self.get_buildings(),
-        )
-
-        if building is not None:
-            beds = beds.filter(room__floor__building_id=building.pk)
-
         return ManualAllocationFormSet(
             data=self.request.POST if self.request.method == "POST" else None,
             prefix="selections",
-            form_kwargs={"beds": beds},
+            form_kwargs={"beds": available_beds(building), "students": self.student_choices},
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
         if not hasattr(self, "selection_formset"):
-            self.selection_formset = self.get_selection_formset()
+            self.selection_formset = self.get_selection_formset(self.selected_building)
 
         context["selection_formset"] = self.selection_formset
         return context
@@ -243,7 +284,7 @@ class ManualAllocationPreparationView(AllocationPreparationView):
         selected_beds = {}
 
         for row in self.selection_formset.forms:
-            if not row.cleaned_data:
+            if not row.cleaned_data or row.cleaned_data.get("DELETE"):
                 continue
 
             student = row.cleaned_data["student"]
@@ -310,6 +351,7 @@ class AllocationRequestActionView(
         )
 
     def redirect_to_request(self, _result):
+        messages.success(self.request, "Allocation updated.")
         return redirect(
             "assignments:allocation-request-detail",
             request_id=self.allocation_request.pk,
@@ -322,6 +364,7 @@ class AllocationProposalActionView(AllocationRequestActionView):
     def get_action_queryset(self):
         return super().get_action_queryset().filter(
             allocation_strategy=self.strategy,
+            source=AllocationRequest.Source.ADMINISTRATIVE,
         )
 
 
@@ -329,7 +372,8 @@ class RecommendedAllocationRefreshView(AllocationProposalActionView):
     """Regenerate suggested beds for the current recommended request."""
 
     form_class = forms.Form
-    template_name = "assignments/refresh_allocation_recommendation_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Refresh recommendation", "submit_label": "Refresh proposal"}
     strategy = AllocationRequest.AllocationStrategy.RECOMMENDED
     action_policy = staticmethod(
         AllocationPolicy.can_prepare_recommended_allocation
@@ -344,7 +388,8 @@ class ManualAllocationRevisionView(AllocationProposalActionView):
     """Let staff revise a manual proposal before manager approval."""
 
     form_class = ManualAllocationRevisionForm
-    template_name = "assignments/revise_manual_allocation_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Revise manual allocation", "submit_label": "Save revised proposal"}
     strategy = AllocationRequest.AllocationStrategy.MANUAL
     action_policy = staticmethod(AllocationPolicy.can_prepare_manual_allocation)
     operation = staticmethod(AllocationService.revise_manual_selection)
@@ -358,9 +403,7 @@ class ManualAllocationRevisionView(AllocationProposalActionView):
             .select_related("student")
             .order_by("created_at", "pk")
         )
-        kwargs["beds"] = Bed.objects.filter(
-            room__floor__building_id=allocation_request.building_id,
-        ).select_related("room__floor__building")
+        kwargs["beds"] = available_beds(allocation_request.building)
 
         return kwargs
 
@@ -375,7 +418,8 @@ class AllocationProposalApprovalView(AllocationProposalActionView):
     """Send the selections the manager reviewed to the approval service."""
 
     form_class = AllocationProposalApprovalForm
-    template_name = "assignments/approve_allocation_proposal_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Approve allocation proposal", "submit_label": "Approve and reserve beds"}
 
     @cached_property
     def reviewed_members(self):
@@ -450,7 +494,8 @@ class AllocationResolutionView(AllocationRequestActionView):
 class AllocationRequestRejectView(AllocationResolutionView):
     """Let a scoped manager or Global Admin reject unfinished members."""
 
-    template_name = "assignments/reject_allocation_request_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Reject allocation request", "submit_label": "Reject unfinished members"}
     action_policy = staticmethod(AllocationPolicy.can_approve_allocation)
     operation = staticmethod(AllocationService.reject_allocation_request)
 
@@ -458,7 +503,8 @@ class AllocationRequestRejectView(AllocationResolutionView):
 class AllocationRequestCancelView(AllocationResolutionView):
     """Let an authorized user cancel the unfinished part of a request."""
 
-    template_name = "assignments/cancel_allocation_request_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Cancel allocation request", "submit_label": "Cancel unfinished members"}
     operation = staticmethod(AllocationService.cancel_allocation_request)
 
     def can_act_on_request(self, actor, allocation_request):
@@ -475,7 +521,8 @@ class AllocationRequestCancelView(AllocationResolutionView):
 class AllocationMemberWithdrawView(AllocationRequestCancelView):
     """Withdraw one unfinished member and preserve the rest of the request."""
 
-    template_name = "assignments/withdraw_allocation_member_form.html"
+    template_name = "assignments/allocation_action.html"
+    extra_context = {"title": "Withdraw allocation member", "submit_label": "Withdraw member"}
     operation = staticmethod(AllocationService.withdraw_allocation_member)
 
     @cached_property

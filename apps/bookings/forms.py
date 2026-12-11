@@ -202,11 +202,37 @@ class GroupBookingForm(SoloBookingForm):
         label="Roommate group",
         queryset=RoommateGroup.objects.none(),
     )
-    field_order = ["group_id", "room_id", "period_id", "planned_check_in"]
+    reviewed_roster = forms.CharField(widget=forms.HiddenInput())
+    roster_signing_salt = "bookings.group-roster-review"
+    field_order = ["group_id", "room_id", "period_id", "planned_check_in", "reviewed_roster"]
 
     def __init__(self, *args, groups, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["group_id"].queryset = groups
+
+    @classmethod
+    def sign_roster(cls, group, roster):
+        return signing.dumps(
+            {"group": group.pk, "students": sorted(student.pk for student in roster)},
+            salt=cls.roster_signing_salt,
+        )
+
+    def clean(self):
+        data = super().clean()
+        group = data.get("group_id")
+        signed = data.get("reviewed_roster")
+        if group is None or not signed:
+            return data
+
+        try:
+            roster = signing.loads(signed, salt=self.roster_signing_salt)
+        except signing.BadSignature as exc:
+            raise forms.ValidationError("Review the roommate roster and try again.") from exc
+
+        if roster["group"] != group.pk:
+            raise forms.ValidationError("Review the roommate roster and try again.")
+        data["expected_student_ids"] = roster["students"]
+        return data
 
 
 class BookingInvitationResponseForm(OperationForm):
@@ -239,4 +265,9 @@ class RoommateGroupForm(OperationForm):
         }
         if not numbers:
             raise forms.ValidationError("Enter at least one roommate's student number.")
+        max_length = Student._meta.get_field("student_id").max_length
+        if any(len(number) > max_length for number in numbers):
+            raise forms.ValidationError(
+                f"Each student number must be {max_length} characters or fewer."
+            )
         return numbers

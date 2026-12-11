@@ -3,6 +3,7 @@ from django.utils.translation import gettext_lazy as _
 
 # Abstract Models
 from apps.core.abstract_models.timestamp_models import TimeStampModel
+from apps.core.timezones import validate_iana_timezone
 
 
 """
@@ -46,6 +47,13 @@ class University(TimeStampModel):
     website = models.URLField(
         _("University Website"),
         blank=True
+    )
+    default_timezone = models.CharField(
+        "Default timezone",
+        max_length=64,
+        blank=True,
+        validators=[validate_iana_timezone],
+        help_text="Optional starting suggestion for new campuses.",
     )
     is_active = models.BooleanField(
         default=True

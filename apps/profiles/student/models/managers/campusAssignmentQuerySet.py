@@ -42,6 +42,16 @@ class StudentAssignCampusQuerySet(models.QuerySet):
             academic_year_id=academic_year_id,
         )
 
+    def covering_date(self, day):
+        return self.filter(
+            start_date__lte=day,
+            academic_year__start_date__lte=day,
+            academic_year__end_date__gte=day,
+        ).filter(
+            models.Q(status="ACTIVE", end_date__isnull=True)
+            | models.Q(status__in=("ACTIVE", "ENDED", "TRANSFERRED"), end_date__gt=day)
+        )
+
     def current(self):
         """
         Return active campus assignments.
@@ -50,3 +60,25 @@ class StudentAssignCampusQuerySet(models.QuerySet):
         an assignment is allowed to become active.
         """
         return self.active()
+    
+    def search(self, term: str):
+        """
+        Search campus placements by student identity or campus.
+
+        Each search word must match at least one searchable field.
+        This supports full student names, campus names and combined
+        searches such as a student name followed by a campus code.
+        """
+        placements = self
+
+        for word in term.split():
+            placements = placements.filter(
+                models.Q(student__student_id__icontains=word)
+                | models.Q(student__first_name__icontains=word)
+                | models.Q(student__middle_name__icontains=word)
+                | models.Q(student__last_name__icontains=word)
+                | models.Q(campus__name__icontains=word)
+                | models.Q(campus__code__icontains=word)
+            )
+
+        return placements

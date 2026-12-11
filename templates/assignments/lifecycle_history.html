@@ -1,0 +1,60 @@
+{% load tz %}
+{% if extensions or checkouts or transfer_rows or transfer_source %}
+    <section class="dms-panel">
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Lifecycle requests and history</h2></div>
+        <ul class="list-group list-group-flush">
+            {% if transfer_source %}
+                <li class="list-group-item p-3">
+                    Transfer origin · <a href="{% url 'assignments:assignment-detail' transfer_source.pk %}">View source assignment</a>
+                </li>
+            {% endif %}
+            {% for extension in extensions %}
+                <li class="list-group-item p-3">
+                    <strong>Deadline extension · {{ extension.get_status_display }}</strong>
+                    <div>Requested deadline {{ extension.requested_check_in_deadline }}</div>
+                    {% if extension.decided_at %}<div>Decided {{ extension.decided_at|timezone:campus.timezone }}</div>{% endif %}
+                    {% if extension.status == 'PENDING' and can_view_staff_details and not actions.decide_extension %}
+                        <div class="text-muted">Awaiting manager review</div>
+                    {% endif %}
+                    {% if actions.decide_extension and extension.pk == pending_extension.pk %}
+                        <a href="{% url 'assignments:extension-decide' assignment.pk extension.pk %}">Review extension</a>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            {% for checkout in checkouts %}
+                <li class="list-group-item p-3">
+                    <strong>Checkout · {{ checkout.get_status_display }}</strong>
+                    <div>Requested departure {{ checkout.requested_checkout_date }}</div>
+                    {% if checkout.decided_at %}<div>Decided {{ checkout.decided_at|timezone:campus.timezone }}</div>{% endif %}
+                    {% if checkout.departure_verified_at %}<div>Departure verified {{ checkout.departure_verified_at|timezone:campus.timezone }}</div>{% endif %}
+                    {% if actions.decide_checkout and checkout.pk == pending_checkout.pk %}
+                        <a href="{% url 'assignments:checkout-decide' assignment.pk checkout.pk %}">Review checkout</a>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            {% for row in transfer_rows %}
+                {% with transfer=row.record bed=row.record.destination_bed %}
+                    <li class="list-group-item p-3">
+                        <strong>Transfer · {{ transfer.get_status_display }}</strong>
+                        <div>From {{ assignment.bed }} to {{ bed.room.floor.building.campus.name }} · {{ bed.room.floor.building.name }} · {{ bed }}</div>
+                        {% if transfer.requested_move_date %}<div>Requested move {{ transfer.requested_move_date }}</div>{% endif %}
+                        {% if transfer.approved_move_date %}<div>Approved move {{ transfer.approved_move_date }}</div>{% endif %}
+                        {% if transfer.status == 'PENDING' %}<div>Destination reservation awaits approval.</div>{% endif %}
+                        {% if transfer.cancellation_requested_at %}
+                            <div>Cancellation requested {{ transfer.cancellation_requested_at|timezone:campus.timezone }}</div>
+                        {% endif %}
+                        {% if row.destination %}
+                            <div><a href="{% url 'assignments:assignment-detail' row.destination.pk %}">View destination assignment</a> · {{ row.destination.get_status_display }}</div>
+                        {% endif %}
+                        <div class="d-flex flex-wrap gap-3">
+                            {% if row.actions.decide %}<a href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}">Review transfer</a>{% endif %}
+                            {% if row.actions.complete %}<a href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}">Complete transfer</a>{% endif %}
+                            {% if row.actions.request_cancellation %}<a href="{% url 'assignments:transfer-cancellation-request' assignment.pk transfer.pk %}">Request transfer cancellation</a>{% endif %}
+                            {% if row.actions.cancel %}<a href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}">Cancel transfer</a>{% endif %}
+                        </div>
+                    </li>
+                {% endwith %}
+            {% endfor %}
+        </ul>
+    </section>
+{% endif %}

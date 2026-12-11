@@ -1,0 +1,102 @@
+{% extends "layouts/workspace.html" %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% if record %}
+        {% include "includes/breadcrumbs.html" with parent_label=record parent_url=cancel_url current_label=title only %}
+    {% else %}
+        {% include "includes/breadcrumbs.html" with current_label=title only %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <header class="dms-page-header">
+        <div>
+            <h1 class="dms-page-title">{{ title }}</h1>
+            {% if description %}<p class="dms-page-description">{{ description }}</p>{% endif %}
+        </div>
+    </header>
+
+    <div class="dms-form-shell">
+        <form method="post" class="dms-panel">
+            {% csrf_token %}
+            {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+            <section class="dms-form-section" aria-label="{{ title }}">
+                {% if record %}<p class="fw-semibold">{{ record }}</p>{% endif %}
+                {% include "includes/form_errors.html" with form=form only %}
+                {% if setup %}
+                    <p>{{ existing_floors }} existing floors · {{ remaining }} remaining slots · {{ record.max_floors }} maximum</p>
+                    <p>Building default: {{ record.default_bed_configuration }}. Up to 30 new floors, 300 rooms and 1,200 beds per submission. Enter zero rooms to create floors only.</p>
+                    {{ bed_capacities|json_script:"setup-bed-capacities" }}
+                {% endif %}
+                {% if impact %}
+                    <h2 class="fs-5">Configuration impact</h2>
+                    <p>{{ impact.new_configuration }} will be the room override.</p>
+                    <p>Physical beds now: {{ impact.current_physical_bed_count }}. Target limit: {{ impact.target_bed_count }}.</p>
+                    {% if impact.requires_expansion %}
+                        <p>Missing positions within the target limit are created or restored.</p>
+                    {% elif impact.requires_reduction %}
+                        <p>The following beds will be retired and kept in the inventory history.</p>
+                        <ul>
+                            {% for bed in impact.excess_beds %}
+                                <li>{{ bed.code }} · {{ bed.get_status_display }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p>The existing bed records stay in place.</p>
+                    {% endif %}
+                    {% if impact.blocked %}
+                        <p class="alert alert-warning">Resolve reservations, checked-in stays or open holds on the affected beds before reducing capacity.</p>
+                    {% endif %}
+                    <input type="hidden" name="target_configuration" value="{{ impact.new_configuration.pk }}">
+                    <input type="hidden" name="review" value="{{ review }}">
+                {% else %}
+                    {% if form.location_enabled %}
+                        {% url 'accommodation:campus-locations' as locations_url %}
+                        <div id="campus-location" data-url="{{ locations_url }}" {% if record %}data-edit-university="{{ record.university_id }}"{% endif %}>
+                            <p id="location-status" class="small" role="status"></p>
+                            <button id="use-suggested-timezone" class="btn btn-sm btn-outline-secondary mb-3" type="button" hidden></button>
+                        </div>
+                    {% endif %}
+                    <div class="dms-form-grid">
+                        {% for field in form.visible_fields %}
+                            {% include "includes/form_field.html" with field=field only %}
+                        {% endfor %}
+                    </div>
+                    {% if setup %}
+                        <p id="setup-summary" class="fw-semibold mt-3 mb-0" data-default="{{ record.default_bed_configuration_id }}" role="status"></p>
+                    {% endif %}
+                {% endif %}
+            </section>
+
+            <div class="dms-form-actions">
+                <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+                {% if impact and not impact.blocked %}
+                    <button type="submit" class="btn btn-primary">Confirm reconfiguration</button>
+                {% elif not impact %}
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                {% endif %}
+                {% if building_create %}
+                    <button type="submit" name="continue_to_setup" value="1" class="btn btn-outline-primary">
+                        Save and set up floors and rooms
+                    </button>
+                {% endif %}
+                {% if impact %}
+                    <a href="{{ request.path }}" class="btn btn-outline-primary">Change selection</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+    {{ block.super }}
+    {% if form.location_enabled %}
+        <script src="{% static 'js/campus-location.js' %}" defer></script>
+    {% endif %}
+    {% if setup %}
+        <script src="{% static 'js/building-setup.js' %}" defer></script>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,79 @@
+<section class="dms-panel mb-3" aria-labelledby="row-heading">
+    <h2 class="h5 p-3 mb-0" id="row-heading">Import rows</h2>
+    <div class="table-responsive">
+        <table class="table dms-table mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Source row</th>
+                    <th scope="col">Institutional ID</th>
+                    <th scope="col">Outcome</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in page_obj %}
+                    <tr>
+                        <th scope="row" class="align-top">{{ row.row_number }}</th>
+                        <td class="align-top text-break">
+                            <p class="fw-semibold mb-1">
+                                {% if row.student_id %}
+                                    <a href="{% url 'profiles:student-detail' row.student_id %}">
+                                        {{ row.institutional_id }}
+                                    </a>
+                                {% elif row.staff_id %}
+                                    <a href="{% url 'profiles:staff-detail' row.staff_id %}">
+                                        {{ row.institutional_id }}
+                                    </a>
+                                {% else %}
+                                    {{ row.institutional_id|default:"Unavailable" }}
+                                {% endif %}
+                            </p>
+                            {% if row.result_message %}
+                                <p class="mb-1">{{ row.result_message }}</p>
+                            {% endif %}
+                            {% for field, errors in row.display_errors %}
+                                {% for message in errors %}
+                                    <p class="text-danger mb-1">
+                                        <strong>{{ field }}</strong> {{ message }}
+                                    </p>
+                                {% endfor %}
+                            {% endfor %}
+                            {% if row.display_values or row.plan_data or row.warnings %}
+                                <details>
+                                    <summary>Review details</summary>
+                                    {% for warning in row.warnings %}
+                                        <p class="text-muted mt-2 mb-1">{{ warning }}</p>
+                                    {% endfor %}
+                                    <dl class="mt-2">
+                                        {% for field, change in row.plan_data.profile_plan.changes.items %}
+                                            <dt>{{ field }}</dt>
+                                            <dd>{{ change.before|default_if_none:"-" }} &rarr; {{ change.after|default_if_none:"-" }}</dd>
+                                        {% endfor %}
+                                        {% if row.plan_data.academic_plan %}
+                                            <dt>Enrollment</dt>
+                                            <dd>{{ row.plan_data.academic_plan.enrollment_action }}</dd>
+                                            <dt>Campus placement</dt>
+                                            <dd>{{ row.plan_data.academic_plan.campus_action }}</dd>
+                                        {% endif %}
+                                        {% for field, value in row.display_values.items %}
+                                            <dt>{{ field }}</dt>
+                                            <dd>{{ value|default_if_none:"-" }}</dd>
+                                        {% endfor %}
+                                    </dl>
+                                </details>
+                            {% endif %}
+                        </td>
+                        <td class="align-top">
+                            {{ row.get_status_display }}
+                            {% if row.planned_action %}
+                                <span class="d-block small text-muted">
+                                    Planned {{ row.get_planned_action_display|lower }}
+                                </span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "includes/pagination.html" %}
+</section>

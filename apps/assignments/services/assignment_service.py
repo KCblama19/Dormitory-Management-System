@@ -214,8 +214,8 @@ class AssignmentService:
             not university.is_active
             or not campus.is_active
             or not building.is_active
-            or not floor.is_active
             or floor.status != Floor.FloorStatus.ACTIVE
+            or floor.is_restricted
             or bed.status != Bed.Status.AVAILABLE
         ):
             raise ConflictError("The assigned bed is unavailable for check-in.")
@@ -541,15 +541,7 @@ class AssignmentService:
             if departure_confirmed is not True:
                 raise ValidationError("Confirm physical departure before approving checkout.")
 
-            # An approved transfer may already hold a destination bed.
-            # Resolve that transfer before releasing the source independently.
-            if TransferRequest.objects.filter(
-                source_assignment_id=assignment.pk,
-                status=TransferRequest.Status.APPROVED,
-            ).exists():
-                raise ConflictError(
-                    "Resolve the approved transfer before completing checkout."
-                )
+            cls._require_no_open_transfer(assignment)
 
             assignment.status = Assignment.Status.CHECKED_OUT
             assignment.actual_check_out = now
@@ -642,14 +634,14 @@ class AssignmentService:
         )
         
     @staticmethod
-    def _require_no_approved_transfer(assignment):
-        """Prevent independent release while a transfer holds another bed."""
+    def _require_no_open_transfer(assignment):
+        """Prevent independent release while a transfer still claims a destination."""
         if TransferRequest.objects.filter(
             source_assignment_id=assignment.pk,
-            status=TransferRequest.Status.APPROVED,
+            status__in=TransferRequest.OPEN_STATUSES,
         ).exists():
             raise ConflictError(
-                "Resolve the approved transfer before releasing the assigned bed."
+                "Resolve the open transfer before releasing the assigned bed."
             )
 
     @classmethod
@@ -681,7 +673,7 @@ class AssignmentService:
                 "Confirm physical departure before terminating this assignment."
             )
 
-        cls._require_no_approved_transfer(assignment)
+        cls._require_no_open_transfer(assignment)
 
         assignment.status = Assignment.Status.TERMINATED
         assignment.terminated_by = actor

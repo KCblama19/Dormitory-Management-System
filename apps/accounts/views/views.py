@@ -11,6 +11,7 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, TemplateView
 
+from apps.accounts.dashboard import dashboard_context
 from apps.accounts.forms.login_form import LoginForm
 
 
@@ -20,6 +21,8 @@ class DashBoardView(LoginRequiredMixin, TemplateView):
     template_name = "accounts/dashboard.html"
     login_url = reverse_lazy("accounts:login")
 
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs, **dashboard_context(self.request.user))
 
 class LogInView(FormView):
     """Authenticate an activated institutional account."""

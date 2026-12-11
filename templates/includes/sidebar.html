@@ -49,6 +49,19 @@
 
         </a>
 
+        <a
+            href="{% url 'bookings:student_roommate_group_list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.roommate_groups_current %}
+                aria-current="page"
+            {% elif workspace_nav.roommate_groups_active %}
+                aria-current="location"
+            {% endif %}
+        >
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <span>Roommate groups</span>
+        </a>
+
     {% endif %}
 
 
@@ -81,6 +94,29 @@
 
     {% endif %}
 
+    {% if workspace_nav.show_campus_placements and not workspace_nav.show_students %}
+
+        <a
+            href="{% url 'profiles:campus-assignment-list' %}"
+            class="dms-nav-link"
+            {% if workspace_nav.campus_placements_current %}
+                aria-current="page"
+            {% elif workspace_nav.campus_placements_active %}
+                aria-current="location"
+            {% endif %}
+        >
+
+            <i
+                class="bi bi-geo-alt"
+                aria-hidden="true"
+            ></i>
+
+            <span>My campus placements</span>
+
+        </a>
+
+    {% endif %}
+
 </div>
 
 
@@ -94,6 +130,17 @@
             People
         </p>
 
+
+        {% if workspace_nav.show_students %}
+            <a
+                class="dms-nav-link"
+                href="{% url 'profiles:import-history' %}"
+                {% if workspace_nav.imports_active %}aria-current="location"{% endif %}
+            >
+                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
+                <span>Bulk imports</span>
+            </a>
+        {% endif %}
 
         {% if workspace_nav.show_students %}
 
@@ -166,7 +213,29 @@
 
         {% endif %}
 
+        {% if workspace_nav.show_students and workspace_nav.show_campus_placements %}
 
+            <a
+                href="{% url 'profiles:campus-assignment-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.campus_placements_current %}
+                    aria-current="page"
+                {% elif workspace_nav.campus_placements_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i
+                    class="bi bi-geo-alt"
+                    aria-hidden="true"
+                ></i>
+
+                <span>Campus placements</span>
+
+            </a>
+
+        {% endif %}
+        
         {% if workspace_nav.show_my_staff_profile %}
 
             <a
@@ -194,6 +263,26 @@
 
 {% endif %}
 
+
+{% if workspace_nav.accommodation %}
+    <section class="dms-nav-group" aria-label="Accommodation">
+        <p class="dms-nav-heading">Accommodation</p>
+        {% for link in workspace_nav.accommodation %}
+            <a
+                href="{{ link.url }}"
+                class="dms-nav-link"
+                {% if link.current %}
+                    aria-current="page"
+                {% elif link.active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi {{ link.icon }}" aria-hidden="true"></i>
+                <span>{{ link.label }}</span>
+            </a>
+        {% endfor %}
+    </section>
+{% endif %}
 
 <!-- Institutional configuration. -->
 

@@ -1,119 +1,67 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 
 {% block title %}Overview{% endblock %}
 
 {% block content %}
-
-    <!-- Page introduction -->
-
     <header class="dms-page-header">
-
-        <div>
-
-            <h1 class="dms-page-title">
-                Overview
-            </h1>
-
-            <p class="dms-page-description">
-                Manage your university housing activities from
-                your assigned workspace.
-            </p>
-
+        <div class="text-break">
+            <h1 class="dms-page-title">Overview</h1>
+            {% if dashboard_role %}
+                <p class="dms-page-description">
+                    {% if greeting_name %}Welcome, {{ greeting_name }}. {% endif %}
+                    {{ dashboard_role }}
+                    {% if dashboard_building %} · {{ dashboard_building }} · {{ dashboard_building.campus.name }}{% endif %}
+                    {% if academic_campus %} · Academic campus: {{ academic_campus.name }}{% endif %}
+                </p>
+                {% if dashboard_building %}
+                    {% get_workspace_date dashboard_building as campus_date %}
+                    <p class="small text-muted mb-0">{{ campus_date.date|date:"D, j M Y" }} · {{ campus_date.timezone }}</p>
+                {% endif %}
+            {% endif %}
         </div>
-
     </header>
 
+    {% if dashboard_role == "Student" %}
+        {% include "accounts/dashboard/student.html" %}
+    {% elif dashboard_role %}
+        {% include "accounts/dashboard/operations.html" %}
+    {% else %}
+        <section class="dms-panel mb-4" aria-labelledby="limited-heading">
+            <div class="dms-panel-body">
+                <h2 id="limited-heading" class="dms-panel-title">Limited workspace</h2>
+                <p class="mb-0">Contact your housing office if you need to activate your account, complete your profile or confirm your building assignment.</p>
+            </div>
+        </section>
+    {% endif %}
 
-    {% comment %}
-        I display verified account information at this stage.
-
-        Operational metrics, review queues and role-specific
-        dashboard content will be introduced once their
-        corresponding modules have been integrated.
-    {% endcomment %}
-
-    <section
-        class="bg-white border rounded-3"
-        aria-labelledby="account-overview-heading"
-    >
-
-        <div class="p-4 border-bottom">
-
-            <h2
-                class="h5 mb-1"
-                id="account-overview-heading"
-            >
-                Account overview
-            </h2>
-
-            <p class="text-muted mb-0">
-                Your institutional identity and account status.
-            </p>
-
-        </div>
-
-        <div class="p-4">
-
-            <dl class="row g-4 mb-0">
-
-                <div class="col-sm-6 col-xl-3">
-
-                    <dt class="small text-muted fw-medium mb-1">
-                        Account type
-                    </dt>
-
-                    <dd class="fw-semibold mb-0">
-                        {{ request.user.get_account_type_display }}
-                    </dd>
-
+    <section class="dms-panel" aria-labelledby="account-overview-heading">
+        <div class="dms-panel-body">
+            <h2 id="account-overview-heading" class="dms-panel-title mb-3">Account overview</h2>
+            <dl class="row g-3 small mb-0">
+                <div class="col-6 col-xl-3">
+                    <dt>Account type</dt>
+                    <dd class="mb-0">{{ request.user.get_account_type_display }}</dd>
                 </div>
-
-                <div class="col-sm-6 col-xl-3">
-
-                    <dt class="small text-muted fw-medium mb-1">
-                        Account identifier
-                    </dt>
-
-                    <dd class="fw-semibold text-break mb-0">
-                        {{ request.user.primary_identifier }}
-                    </dd>
-
-                </div>
-
-                <div class="col-sm-6 col-xl-3">
-
-                    <dt class="small text-muted fw-medium mb-1">
-                        Account status
-                    </dt>
-
-                    <dd class="fw-semibold mb-0">
-                        {{ request.user.get_accountStatus_display }}
-                    </dd>
-
-                </div>
-
-                <div class="col-sm-6 col-xl-3">
-
-                    <dt class="small text-muted fw-medium mb-1">
-                        Account activation
-                    </dt>
-
-                    <dd class="fw-semibold mb-0">
-
-                        {% if request.user.is_claimed %}
-                            Claimed
+                <div class="col-6 col-xl-3">
+                    <dt>Account identifier</dt>
+                    <dd class="text-break mb-0">
+                        {% if request.user.is_student or request.user.is_staff_member %}
+                            {% firstof request.user.student.student_id request.user.staff_profile.staff_id "Profile identifier unavailable" %}
                         {% else %}
-                            Not claimed
+                            {{ request.user.primary_identifier }}
                         {% endif %}
-
                     </dd>
-
                 </div>
-
+                <div class="col-6 col-xl-3">
+                    <dt>Account status</dt>
+                    <dd class="mb-0">{{ request.user.get_accountStatus_display }}</dd>
+                </div>
+                <div class="col-6 col-xl-3">
+                    <dt>Account activation</dt>
+                    <dd class="mb-0">{{ request.user.is_claimed|yesno:"Claimed,Not claimed" }}</dd>
+                </div>
             </dl>
-
         </div>
-
     </section>
-
 {% endblock %}
