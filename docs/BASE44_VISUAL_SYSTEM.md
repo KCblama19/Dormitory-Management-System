@@ -81,3 +81,9 @@ The rendered evidence uses a loopback-only PostgreSQL 18 database and fictional 
 | Authentication and feedback | Chrome exercised invalid sign-in, the three successful activation stages, password mismatch and secret clearing, success redirect, logout, long-form campus errors and protected university deletion. It verified lower-left placement, dismissal, and success expiry after releasing focus |
 
 Headless screenshots show the native closed field and focus. The operating system's open select menu is outside the page capture. Timezone searches cover the IANA city and country data plus the locality aliases described above. Individual campus geography queries provide aliases for the selected region. Long names remain fully available in the native menu when a closed control has limited width.
+
+## V3 role dashboards
+
+Dashboard composition follows available workspace width. Wide layouts use a broad panel beside a narrower action or work column. Smaller layouts stack the panels in reading order. Student and staff summary rows use four columns at wide widths and a two-column grid on phones. Operational dashboards share labelled queue rows, panel headers and text-labelled occupancy ratios. Independent inventory counts retain their own labels because their definitions can overlap.
+
+The student dashboard uses one primary action, a current accommodation panel, four metrics and a next-steps panel. Administrator, manager and staff compositions adapt the same components to institutional capacity, management decisions and desk work. See [role dashboard design and verification](V3_DASHBOARD_DESIGN.md).

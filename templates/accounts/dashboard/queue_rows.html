@@ -1,0 +1,5 @@
+<ul class="list-unstyled mb-0">
+    {% for item in items %}
+        <li><a class="dms-dashboard-queue" href="{{ item.url }}"><span>{{ item.label }}</span><strong>{{ item.count }}</strong></a></li>
+    {% endfor %}
+</ul>

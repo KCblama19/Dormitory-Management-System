@@ -1,0 +1,14 @@
+<section class="dms-panel" aria-labelledby="{{ scope }}-occupancy-heading">
+    <div class="dms-panel-body">
+        <h2 id="{{ scope }}-occupancy-heading" class="dms-panel-title mb-1">{{ title }}</h2>
+        <p class="small text-muted mb-3">Occupied / physical beds · First five {{ scope }} with bed records, by name</p>
+        <ul class="list-unstyled dms-dashboard-stack mb-0">
+            {% for row in rows %}
+                <li>{% include "accounts/dashboard/utilization.html" with label=row.scope_name physical=row.physical occupied=row.occupied only %}</li>
+            {% empty %}
+                <li class="text-muted">No bed records in this scope.</li>
+            {% endfor %}
+        </ul>
+    </div>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{{ directory_url }}">{{ directory_label }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+</section>

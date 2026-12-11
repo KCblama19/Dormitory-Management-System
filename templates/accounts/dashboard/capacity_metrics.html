@@ -2,19 +2,19 @@
     <h2 class="visually-hidden">Capacity and current work</h2>
     <div class="dms-kpis dms-admin-kpis">
         {% include "includes/metric.html" with label="Physical beds" value=bed_metrics.physical detail="Non-retired bed records" icon="bi-inboxes" only %}
-        {% widthratio bed_metrics.occupied bed_metrics.physical 100 as occupancy %}
-        {% with percentage=occupancy|add:"%" %}
-            {% include "includes/metric.html" with label="Occupancy" value=percentage detail="Occupied / physical beds" icon="bi-percent" tone="info" only %}
-        {% endwith %}
+        {% if bed_metrics.physical %}
+            {% widthratio bed_metrics.occupied bed_metrics.physical 100 as occupancy %}
+            {% with percentage=occupancy|add:"%" %}
+                {% include "includes/metric.html" with label="Occupancy" value=percentage detail="Occupied / physical beds" icon="bi-percent" tone="info" only %}
+            {% endwith %}
+        {% else %}
+            {% include "includes/metric.html" with label="Occupancy" value=None detail="No physical beds" icon="bi-percent" tone="info" only %}
+        {% endif %}
         {% include "includes/metric.html" with label="Pending approvals" value=review.count detail="Bookings awaiting review" icon="bi-clipboard-check" tone="warning" only %}
         {% include "includes/metric.html" with label="Arrival reservations" value=arrivals.count detail="Through grace deadline" icon="bi-calendar-check" tone="success" only %}
         {% include "includes/metric.html" with label="Open transfers" value=transfers.count detail="Transfers in progress" icon="bi-arrow-left-right" tone="danger" only %}
     </div>
 {% endwith %}
 <div class="dms-kpis dms-kpis-compact" aria-label="Bed commitments and availability">
-    {% include "includes/metric.html" with label="Uncommitted availability" value=bed_metrics.uncommitted tone="success" only %}
-    {% include "includes/metric.html" with label="Open booking holds" value=bed_metrics.held tone="warning" only %}
-    {% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" only %}
-    {% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" only %}
-    {% include "includes/metric.html" with label="Maintenance" value=bed_metrics.maintenance tone="neutral" only %}
+    {% include "accounts/dashboard/inventory_metrics.html" %}
 </div>

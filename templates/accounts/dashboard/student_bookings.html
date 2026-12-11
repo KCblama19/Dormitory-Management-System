@@ -21,9 +21,10 @@
                                 {% if booking.expires_at > snapshot_at %}
                                     <a href="{% url 'bookings:student_booking_invitation' booking.pk %}">Respond to invitation for {{ booking.room }}</a>
                                 {% endif %}
-                            {% elif section == "invitations" and booking.my_consent == "ACCEPTED" %}
-                                <div class="small">You accepted this invitation.</div>
                             {% endif %}
+                        {% endif %}
+                        {% if section == "invitations" and booking.my_consent == "ACCEPTED" %}
+                            <div class="small">You accepted this invitation.</div>
                         {% endif %}
                     </li>
                 {% endwith %}

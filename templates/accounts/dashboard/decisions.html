@@ -1,0 +1,19 @@
+<section class="dms-panel" aria-labelledby="decision-heading">
+    <div class="dms-panel-header">
+        <h2 id="decision-heading" class="dms-panel-title mb-0">
+            <i class="bi bi-clipboard-check text-muted me-1" aria-hidden="true"></i>
+            {% if manager %}Needs your decision{% elif administrator %}Institution-wide queues{% else %}Booking and allocation work{% endif %}
+        </h2>
+    </div>
+    {% if administrator %}
+        <p class="dms-panel-body pb-2 small text-muted mb-0">Choose a building to open its booking queue.</p>
+    {% elif not manager %}
+        <p class="dms-panel-body pb-2 small text-muted mb-0">Prepare eligible allocations here. Review and confirmation are handled by building managers.</p>
+    {% endif %}
+    {% if administrator or manager %}
+        {% if not decision_queues.0.count %}
+            <p class="dms-panel-body pb-2 pt-2 small text-muted mb-0">No bookings awaiting review.</p>
+        {% endif %}
+    {% endif %}
+    {% include "accounts/dashboard/queue_rows.html" with items=decision_queues only %}
+</section>

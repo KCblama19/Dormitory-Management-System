@@ -182,3 +182,7 @@ The table lists every repository template and its direct component usages. Paren
 | `university/form_dialog.html` | Dialog |
 | `university/form_fields.html` | Form, Errors, Timezone |
 | `university/list.html` | Header, Panel, Filter, Table, Status, Action, Form, Empty |
+
+## V3 dashboard adoption
+
+All four roles compose the existing shared metric, panel, button, status and navigation styles. `capacity_metrics.html` serves administrator and manager. `inventory_metrics.html` also serves the staff inventory panel. `queue_rows.html` and `utilization.html` serve role-appropriate work lists and labelled occupancy values. Dashboard grid and row layout lives in `workspace.css`. The [role dashboard design record](V3_DASHBOARD_DESIGN.md) documents scope and coverage.

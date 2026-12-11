@@ -1,0 +1,5 @@
+{% include "includes/metric.html" with label="Uncommitted availability" value=bed_metrics.uncommitted tone="success" only %}
+{% include "includes/metric.html" with label="Open booking holds" value=bed_metrics.held tone="warning" only %}
+{% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" only %}
+{% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" only %}
+{% include "includes/metric.html" with label="Maintenance" value=bed_metrics.maintenance tone="neutral" only %}

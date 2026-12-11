@@ -1,38 +1,32 @@
-{% if administrator %}
-    {% include "accounts/dashboard/admin_metrics.html" %}
-    <div class="dms-admin-detail">
-        <div>
-            {% include "accounts/dashboard/bed_inventory.html" %}
-            {% include "accounts/dashboard/booking_queues.html" %}
-        </div>
-        <div>
-            {% with review=decision_queues.0 %}
-                <section class="dms-panel dms-admin-approvals" aria-labelledby="admin-approvals-heading">
-                    <header class="dms-panel-header dms-admin-panel-heading">
-                        <h2 id="admin-approvals-heading" class="dms-panel-title">
-                            <i class="bi bi-clipboard text-muted me-1" aria-hidden="true"></i> Pending approvals
-                        </h2>
-                        <span class="dms-status" data-tone="warning">{{ review.count }} open</span>
-                    </header>
-                    <p class="dms-panel-body mb-0 text-muted">
-                        {% if review.count %}Bookings awaiting review across all buildings.
-                        {% else %}<i class="bi bi-check-circle text-success me-1" aria-hidden="true"></i> No approvals waiting.{% endif %}
-                    </p>
-                    <a class="dms-panel-footer dms-admin-panel-link" href="{{ review.url }}">
-                        Review booking queue <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                    </a>
-                </section>
-            {% endwith %}
+{% if administrator or manager %}
+    {% include "accounts/dashboard/capacity_metrics.html" %}
+    <div class="dms-dashboard-split dms-dashboard-capacity-layout mb-3">
+        {% include "accounts/dashboard/bed_inventory.html" %}
+        <div class="dms-dashboard-stack dms-dashboard-work">
+            {% include "accounts/dashboard/decisions.html" %}
             {% include "accounts/dashboard/assignment_work.html" %}
         </div>
+        {% include "accounts/dashboard/booking_queues.html" %}
     </div>
 {% else %}
-    {% include "accounts/dashboard/assignment_work.html" %}
-    {% include "accounts/dashboard/booking_queues.html" %}
-    {% include "accounts/dashboard/bed_inventory.html" %}
+    {% include "accounts/dashboard/staff_metrics.html" %}
+    <div class="dms-dashboard-split dms-dashboard-desk mb-3">
+        {% include "accounts/dashboard/assignment_work.html" %}
+        {% include "accounts/dashboard/decisions.html" %}
+    </div>
+    <div class="dms-dashboard-pair dms-dashboard-desk mb-3">
+        {% include "accounts/dashboard/booking_queues.html" %}
+        {% include "accounts/dashboard/bed_inventory.html" %}
+    </div>
 {% endif %}
 
 {% if administrator %}
+    {% url 'accommodation:campus-list' as campus_directory %}
+    {% url 'accommodation:building-list' as building_directory %}
+    <div class="dms-dashboard-pair mb-3">
+        {% include "accounts/dashboard/occupancy_comparison.html" with scope="campuses" title="Occupancy by campus" rows=campus_occupancy directory_url=campus_directory directory_label="Campus directory" only %}
+        {% include "accounts/dashboard/occupancy_comparison.html" with scope="buildings" title="Building utilization" rows=building_occupancy directory_url=building_directory directory_label="Building directory" only %}
+    </div>
     <section class="dms-panel mb-4" aria-labelledby="institution-heading">
         <div class="dms-panel-body">
             <h2 id="institution-heading" class="dms-panel-title mb-2">Institution totals</h2>
