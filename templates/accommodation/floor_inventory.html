@@ -1,0 +1,41 @@
+<div class="dms-floor-inventory">
+    <p class="small text-muted mb-2">Inventory view, not a physical floor plan. Refresh for current states.</p>
+    {% if page %}
+        <ul class="dms-inventory-legend list-unstyled mb-3" aria-label="Bed state legend">
+            {% for label, tone in legend %}
+                <li>{% include "includes/status.html" with label=label tone=tone only %}</li>
+            {% endfor %}
+        </ul>
+        <div class="dms-inventory-rooms">
+            {% for room in page %}
+                <section class="dms-inventory-room" aria-labelledby="inventory-room-{{ room.pk }}">
+                    <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
+                        <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
+                    </h3>
+                    <p class="small text-muted mb-2">
+                        {{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical
+                    </p>
+                    {% if room.inventory_beds %}
+                        <ul class="dms-inventory-beds list-unstyled mb-0">
+                            {% for bed in room.inventory_beds %}
+                                <li>
+                                    <a class="dms-inventory-bed" href="{% url 'accommodation:bed-detail' bed.pk %}">
+                                        <span class="visually-hidden">{{ room.full_code }} </span>
+                                        <strong>Bed {{ bed.position }}</strong>
+                                        {% include "includes/status.html" with label=bed.state_label tone=bed.state_tone only %}
+                                        {% if bed.status != "AVAILABLE" %}<span class="small text-muted">{{ bed.get_status_display }}</span>{% endif %}
+                                        <span class="visually-hidden">Condition {{ bed.get_status_display }}{% if bed.occupied %}, checked in{% endif %}{% if bed.reserved %}, reservation{% endif %}{% if bed.held %}, open hold{% endif %}</span>
+                                    </a>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="small text-muted mb-0">No bed records.</p>
+                    {% endif %}
+                </section>
+            {% endfor %}
+        </div>
+    {% else %}
+        {% include "includes/empty_state.html" with title="No rooms on this floor" icon="bi-door-open" only %}
+    {% endif %}
+</div>

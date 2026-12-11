@@ -199,3 +199,17 @@ The table lists every repository template and its direct component usages. Paren
 ## V3 dashboard adoption
 
 All four roles compose the existing shared metric, panel, button, status and navigation styles. `capacity_metrics.html` serves administrator and manager. `inventory_metrics.html` also serves the staff inventory panel. `queue_rows.html` and `utilization.html` serve role-appropriate work lists and labelled occupancy values. Dashboard grid and row layout lives in `workspace.css`. The [role dashboard design record](V3_DASHBOARD_DESIGN.md) documents scope and coverage.
+
+## V5 accommodation adoption
+
+| Shared component | V5 consumers |
+| --- | --- |
+| Directory panel, filter, count and page controls | Campus, building, floor, room, bed and bed configuration directories |
+| Record action, linked identity and contextual breadcrumbs | Accommodation directories and detail pages |
+| Workspace form dialog, host, inline errors and Save | Campus, building and floor create/edit, room create, bed create/position, and configuration create/edit |
+| Timezone picker, campus geography and native form fields | Campus modal and standalone form |
+| Fact fields, panels and status badges | Accommodation detail pages, room and bed inventory, setup and review |
+| Paginated related inventory | Campus buildings, building floors, floor room overview/table, and room beds |
+| Dedicated workflow form with shared feedback | Building setup, floor room generation, room impact review and protected operations |
+
+University keeps its existing directory, campus link and protected operation components. The previous template inventory describes adoption at the earlier checkpoint. See [route and verification coverage](V5_ACCOMMODATION_DESIGN.md).

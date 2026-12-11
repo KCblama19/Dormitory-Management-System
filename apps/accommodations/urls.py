@@ -61,6 +61,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **campus_views,
             title="Add campus",
+            dialog_enabled=True,
             form_class=CampusForm,
             service=CampusService.create_campus,
             submit_label="Add campus",
@@ -74,6 +75,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **campus_views,
             title="Edit campus",
+            dialog_enabled=True,
             form_class=CampusForm,
             service=CampusService.update_campus,
             policy=Policy.can_update_campus,
@@ -125,6 +127,7 @@ urlpatterns = [
         BuildingCreateView.as_view(
             **building_views,
             title="Add building",
+            dialog_enabled=True,
             form_class=BuildingForm,
             service=BuildingService.create_building,
             submit_label="Add building",
@@ -139,6 +142,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **building_views,
             title="Edit building",
+            dialog_enabled=True,
             form_class=BuildingForm,
             service=BuildingService.update_building,
             policy=Policy.can_update_building,
@@ -175,6 +179,7 @@ urlpatterns = [
             **floor_views,
             parent_field="building",
             parent_model=Building,
+            search_fields=("floor_number",),
         ),
         name="floor-list",
     ),
@@ -188,6 +193,7 @@ urlpatterns = [
         CreateChildView.as_view(
             **floor_views,
             title="Add floor",
+            dialog_enabled=True,
             form_class=CreateFloorForm,
             service=FloorService.create_floor,
             submit_label="Add floor",
@@ -200,6 +206,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **floor_views,
             title="Edit floor",
+            dialog_enabled=True,
             form_class=FloorForm,
             service=FloorService.update_floor,
             policy=Policy.can_update_floor,
@@ -293,6 +300,7 @@ urlpatterns = [
             **room_views,
             parent_field="floor",
             parent_model=Floor,
+            search_fields=("position", "floor__building__code"),
         ),
         name="room-list",
     ),
@@ -306,6 +314,7 @@ urlpatterns = [
         CreateRoomView.as_view(
             **room_views,
             title="Add room",
+            dialog_enabled=True,
             form_class=CreateRoomForm,
             service=RoomService.create_room,
             submit_label="Add room",
@@ -359,6 +368,7 @@ urlpatterns = [
             **bed_views,
             parent_field="room",
             parent_model=Room,
+            search_fields=("position", "room__floor__building__code"),
         ),
         name="bed-list",
     ),
@@ -372,6 +382,7 @@ urlpatterns = [
         CreateBedView.as_view(
             **bed_views,
             title="Add bed",
+            dialog_enabled=True,
             form_class=CreateBedForm,
             service=BedService.create_bed,
             submit_label="Add bed",
@@ -385,6 +396,7 @@ urlpatterns = [
         BedPositionView.as_view(
             **bed_views,
             title="Edit bed position",
+            dialog_enabled=True,
             policy=Policy.can_change_bed_position,
             service=BedService.update_bed_position,
             record_arg="bed",
@@ -455,6 +467,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **bed_configuration_views,
             title="Add bed configuration",
+            dialog_enabled=True,
             form_class=BedConfigurationForm,
             service=BedConfigurationService.create_configuration,
             submit_label="Add bed configuration",
@@ -467,6 +480,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **bed_configuration_views,
             title="Edit bed configuration",
+            dialog_enabled=True,
             form_class=BedConfigurationForm,
             service=BedConfigurationService.update_configuration,
             policy=Policy.can_update_bed_configuration,

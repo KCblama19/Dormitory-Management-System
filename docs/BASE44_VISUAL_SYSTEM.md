@@ -97,3 +97,7 @@ Headless screenshots show the native closed field and focus. The operating syste
 Dashboard composition follows available workspace width. Wide layouts use a broad panel beside a narrower action or work column. Smaller layouts stack the panels in reading order. Student and staff summary rows use four columns at wide widths and a two-column grid on phones. Operational dashboards share labelled queue rows, panel headers and text-labelled occupancy ratios. Independent inventory counts retain their own labels because their definitions can overlap.
 
 The student dashboard uses one primary action, a current accommodation panel, four metrics and a next-steps panel. Administrator, manager and staff compositions adapt the same components to institutional capacity, management decisions and desk work. See [role dashboard design and verification](V3_DASHBOARD_DESIGN.md).
+
+## V5 accommodation hierarchy
+
+The joined directory and ordinary form dialog extend to accommodation. Record details group overview, configuration and operational facts with authorized actions and parent or child links. Floor detail adds responsive room cards with text-labelled bed states and preserves the paginated room table. Campus forms in either presentation use the same geography and native IANA timezone controls. Dedicated inventory workflows show inheritance, limits, estimates and signed impact. See the [V5 accommodation design and evidence](V5_ACCOMMODATION_DESIGN.md).

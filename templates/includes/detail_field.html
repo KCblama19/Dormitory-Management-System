@@ -12,7 +12,7 @@
     </dt>
 
     <dd class="fw-medium text-break mb-0">
-        {{ value|default_if_none:""|default:"Not recorded" }}
+        {% if value == "" or value is None %}Not recorded{% else %}{{ value }}{% endif %}
     </dd>
 
 </div>

@@ -3,7 +3,7 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block workspace_breadcrumbs %}
-    {% include "includes/breadcrumbs.html" with current_label=title only %}
+    {% include "includes/breadcrumbs.html" with parent_url=parent_url parent_label=parent current_label=title only %}
 {% endblock %}
 
 {% block content %}
@@ -11,38 +11,45 @@
         <div>
             <h1 class="dms-page-title">{{ title }}</h1>
             {% if parent %}
-                <p class="dms-page-description">{{ parent }}</p>
+                <p class="dms-page-description">Inventory for <a href="{{ parent_url }}">{{ parent }}</a>.</p>
+            {% else %}
+                <p class="dms-page-description">Browse {{ title|lower }} within your workspace.</p>
             {% endif %}
         </div>
         {% if create_url %}
             <div class="dms-page-actions">
-                <a href="{{ create_url }}" class="btn btn-primary">
+                <a href="{{ create_url }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog" aria-label="Add {{ label }}">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
-                    Add {{ label }}
+                    Add
                 </a>
             </div>
         {% endif %}
     </header>
 
-    <section class="dms-panel" aria-label="{{ title }} directory">
+    <section class="dms-panel dms-directory-panel" aria-label="{{ title }} directory">
         {% if filters.fields %}
             <form method="get" class="dms-filter-bar">
+                {% if filters.q %}
+                    {% include "includes/form_field.html" with field=filters.q search=True only %}
+                {% endif %}
                 {% for field in filters %}
-                    {% if field.name == "q" %}
-                        {% include "includes/form_field.html" with field=field search=True only %}
-                    {% else %}
+                    {% if field.name != "q" %}
                         {% include "includes/form_field.html" with field=field only %}
                     {% endif %}
                 {% endfor %}
                 <div class="dms-filter-actions">
-                    <button type="submit" class="btn btn-outline-primary">Filter</button>
+                    <button type="submit" class="btn btn-outline-primary">Apply</button>
                     {% if request.GET %}
-                        <a href="{{ request.path }}" class="btn btn-outline-secondary">Clear</a>
+                        <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset</a>
                     {% endif %}
                 </div>
             </form>
         {% endif %}
         {% include "accommodation/records_table.html" with page=page_obj %}
         {% include "includes/pagination.html" %}
+        {% if not page_obj.has_other_pages and page_obj %}
+            <div class="dms-pagination"><span class="dms-pagination-summary">{{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}</span></div>
+        {% endif %}
     </section>
+    {% include "includes/workspace_form_host.html" %}
 {% endblock %}

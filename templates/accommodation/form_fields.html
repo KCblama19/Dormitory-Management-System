@@ -1,0 +1,18 @@
+{% if not workflow %}
+    {% if record %}<p class="text-muted">{{ record }}</p>{% endif %}
+    {% include "includes/form_errors.html" with form=form only %}
+{% endif %}
+{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+{% if form.location_enabled %}
+    {% url 'accommodation:campus-locations' as locations_url %}
+    <div data-campus-location data-url="{{ locations_url }}" data-prefix="{{ form.prefix|default_if_none:'' }}"
+         {% if record %}data-edit-university="{{ record.university_id }}"{% endif %}>
+        <p data-location-status class="small" role="status"></p>
+        <button data-use-suggested-timezone class="btn btn-sm btn-outline-secondary mb-3" type="button" hidden></button>
+    </div>
+{% endif %}
+<div class="dms-form-grid">
+    {% for field in form.visible_fields %}
+        {% include "includes/form_field.html" with field=field only %}
+    {% endfor %}
+</div>

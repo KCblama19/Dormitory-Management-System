@@ -82,7 +82,12 @@ class BuildingSetupView(RecordFormView):
     def render_form(self, form, **extra):
         return super().render_form(
             form, setup=True, existing_floors=len(self.inventory), remaining=self.remaining,
-            bed_capacities=self.configurations, **extra,
+            bed_capacities=self.configurations,
+            setup_limits={
+                "floors": BuildingSetupService.MAX_FLOORS, "rooms": BuildingSetupService.MAX_ROOMS,
+                "beds": BuildingSetupService.MAX_BEDS, "remaining": self.remaining,
+            },
+            **extra,
         )
 
     def save(self, form):

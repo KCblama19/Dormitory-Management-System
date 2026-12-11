@@ -16,7 +16,10 @@
             {% endif %}
         </div>
         <div class="dms-page-actions flex-wrap">
-            {% for url, label, confirmation in actions %}
+            {% if children.view %}
+                <a class="btn btn-outline-secondary" href="#child-records">Room inventory</a>
+            {% endif %}
+            {% for url, label, confirmation, dialog in actions %}
                 {% if confirmation %}
                     <a
                         href="{{ url }}"
@@ -27,13 +30,16 @@
                         {{ label }}
                     </a>
                 {% else %}
-                    <a href="{{ url }}" class="btn btn-outline-secondary">{{ label }}</a>
+                    <a href="{{ url }}" class="btn {% if dialog %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+                       {% if dialog %}data-workspace-dialog aria-haspopup="dialog" aria-label="{{ label }}"{% endif %}>
+                        {% if dialog %}<i class="bi bi-pencil" aria-hidden="true"></i> Edit{% else %}{{ label }}{% endif %}
+                    </a>
                 {% endif %}
             {% endfor %}
         </div>
     </header>
 
-    {% for url, label, confirmation in actions %}
+    {% for url, label, confirmation, dialog in actions %}
         {% if confirmation %}
             <div
                 class="modal fade"
@@ -69,37 +75,51 @@
         {% endif %}
     {% endfor %}
 
-    <section class="dms-panel mb-4" aria-labelledby="record-details">
-        <div class="dms-panel-header">
-            <h2 class="dms-panel-title" id="record-details">Record details</h2>
-        </div>
-        <dl class="row g-3 p-3 mb-0">
-            {% for label, value in facts %}
-                {% include "includes/detail_field.html" with label=label value=value only %}
-            {% endfor %}
-        </dl>
-    </section>
+    <div class="dms-accommodation-facts mb-4">
+        {% for group, facts in fact_groups %}
+            <section class="dms-panel" aria-labelledby="record-details-{{ forloop.counter }}">
+                <div class="dms-panel-header">
+                    <h2 class="dms-panel-title" id="record-details-{{ forloop.counter }}">{{ group }}</h2>
+                </div>
+                <dl class="row g-3 p-3 mb-0">
+                    {% for label, value in facts %}
+                        {% include "includes/detail_field.html" with label=label value=value only %}
+                    {% endfor %}
+                </dl>
+            </section>
+        {% endfor %}
+    </div>
 
     {% if children %}
         <section class="dms-panel" aria-labelledby="child-records">
             <div class="dms-panel-header flex-wrap gap-2">
-                <h2 class="dms-panel-title" id="child-records">{{ children.label }}</h2>
+                <h2 class="dms-panel-title" id="child-records">{{ children.label }} <span class="text-muted small">({{ children.page.paginator.count }})</span></h2>
                 <div class="d-flex flex-wrap gap-2">
                     <a href="{{ children.directory }}" class="btn btn-outline-secondary">Browse {{ children.label|lower }}</a>
                     {% if children.extra %}
                         <a href="{{ children.extra }}" class="btn btn-outline-primary">Generate rooms</a>
                     {% endif %}
                     {% if children.create %}
-                        <a href="{{ children.create }}" class="btn btn-primary">{{ children.create_label }}</a>
+                        <a href="{{ children.create }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog"
+                           aria-label="{{ children.create_label }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</a>
                     {% endif %}
                 </div>
             </div>
-            {% if children.route == "bed" %}
-                {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route show_commitments=True %}
+            {% if children.view %}
+                <nav class="dms-inventory-switch" aria-label="Room inventory view">
+                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='grid' %}"
+                       {% if children.view == 'grid' %}aria-current="page"{% endif %}>Room and bed overview</a>
+                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='table' %}"
+                       {% if children.view == 'table' %}aria-current="page"{% endif %}>Room table</a>
+                </nav>
+            {% endif %}
+            {% if children.view == "grid" %}
+                {% include "accommodation/floor_inventory.html" with page=children.page %}
             {% else %}
                 {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route %}
             {% endif %}
             {% include "includes/pagination.html" with page_obj=children.page %}
         </section>
     {% endif %}
+    {% include "includes/workspace_form_host.html" %}
 {% endblock %}

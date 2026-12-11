@@ -1177,3 +1177,68 @@ select[data-timezone-picker][hidden] { display: none; }
 }
 .dms-filter-bar > .dms-filter-quiet-label { flex-basis: 135px; }
 .dms-feedback .btn-close[hidden] { display: none; }
+.dms-accommodation-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 1rem;
+}
+
+.dms-inventory-switch,
+.dms-inventory-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.dms-inventory-switch,
+.dms-floor-inventory {
+    padding: .85rem 1rem;
+}
+
+.dms-inventory-switch .btn[aria-current="page"] {
+    color: var(--dms-primary);
+    background: var(--dms-primary-soft);
+    border-color: currentColor;
+}
+
+.dms-inventory-rooms,
+.dms-inventory-beds {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: .75rem;
+}
+
+.dms-inventory-room,
+.dms-inventory-bed {
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+    padding: .75rem;
+}
+
+.dms-inventory-beds {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: .4rem;
+}
+
+.dms-inventory-bed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    font-size: .8125rem;
+}
+
+
+.dms-record-dialog .dms-dialog-wide { --bs-modal-width: 740px; }
+
+.dms-accommodation-workflow {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+}
+
+@media (min-width: 992px) {
+    .dms-accommodation-workflow { grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); }
+}

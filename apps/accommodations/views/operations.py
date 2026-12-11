@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import messages
 from django.core import signing
+from django.db.models import Count
 from django.shortcuts import redirect
 
 from apps.accommodations.forms.bed_forms import UpdateBedPositionForm
@@ -47,7 +48,28 @@ class GenerateRoomsForm(CreateRoomForm):
 
 class GenerateRoomsView(CreateRoomView):
     form_class = GenerateRoomsForm
-    description = "Each room receives physical beds from its effective configuration."
+    description = "Create new rooms and their beds together."
+    submit_label = "Generate rooms"
+
+    def render_form(self, form, **extra):
+        floors = form.fields["floor"].queryset.select_related(
+            "bed_configuration_override", "building__default_bed_configuration",
+        ).annotate(room_count=Count("rooms"))
+        floor_plans = {}
+        for floor in floors:
+            configuration = floor.effective_bed_configuration
+            floor_plans[floor.pk] = {
+                "remaining": (None if floor.max_rooms_per_floor is None
+                              else max(0, floor.max_rooms_per_floor - floor.room_count)),
+                "configuration": str(configuration),
+                "beds": configuration.bed_count,
+                "source": "Floor override" if floor.bed_configuration_override_id else "Building default",
+            }
+        return super().render_form(
+            form, generation=True, floor_plans=floor_plans,
+            bed_capacities=dict(form.fields["bed_configuration_override"].queryset.values_list("pk", "bed_count")),
+            generation_limit=RoomService.MAX_ROOMS_PER_REQUEST, **extra,
+        )
 
     def save(self, form):
         rooms = RoomService.generate_rooms(actor=self.request.user, **form.cleaned_data)
@@ -105,6 +127,19 @@ class ReconfigureRoomView(RecordFormView):
         form = super().get_form(data)
         form.fields.pop("room")
         return form
+
+    def render_form(self, form, **extra):
+        room = self.obj
+        return super().render_form(
+            form,
+            configuration_chain=(
+                ("Building default", room.building.default_bed_configuration),
+                ("Floor override", room.floor.bed_configuration_override),
+                ("Room override", room.bed_configuration_override),
+                ("Effective configuration", room.effective_bed_configuration),
+            ),
+            **extra,
+        )
 
     def save(self, form):
         actor = self.request.user
