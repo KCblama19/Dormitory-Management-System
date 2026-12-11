@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from django import forms
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
@@ -20,16 +22,23 @@ from apps.assignments.views.views import AssignmentServiceFormView
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q
 from django.views.generic import DetailView, ListView
 
 from apps.assignments.models import AllocationRequest, AllocationRequestMember
+from apps.assignments.presentation import BuildingChoiceField, scoped_building_labels, student_search
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.forms import StyledFormMixin
 
 
 class AllocationFilters(StyledFormMixin, forms.Form):
-    building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False)
+    q = forms.CharField(label="Search", max_length=100, required=False, widget=forms.TextInput(
+        attrs={"type": "search", "placeholder": "Student name, ID or full request ID"},
+    ))
+    building = BuildingChoiceField(queryset=Building.objects.none(), required=False, empty_label="All buildings")
+    request_type = forms.ChoiceField(
+        label="Type", required=False, choices=[("", "All types"), *AllocationRequest.RequestType.choices],
+    )
     source = forms.ChoiceField(required=False, choices=[("", "All sources"), *AllocationRequest.Source.choices])
     allocation_strategy = forms.ChoiceField(
         label="Strategy", required=False, choices=[("", "All strategies"), *AllocationRequest.AllocationStrategy.choices],
@@ -90,13 +99,28 @@ class AllocationRequestListView(
 
         filters = AllocationFilters(self.request.GET)
         actor = self.request.user
-        buildings = Building.objects.all()
+        buildings = Building.objects.select_related("campus").order_by("name", "campus__name", "pk")
         if not AllocationPolicy.is_global_admin(actor):
             buildings = buildings.filter(pk=AllocationPolicy.managed_building(actor).pk)
-        filters.fields["building"].queryset = buildings
+        filters.fields["building"].queryset = scoped_building_labels(buildings)
         self.filters = filters
         if filters.is_valid():
-            requests = requests.filter(**{key: value for key, value in filters.cleaned_data.items() if value})
+            search = filters.cleaned_data["q"]
+            requests = requests.filter(**{
+                key: value for key, value in filters.cleaned_data.items() if key != "q" and value
+            })
+            if search:
+                matching_members = AllocationRequestMember.objects.filter(
+                    allocation_request_id=OuterRef("pk"),
+                ).filter(student_search(search, "student__"))
+                match = Q(Exists(matching_members))
+                try:
+                    request_id = UUID(search.removeprefix("#"))
+                except ValueError:
+                    pass
+                else:
+                    match |= Q(pk=request_id)
+                requests = requests.filter(match)
         else:
             requests = requests.none()
 
@@ -143,7 +167,7 @@ class AllocationRequestDetailView(
     def get_queryset(self):
         members = AllocationRequestMember.objects.select_related(
             "student",
-            "assigned_bed__room__floor__building",
+            "assigned_bed__room__floor__building__campus",
             "assignment",
         ).order_by("created_at", "pk")
 
@@ -426,7 +450,7 @@ class AllocationProposalApprovalView(AllocationProposalActionView):
         return list(
             self.allocation_request.members.awaiting_confirmation()
             .filter(assigned_bed__isnull=False)
-            .select_related("student", "assigned_bed__room__floor__building")
+            .select_related("student", "assigned_bed__room__floor__building__campus")
             .order_by("created_at", "pk")
         )
 

@@ -9,6 +9,7 @@ from django.db.models import Count, Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, FormView, ListView
@@ -153,7 +154,22 @@ def _booking_assignments(booking):
     return Assignment.objects.filter(allocation_member__allocation_request__booking_request=booking)
 
 
-class StudentBookingDetailView(StudentBookingMixin, DetailView):
+class BookingTicketMixin:
+    """Render the ticket only after the canonical detail view resolves access."""
+
+    def get_template_names(self):
+        if self.request.headers.get("X-Record-Drawer") == "booking":
+            return ["bookings/includes/ticket_fragment.html"]
+        return super().get_template_names()
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        add_never_cache_headers(response)
+        patch_vary_headers(response, ["X-Record-Drawer"])
+        return response
+
+
+class StudentBookingDetailView(StudentBookingMixin, BookingTicketMixin, DetailView):
     template_name = "bookings/student/booking_detail.html"
     context_object_name = "booking"
     include_invitations = True
@@ -167,7 +183,9 @@ class StudentBookingDetailView(StudentBookingMixin, DetailView):
             can_withdraw=_can_withdraw(self.booking, actor),
             can_respond_to_invitation=_can_respond(self.booking, actor),
             participants=_participants(self.booking),
-            own_assignment=_booking_assignments(self.booking).filter(student__user=actor).first(),
+            own_assignment=_booking_assignments(self.booking).filter(student__user=actor).select_related(
+                "bed__room__floor__building__campus",
+            ).first(),
             **kwargs,
         )
 
@@ -482,7 +500,7 @@ class StaffBookingQueueView(StaffBookingMixin, ListView):
         )
 
 
-class StaffBookingDetailView(StaffBookingMixin, DetailView):
+class StaffBookingDetailView(StaffBookingMixin, BookingTicketMixin, DetailView):
     template_name = "bookings/staff/booking_detail.html"
     context_object_name = "booking"
 
@@ -496,6 +514,7 @@ class StaffBookingDetailView(StaffBookingMixin, DetailView):
         confirm = StaffBookingConfirmView.strategy_permissions.get(strategy)
         return super().get_context_data(
             building=self.building,
+            operations_ticket=True,
             can_review=self.pending_review() and BookingPolicy.can_review_booking(actor, self.building),
             can_prepare=(
                 prepare and prepare(actor, self.building)
@@ -506,7 +525,9 @@ class StaffBookingDetailView(StaffBookingMixin, DetailView):
                 and self.allocation_action(group=self.booking.roommate_group_id is not None)
             ),
             participants=_participants(self.booking),
-            reservations=_booking_assignments(self.booking).select_related("student", "bed"),
+            reservations=_booking_assignments(self.booking).select_related(
+                "student", "bed__room__floor__building__campus",
+            ),
             **kwargs,
         )
 

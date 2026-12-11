@@ -4,7 +4,9 @@ from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
 
 from apps.accommodations.models import Bed, Building, Floor
+from apps.assignments.presentation import scoped_building_labels, student_search
 from apps.assignments.services.commitment_queries import exclude_committed_beds
+from apps.core.policies.accommodation_policy import AccommodationPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
@@ -28,7 +30,7 @@ def available_beds(building):
             room__floor__building__default_bed_configuration__bed_count__gte=F("position"),
         ),
     )
-    return exclude_committed_beds(beds).with_room().order_by(
+    return exclude_committed_beds(beds).with_room().select_related("room__floor__building__campus").order_by(
         "room__floor__floor_number", "room__position", "position",
     )
 
@@ -45,11 +47,11 @@ class AllocationChoicesMixin:
             allocation_strategy=self.strategy,
         ).select_related("campus")
         if AllocationPolicy.is_global_admin(actor):
-            return buildings
+            return scoped_building_labels(buildings)
         building = AllocationPolicy.managed_building(actor)
         if not self.preparation_policy(actor, building):
             raise PermissionDenied("You do not have permission to prepare allocations.")
-        return buildings.filter(pk=building.pk)
+        return scoped_building_labels(buildings.filter(pk=building.pk))
 
     @cached_property
     def selected_building(self):
@@ -89,11 +91,7 @@ class AllocationChoicesMixin:
             identifiers = [value.strip().upper() for value in search.split(",") if value.strip()]
             students = students.filter(student_id__in=identifiers)
         else:
-            for word in search.split():
-                students = students.filter(
-                    Q(student_id__icontains=word) | Q(first_name__icontains=word)
-                    | Q(middle_name__icontains=word) | Q(last_name__icontains=word)
-                )
+            students = students.filter(student_search(search, ""))
         return Student.objects.filter(
             pk__in=students.values("pk")[:100],
         ).order_by("student_id")
@@ -112,5 +110,8 @@ class AllocationChoicesMixin:
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            **kwargs, selected_building=self.selected_building, buildings=self.buildings,
+            **kwargs, selected_building=self.selected_building, buildings=self.buildings, strategy=self.strategy,
+            can_view_building=self.selected_building is not None and AccommodationPolicy.can_view_building(
+                self.request.user, self.selected_building,
+            ),
         )

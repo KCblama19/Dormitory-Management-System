@@ -1,0 +1,10 @@
+{% if can_respond_to_invitation %}
+    <a href="{% url 'bookings:student_booking_invitation' booking.pk %}" class="btn btn-primary">Respond to invitation</a>
+{% endif %}
+{% if can_withdraw %}
+    <a href="{% url 'bookings:student_booking_withdraw' booking.pk %}" class="btn btn-outline-danger">Withdraw booking</a>
+{% endif %}
+{% if own_assignment %}
+    <a href="{% url 'assignments:assignment-detail' own_assignment.pk %}" class="btn btn-primary">View my reservation</a>
+    <a href="{% url 'assignments:assignment-list' %}" class="btn btn-outline-secondary">My accommodation</a>
+{% endif %}

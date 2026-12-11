@@ -13,31 +13,40 @@
             <h1 class="dms-page-title">Allocations</h1>
             <p class="dms-page-description">Prepare allocations and review unfinished requests.</p>
         </div>
-        <div class="dms-page-actions flex-wrap">
+        {% if strategies %}
+        <details class="dms-allocation-entry">
+            <summary class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> New allocation</summary>
+            <div class="dms-panel dms-allocation-menu">
             {% if "AUTOMATIC" in strategies %}
-                <a class="btn btn-outline-primary" href="{% url 'assignments:automatic-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic individual</a>
-                <a class="btn btn-outline-primary" href="{% url 'assignments:automatic-group-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic group</a>
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:automatic-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic individual</a>
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:automatic-group-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic group</a>
             {% endif %}
             {% if "RECOMMENDED" in strategies %}
-                <a class="btn btn-outline-primary" href="{% url 'assignments:recommended-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Recommended allocation</a>
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:recommended-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Recommended allocation</a>
             {% endif %}
             {% if "MANUAL" in strategies %}
-                <a class="btn btn-outline-primary" href="{% url 'assignments:manual-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Manual allocation</a>
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:manual-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Manual allocation</a>
             {% endif %}
-        </div>
+            </div>
+        </details>
+        {% endif %}
     </header>
     <nav class="nav nav-tabs mb-3" aria-label="Allocation scope">
         <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Queue</a>
         <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
-    <form method="get" class="dms-filter-bar mb-3">
+    <section class="dms-panel dms-directory-panel">
+    <form method="get" class="dms-filter-bar" data-enhanced-select>
         {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
         {% for field in filters %}
-            {% include "includes/form_field.html" with field=field only %}
+            {% if field.name == "q" %}
+                {% include "includes/form_field.html" with field=field search=True only %}
+            {% else %}
+                {% include "includes/form_field.html" with field=field only %}
+            {% endif %}
         {% endfor %}
-        <button type="submit" class="btn btn-outline-primary">Apply filters</button>
+        {% include "assignments/includes/filter_actions.html" %}
     </form>
-    <section class="dms-panel">
         <div class="table-responsive">
             <table class="table dms-table mb-0">
                 <caption class="visually-hidden">Allocation requests</caption>
@@ -47,7 +56,9 @@
                         <th scope="col">Building</th>
                         <th scope="col">Created</th>
                         <th scope="col">Check-in</th>
-                        <th scope="col">Status and outcomes</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Member outcomes</th>
+                        <th scope="col" class="dms-record-actions">Details</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -55,28 +66,32 @@
                         <tr>
                             <th scope="row">
                                 <a href="{% url 'assignments:allocation-request-detail' allocation.pk %}">{{ allocation.get_request_type_display }} · {{ allocation.get_allocation_strategy_display }}</a>
-                                <div class="text-muted fw-normal">{{ allocation.get_source_display }}</div>
+                                <div class="text-muted fw-normal">{{ allocation.get_source_display }} · {{ allocation.pk|stringformat:"s"|slice:":8" }}</div>
                             </th>
-                            <td>{{ allocation.building.name }}</td>
+                            <td>{{ allocation.building.name }}<div class="text-muted">{{ allocation.building.campus.name }} · {{ allocation.building.code }}</div></td>
                             <td>
-                                {{ allocation.created_at|timezone:allocation.building.campus.timezone|date:"M j, Y" }}
+                                {{ allocation.created_at|timezone:allocation.building.campus.timezone|date:"M j, Y · H:i" }}
                                 <div class="text-muted">{{ allocation.requested_by.staff_profile.full_name|default:allocation.requested_by|default:"—" }}</div>
                             </td>
                             <td>{{ allocation.expected_check_in|default:"—" }}</td>
                             <td>
-                                {% include "includes/status.html" with label=allocation.get_status_display only %}
-                                <div class="text-muted">
-                                    {{ allocation.allocated_count }} allocated · {{ allocation.awaiting_confirmation_count }} proposed ·
-                                    {{ allocation.pending_count }} pending · {{ allocation.rejected_count }} rejected · {{ allocation.withdrawn_count }} withdrawn
-                                </div>
+                                {% include "assignments/includes/status.html" with record=allocation only %}
                             </td>
+                            <td><div class="dms-outcomes text-muted">
+                                {% if allocation.allocated_count %}<span>{{ allocation.allocated_count }} allocated</span>{% endif %}
+                                {% if allocation.awaiting_confirmation_count %}<span>{{ allocation.awaiting_confirmation_count }} proposed</span>{% endif %}
+                                {% if allocation.pending_count %}<span>{{ allocation.pending_count }} pending</span>{% endif %}
+                                {% if allocation.rejected_count %}<span><strong>{{ allocation.rejected_count }}</strong> rejected</span>{% endif %}
+                                {% if allocation.withdrawn_count %}<span><strong>{{ allocation.withdrawn_count }}</strong> withdrawn</span>{% endif %}
+                            </div></td>
+                            <td class="dms-record-actions"><a href="{% url 'assignments:allocation-request-detail' allocation.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> allocation {{ allocation.pk|stringformat:"s"|slice:":8" }}</span></a></td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="5" class="p-4">No allocation requests match this view.</td></tr>
+                        <tr><td colspan="7" class="dms-empty-state">{% if request.GET.q or request.GET.building or request.GET.status or request.GET.request_type or request.GET.source or request.GET.allocation_strategy %}No allocation requests match these filters.{% elif show_history %}No allocation requests in your scope.{% else %}No unfinished allocation requests.{% endif %}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
-        {% include "includes/pagination.html" %}
+        {% include "assignments/includes/directory_count.html" %}
     </section>
 {% endblock %}

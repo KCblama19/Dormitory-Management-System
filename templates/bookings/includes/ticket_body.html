@@ -1,0 +1,24 @@
+{% load housing_labels %}
+<section class="dms-ticket-identity dms-panel dms-form-section mb-3" aria-label="Booking identity">
+    {% include "bookings/includes/status.html" %}
+    {% if booking.status == "APPROVED" and not booking.closed_at %}
+        <p class="small text-muted mt-2 mb-0">The reservation is created after allocation is confirmed.</p>
+    {% elif booking.status == "PENDING_ADMIN_REVIEW" and not can_review %}
+        <p class="small text-muted mt-2 mb-0">A booking reviewer will decide this request.</p>
+    {% endif %}
+    <h2 class="h5 mt-2 mb-1">{{ booking.applicant.full_name }}</h2>
+    {% if operations_ticket or booking.applicant.user_id == request.user.pk %}
+        <div>{{ booking.applicant.student_id }}</div>
+    {% endif %}
+    <p class="text-muted mb-0">{% if booking.roommate_group_id %}Group booking{% else %}Individual booking{% endif %} · Ref. {{ booking.pk }}</p>
+</section>
+{% include "bookings/includes/detail.html" %}
+{% if operations_ticket %}
+    {% include "bookings/includes/staff_ticket_record.html" %}
+{% elif own_assignment %}
+    <section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-assignment">
+        <h2 class="h5" id="booking-assignment">My assigned bed</h2>
+        <p class="mb-1">{{ own_assignment.bed|housing_bed }}</p>
+        {% include "assignments/includes/status.html" with record=own_assignment only %}
+    </section>
+{% endif %}

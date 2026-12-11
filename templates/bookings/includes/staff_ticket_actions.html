@@ -1,0 +1,12 @@
+{% if can_review %}
+    <a href="{% url 'bookings:staff_booking_approve' building.pk booking.pk %}" class="btn btn-primary">Approve booking</a>
+    <a href="{% url 'bookings:staff_booking_reject' building.pk booking.pk %}" class="btn btn-outline-danger">Reject booking</a>
+{% elif can_prepare %}
+    <a href="{% url 'bookings:staff_booking_prepare' building.pk booking.pk %}" class="btn btn-primary">Prepare allocation</a>
+{% elif can_confirm %}
+    {% if booking.roommate_group_id %}
+        <a href="{% url 'bookings:staff_booking_confirm_group' building.pk booking.pk %}" class="btn btn-primary">Review and confirm group</a>
+    {% else %}
+        <a href="{% url 'bookings:staff_booking_confirm' building.pk booking.pk %}" class="btn btn-primary">Review and confirm reservation</a>
+    {% endif %}
+{% endif %}

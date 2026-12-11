@@ -8,10 +8,13 @@
 {% endblock %}
 {% block layout_js %}
     <script src="{% static 'js/workspace.js' %}" defer></script>
+    <script src="{% static 'js/record-drawer.js' %}" defer></script>
+    <script src="{% static 'js/enhanced-select.js' %}" defer></script>
     <script src="{% static 'js/campus-location.js' %}" defer></script>
 {% endblock %}
 
 {% block body %}
+{% include "includes/record_drawer.html" %}
 {% get_workspace_navigation as workspace_nav %}
 {% get_workspace_scope_date workspace_nav as workspace_date %}
 

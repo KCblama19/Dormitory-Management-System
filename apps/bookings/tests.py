@@ -308,6 +308,27 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
     def setUp(self):
         self.client.force_login(self.organizer.user)
 
+    def test_ticket_uses_canonical_permission_scope_and_is_private(self):
+        booking = self.submit()
+        headers = {"X-Record-Drawer": "booking"}
+        student_url = self.student_url("detail", booking)
+        staff_url = self.staff_url("detail", booking)
+        original = BookingRequest.objects.values().get(pk=booking.pk)
+        self.assertContains(self.client.get(student_url), "Booking details")
+        student_ticket = self.client.get(student_url, headers=headers)
+        self.assertContains(student_ticket, "data-booking-ticket")
+        self.assertContains(student_ticket, "Withdraw booking")
+        self.assertNotContains(student_ticket, "Approve booking")
+        self.assertIn("no-store", student_ticket.headers["Cache-Control"])
+        self.assertIn("X-Record-Drawer", student_ticket.headers["Vary"])
+        self.client.force_login(self.competitor.user)
+        self.assertNotContains(self.client.get(student_url, headers=headers), self.organizer.full_name, status_code=404)
+        for actor in (self.admin, self.manager, self.staff):
+            with self.subTest(actor=actor.pk):
+                self.client.force_login(actor)
+                self.assertContains(self.client.get(staff_url, headers=headers), "data-booking-ticket")
+        self.assertEqual(BookingRequest.objects.values().get(pk=booking.pk), original)
+
     def test_solo_discovery_submission_and_reservation_navigation(self):
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         url = self.student_url("create")

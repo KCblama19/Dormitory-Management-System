@@ -1,4 +1,4 @@
-<span class="dms-status">
+<span class="dms-status" data-tone="{% if booking.status == 'APPROVED' and booking.closed_at %}success{% elif booking.status == 'PENDING_ADMIN_REVIEW' or booking.status == 'AWAITING_STUDENT_CONFIRMATION' %}warning{% elif booking.status == 'APPROVED' %}info{% else %}neutral{% endif %}">
     {% if booking.status == "APPROVED" %}
         {% if booking.closed_at %}Approved · reservation created{% else %}Approved · awaiting allocation{% endif %}
     {% else %}

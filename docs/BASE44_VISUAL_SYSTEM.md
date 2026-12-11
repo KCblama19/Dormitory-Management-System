@@ -1,5 +1,11 @@
 # CampusDorm visual system
 
+## V6 allocation, assignment and booking tickets
+
+Housing directories group the search, filters, table and result count into one surface. Record identity combines a readable primary label with campus and building context. Status pills carry the actual lifecycle label. Queue and Current have independent meanings, while History includes all scoped records.
+
+The shared single-select uses an anchored, searchable option list where useful. Its green selection state, checkmark, thin border and visible focus apply to the open list. The booking ticket mirrors the inspection reference to the left edge. It uses a dimmed workspace, a fixed heading, scrollable facts and an action footer. See [V6 coverage and evidence](V6_ALLOCATION_ASSIGNMENT_DESIGN.md).
+
 ## V4 People and academic records
 
 Use one directory surface for the filter toolbar, table, result count, and paging. Lead with the person's name and show the institutional ID and registered email when available. Keep operational states separate and display their source labels. A filtered empty directory retains the columns and offers Reset.

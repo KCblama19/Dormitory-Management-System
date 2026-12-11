@@ -1,0 +1,5 @@
+{% if operations_ticket %}
+    {% include "bookings/includes/staff_ticket_actions.html" %}
+{% else %}
+    {% include "bookings/includes/student_ticket_actions.html" %}
+{% endif %}

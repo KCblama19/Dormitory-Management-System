@@ -34,7 +34,7 @@
                     {% for booking in bookings %}
                         <tr>
                             <th scope="row">
-                                <a href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ booking.applicant.full_name }}</a>
+                                <a data-record-drawer href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ booking.applicant.full_name }}</a>
                                 <div class="small text-muted">{% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}</div>
                             </th>
                             <td>{{ booking.room }}</td>

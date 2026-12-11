@@ -122,6 +122,28 @@ class AllocationWorkflowTests(TestCase):
         )
         return token
 
+    def test_directory_filters_keep_member_counts_and_role_scope(self):
+        self.client.force_login(self.admin)
+        url = allocation_url("recommended-allocation-prepare")
+        self.client.post(url, self.schedule(students=[self.first.pk, self.second.pk]))
+        allocation = AllocationRequest.objects.get()
+        directory = allocation_url("allocation-request-list")
+        self.building.campus.refresh_from_db()
+        other = Campus.objects.get(code="OTHER")
+        duplicate = Building.objects.create(
+            campus=other, name=self.building.name, code=self.building.code,
+            building_number=self.building.building_number, max_floors=self.building.max_floors,
+            default_bed_configuration=self.building.default_bed_configuration,
+        )
+        result = self.client.get(directory, {"q": "Fictional", "building": self.building.pk})
+        self.assertContains(result, "2 proposed")
+        self.assertContains(result, self.building.campus.name)
+        self.assertContains(result, other.name)
+        self.assertEqual(list(result.context["allocation_requests"]), [allocation])
+        self.assertEqual(list(self.client.get(directory, {"q": allocation.pk}).context["allocation_requests"]), [allocation])
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(directory, {"building": duplicate.pk}), other.name)
+
     def test_automatic_individual_and_student_scope(self):
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
         self.client.force_login(self.staff)
@@ -136,7 +158,15 @@ class AllocationWorkflowTests(TestCase):
         self.assertRedirects(response, allocation_url("assignment-detail", assignment.pk))
         self.assertEqual(assignment.status, Assignment.Status.RESERVED)
         self.assertEqual(assignment.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
-        self.assertContains(self.client.get(allocation_url("assignment-list")), self.first.student_id)
+        directory = allocation_url("assignment-list")
+        self.assertContains(self.client.get(directory, {"q": self.first.student_id}), self.first.student_id)
+        self.assertEqual(list(self.client.get(directory, {"q": self.outsider.student_id}).context["assignments"]), [])
+        self.client.force_login(self.admin)
+        self.assertEqual(
+            list(self.client.get(directory, {"status": "RESERVED", "campus": self.campus.pk}).context["assignments"]),
+            [assignment],
+        )
+        self.assertEqual(list(self.client.get(directory, {"building": "unknown"}).context["assignments"]), [])
         self.client.force_login(self.first.user)
         detail = self.client.get(response.url)
         self.assertContains(detail, "Last check-in day")

@@ -1,11 +1,15 @@
+from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import DetailView, FormView, ListView
 
+from apps.accommodations.models import Building, Campus
+from apps.assignments.presentation import BuildingChoiceField, CampusChoiceField, scoped_building_labels, student_search
+from apps.core.forms import StyledFormMixin
 from apps.assignments.selectors import (
     assignment_work_options,
     assignments_visible_to,
@@ -535,6 +539,34 @@ class AssignmentTerminationView(AssignmentActionView):
             return "Resolve the open transfer before terminating this assignment."
         return ""
     
+class AssignmentFilters(StyledFormMixin, forms.Form):
+    status = forms.ChoiceField(required=False)
+    campus = CampusChoiceField(queryset=Campus.objects.none(), required=False, empty_label="All campuses")
+    building = BuildingChoiceField(queryset=Building.objects.none(), required=False, empty_label="All buildings")
+    q = forms.CharField(label="Student search", max_length=100, required=False, widget=forms.TextInput(
+        attrs={"type": "search", "placeholder": "Student name or ID"},
+    ))
+
+    def __init__(self, data, *, actor, history):
+        super().__init__(data)
+        statuses = Assignment.Status.choices if history else [
+            (status.value, status.label) for status in (Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN)
+        ]
+        self.fields["status"].choices = [("", "All statuses"), *statuses]
+        if AssignmentPolicy.is_global_admin(actor):
+            self.fields["building"].queryset = scoped_building_labels(Building.objects.order_by(
+                "name", "campus__name", "pk",
+            ))
+            self.fields["campus"].queryset = Campus.objects.select_related("university").annotate(
+                label_collision=Exists(Campus.objects.filter(name=OuterRef("name")).exclude(pk=OuterRef("pk"))),
+            ).order_by("name", "pk")
+        else:
+            del self.fields["building"]
+            del self.fields["campus"]
+        if AssignmentPolicy.is_student_account(actor):
+            del self.fields["q"]
+
+
 class AssignmentListView(LoginRequiredMixin, ListView):
     """Show current reservations and stays, with an option to see history."""
 
@@ -559,6 +591,18 @@ class AssignmentListView(LoginRequiredMixin, ListView):
             )
 
         actor = self.request.user
+        self.filters = AssignmentFilters(self.request.GET, actor=actor, history=self.show_history)
+        if not self.filters.is_valid():
+            return assignments.none()
+        values = self.filters.cleaned_data
+        if values["status"]:
+            assignments = assignments.filter(status=values["status"])
+        if values.get("q"):
+            assignments = assignments.filter(student_search(values["q"], "student__"))
+        if values.get("campus"):
+            assignments = assignments.filter(bed__room__floor__building__campus=values["campus"])
+        if values.get("building"):
+            assignments = assignments.filter(bed__room__floor__building=values["building"])
         work_item = self.request.GET.get("work")
         if not self.show_history and work_item in assignment_work_options(self.request.user):
             assignments = filter_assignment_work(assignments, work_item, self.request.user)
@@ -569,14 +613,21 @@ class AssignmentListView(LoginRequiredMixin, ListView):
             value = self.request.GET.get(field, "")
             if field == "student" and not AssignmentPolicy.is_global_admin(actor):
                 continue
-            if value.isascii() and value.isdecimal() and len(value) <= 18:
-                assignments = assignments.filter(**{lookup: int(value)})
+            if field == "building" and "building" in self.filters.fields:
+                continue
+            if not value:
+                continue
+            if not (value.isascii() and value.isdecimal() and len(value) <= 18):
+                return assignments.none()
+            assignments = assignments.filter(**{lookup: int(value)})
 
         return assignments.order_by("-reserved_at", "-pk")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
+        context["filters"] = self.filters
+        context["show_building_filter"] = "building" in self.filters.fields
         context["self_service"] = AssignmentPolicy.is_student_account(self.request.user)
         context["work_options"] = assignment_work_options(self.request.user)
         return context

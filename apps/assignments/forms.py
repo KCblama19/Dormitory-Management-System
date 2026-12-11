@@ -1,4 +1,8 @@
 from django import forms
+
+from apps.assignments.presentation import (
+    BedChoiceField, BuildingChoiceField, StudentChoiceField, StudentMultipleChoiceField, student_label,
+)
 from django.forms import BaseFormSet, formset_factory
 from django.core import signing
 
@@ -11,7 +15,7 @@ from apps.profiles.student.models.student_models import Student
 class AllocationScheduleForm(StyledFormMixin, forms.Form):
     """Collect the building and reservation schedule shared by an allocation."""
 
-    building_id = forms.ModelChoiceField(queryset=Building.objects.none(), label="Building")
+    building_id = BuildingChoiceField(queryset=Building.objects.none(), label="Building", empty_label="Select a building")
     expected_check_in = forms.DateField(
         input_formats=["%Y-%m-%d"], widget=forms.DateInput(attrs={"type": "date"}),
     )
@@ -42,7 +46,7 @@ class AllocationScheduleForm(StyledFormMixin, forms.Form):
 class AutomaticAllocationForm(AllocationScheduleForm):
     """Collect the student for an individual automatic allocation."""
 
-    student_id = forms.ModelChoiceField(queryset=Student.objects.none(), label="Student")
+    student_id = StudentChoiceField(queryset=Student.objects.none(), label="Student", empty_label="Select a student")
 
 
 class GroupAllocationOptionsForm(AllocationScheduleForm):
@@ -57,7 +61,7 @@ class GroupAllocationOptionsForm(AllocationScheduleForm):
 class AllocationStudentsForm(GroupAllocationOptionsForm):
     """Collect one or more students for a recommendation."""
 
-    students = forms.ModelMultipleChoiceField(
+    students = StudentMultipleChoiceField(
         queryset=Student.objects.none(),
     )
 
@@ -77,8 +81,8 @@ class AutomaticGroupAllocationForm(AllocationStudentsForm):
 class ManualAllocationRowForm(StyledFormMixin, forms.Form):
     """Record a group member and the bed staff propose for that member."""
 
-    student = forms.ModelChoiceField(queryset=Student.objects.none())
-    bed = forms.ModelChoiceField(queryset=Bed.objects.none(), required=False)
+    student = StudentChoiceField(queryset=Student.objects.none(), empty_label="Select a student")
+    bed = BedChoiceField(queryset=Bed.objects.none(), required=False, empty_label="Leave unassigned")
 
     def __init__(self, *args, beds, students, **kwargs):
         super().__init__(*args, **kwargs)
@@ -350,8 +354,9 @@ class ManualAllocationRevisionForm(StyledFormMixin, forms.Form):
         # The server supplies the members. The submitted form only chooses
         # a bed for each of those members.
         for member in members:
-            self.fields[f"bed_{member.pk}"] = forms.ModelChoiceField(
-                label=str(member.student),
+            self.fields[f"bed_{member.pk}"] = BedChoiceField(
+                label=student_label(member.student),
+                empty_label="Leave unassigned",
                 queryset=beds,
                 initial=member.assigned_bed_id,
                 required=False,

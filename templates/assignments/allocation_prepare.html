@@ -1,5 +1,5 @@
 {% extends "layouts/workspace.html" %}
-{% load workspace_tags %}
+{% load workspace_tags housing_labels %}
 {% load static %}
 
 {% block title %}{{ title }}{% endblock %}
@@ -14,16 +14,38 @@
         <h1 class="dms-page-title">{{ title }}</h1>
     </header>
 
-    <div class="dms-form-shell">
+    <div class="dms-allocation-work">
+        <aside class="dms-panel dms-form-section dms-allocation-context">
+            <h2 class="h5">Allocation context</h2>
+            {% if selected_building %}
+                <p class="mb-2"><strong>{{ selected_building.name }}</strong><br>{{ selected_building.campus.name }} · {{ selected_building.code }} · {{ selected_building.campus.timezone|timezone_offset }}</p>
+                <dl class="mb-2">
+                    <dt class="small">Building strategy</dt><dd>{{ selected_building.get_allocation_strategy_display }}</dd>
+                    <dt class="small">Eligible population</dt><dd>{{ selected_building.get_student_population_display }}</dd>
+                    <dt class="small">Gender policy</dt><dd>{{ selected_building.get_gender_policy_display }}</dd>
+                </dl>
+                {% if can_view_building %}
+                    <p><a href="{% url 'accommodation:building-detail' selected_building.pk %}">View building configuration <i class="bi bi-chevron-right" aria-hidden="true"></i></a></p>
+                {% endif %}
+            {% endif %}
+            {% if strategy == "AUTOMATIC" %}
+                <p class="mb-0">Submitting reserves suitable beds for eligible students. Check the schedule before reserving.</p>
+            {% elif strategy == "RECOMMENDED" %}
+                <p class="mb-0">Generate suggested placements for review. Beds may become unavailable before approval.</p>
+            {% else %}
+                <p class="mb-0">Choose a bed for each student and save the mapping for approval. Availability is checked again at approval.</p>
+            {% endif %}
+        </aside>
         {% if buildings %}
-            <form method="get" class="dms-panel dms-form-section mb-3">
+            <form method="get" class="dms-panel dms-form-section" data-enhanced-select>
+                <h2 class="h5">Load eligible students</h2>
                 <div class="dms-form-grid">
                     <div class="dms-form-field">
                         <label for="allocation-building">Building</label>
                         <select id="allocation-building" name="building_id" class="form-select" required>
                             <option value="">Select a building</option>
                             {% for building in buildings %}
-                                <option value="{{ building.pk }}" {% if building == selected_building %}selected{% endif %}>{{ building }}</option>
+                                <option value="{{ building.pk }}" {% if building == selected_building %}selected{% endif %}>{{ building|housing_building }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -44,17 +66,14 @@
         {% endif %}
 
         {% if selected_building or form.errors %}
-            <form method="post" class="dms-panel">
+            <form method="post" class="dms-panel" data-enhanced-select>
                 {% csrf_token %}
                 <section class="dms-form-section" aria-label="Allocation details">
+                    <h2 class="h5">Students and schedule</h2>
                     {% include "includes/form_errors.html" with form=form only %}
                     {% if selected_building %}
                         <input type="hidden" name="{{ form.building_id.html_name }}" value="{{ selected_building.pk }}">
-                        <p><strong>{{ selected_building }}</strong> · {{ selected_building.campus.timezone|timezone_offset }}</p>
-                        <p>Up to 100 matching campus placements are shown. Refine by student ID or name as needed.</p>
-                        {% if selected_building.allocation_strategy != "AUTOMATIC" %}
-                            <p>Proposals do not reserve beds. Availability is checked again at approval.</p>
-                        {% endif %}
+                        <p class="text-muted">Up to 100 matching students are shown. Refine the candidate search by name or student ID.</p>
                     {% else %}
                         {% include "includes/form_field.html" with field=form.building_id only %}
                     {% endif %}
@@ -79,7 +98,7 @@
                             <template id="allocation-row-template">
                                 {% include "assignments/manual_row.html" with row=selection_formset.empty_form %}
                             </template>
-                            <button id="add-allocation-row" type="button" class="btn btn-outline-secondary" hidden>Add student</button>
+                            <button id="add-allocation-row" type="button" class="btn btn-outline-secondary" hidden><i class="bi bi-plus-lg" aria-hidden="true"></i> Add student</button>
                         </fieldset>
                     {% endif %}
                 </section>

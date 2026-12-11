@@ -1,5 +1,16 @@
 # CampusDorm V2 component adoption
 
+## V6 adoption
+
+| Component | Consumers |
+| --- | --- |
+| Directory panel, status, field and pagination includes | Allocation requests and assignments. Scope-specific results and clear links retain the active tab. |
+| Enhanced single-select | V6 directory filters, allocation preparation, manual mapping and revisions. The native field owns the submitted value and validation. Opt in with `data-enhanced-select`. Multiple selection and the existing timezone picker retain their own controls. |
+| Record drawer and booking ticket | Staff booking queue, student booking list and authorized booking links on related allocation and assignment records. Standard detail links are the fallback. |
+| Contextual housing labels | Building, campus, student and bed choices and V6 record displays. Existing model strings and primary keys remain authoritative. |
+
+Legacy building, floor and other pre-V6 selects still use their established controls. The existing floor map and credential receipt remain in the deferred register.
+
 ## V4 adoption
 
 | Shared component | V4 consumers |
