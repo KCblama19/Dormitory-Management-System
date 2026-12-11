@@ -26,6 +26,8 @@ Selectors keep canonical IANA values and show a current compact offset before th
 
 The originals stay in the supplied private package. Browser captures use fictional data in a separate local PostgreSQL database. The baseline captures cover the administrator overview and student directory at 1440×900, and the overview and open drawer at 390×844. V1 captures use Chromium at 100% zoom. The larger source detail captures appear scaled relative to CSS pixels. Compare shell proportions and stable edges with the full-page originals before comparing density and component shape with the detail originals.
 
+At a 1280 px browser viewport, the expanded application's content starts at x264 and its first KPI row at y216. The first row is 126 px tall. In the comparable expanded original, those values are approximately x261, y215 and 127 px. The second row starts at y354 compared with approximately y353 in the original. The operational panels begin at y444 compared with approximately y433 because the Django availability label wraps. Full-page comparison captures are `V1-admin-expanded-full-1440.png` and `V1-admin-full-390.png`. The lower drawer comparison is also available at 900 px in `V1-lower-drawer-900x900.png`.
+
 | Original | Rendered evidence | Remaining difference |
 | --- | --- | --- |
 | 01 | `V1-01-admin-collapsed-1440x900.png` | Django destination inventory and Bootstrap icon silhouettes differ. Real queues replace prototype floor map, charts, activity and desk schedule. |

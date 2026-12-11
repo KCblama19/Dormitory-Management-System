@@ -298,6 +298,7 @@
 .dms-kpis-compact .dms-metric { padding: 9px 12px; }
 .dms-kpis-compact .dms-metric .dms-metric-value { font-size: 18px; margin-bottom: 0; }
 .dms-kpis .dms-metric-label { justify-content: space-between; margin-bottom: 4px; min-height: 17px; line-height: 1.3; }
+.dms-kpis-compact .dms-metric-label { font-size: 11px; }
 .dms-kpis .dms-metric-value { font-size: 28px; line-height: 1.16; }
 .dms-kpis .dms-metric-detail { line-height: 1.35; }
 .dms-metric-label i { order: 1; font-size: 15px; }
@@ -375,6 +376,8 @@
     .dms-workspace { display: grid; grid-template-columns: var(--dms-sidebar-width) minmax(0, 1fr); }
     .dms-main-content { padding-block-start: 22px; }
     .dms-sidebar { position: sticky; top: 0; background: var(--dms-sidebar) !important; }
+    .dms-admin-approvals { display: flex; flex-direction: column; min-height: 260px; }
+    .dms-admin-approvals .dms-panel-body { flex: 1; }
     .dms-sidebar-collapsed .workspace-page { --dms-sidebar-width: 72px; }
     .dms-sidebar-collapsed :is(.dms-sidebar-role, .dms-brand-text, .dms-sidebar-collapse) { display: none !important; }
     .dms-sidebar-collapsed .dms-brand { margin-inline: auto; }
@@ -389,6 +392,9 @@
         clip-path: inset(50%);
         white-space: nowrap;
     }
+}
+@media (min-width: 992px) and (max-width: 1359.98px) {
+    html:not(.dms-sidebar-collapsed) .dms-admin-kpis > .dms-metric { min-height: 126px; }
 }
 @media (max-width: 1199.98px) {
     .dms-directory-filters { grid-template-columns: repeat(3, minmax(0,1fr)); }
