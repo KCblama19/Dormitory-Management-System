@@ -3,7 +3,7 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block workspace_breadcrumbs %}
-    {% include "includes/breadcrumbs.html" with parent_url=parent_url parent_label=parent current_label=title only %}
+        {% include "includes/breadcrumbs.html" with parent_url=parent_url parent_label=parent_label current_label=title only %}
 {% endblock %}
 
 {% block content %}
@@ -11,7 +11,7 @@
         <div>
             <h1 class="dms-page-title">{{ title }}</h1>
             {% if parent %}
-                <p class="dms-page-description">Inventory for <a href="{{ parent_url }}">{{ parent }}</a>.</p>
+                <p class="dms-page-description">Inventory for <a href="{{ parent_url }}">{{ parent_label }}</a>.</p>
             {% else %}
                 <p class="dms-page-description">Browse {{ title|lower }} within your workspace.</p>
             {% endif %}
@@ -34,7 +34,7 @@
                 {% endif %}
                 {% for field in filters %}
                     {% if field.name != "q" %}
-                        {% include "includes/form_field.html" with field=field only %}
+                        {% include "includes/form_field.html" with field=field quiet_label=True only %}
                     {% endif %}
                 {% endfor %}
                 <div class="dms-filter-actions">

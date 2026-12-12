@@ -16,9 +16,6 @@
             {% endif %}
         </div>
         <div class="dms-page-actions flex-wrap">
-            {% if children.view %}
-                <a class="btn btn-outline-secondary" href="#child-records">Room inventory</a>
-            {% endif %}
             {% for url, label, confirmation, dialog in actions %}
                 {% if confirmation %}
                     <a
@@ -75,25 +72,14 @@
         {% endif %}
     {% endfor %}
 
-    <div class="dms-accommodation-facts mb-4">
-        {% for group, facts in fact_groups %}
-            <section class="dms-panel" aria-labelledby="record-details-{{ forloop.counter }}">
-                <div class="dms-panel-header">
-                    <h2 class="dms-panel-title" id="record-details-{{ forloop.counter }}">{{ group }}</h2>
-                </div>
-                <dl class="row g-3 p-3 mb-0">
-                    {% for label, value in facts %}
-                        {% include "includes/detail_field.html" with label=label value=value only %}
-                    {% endfor %}
-                </dl>
-            </section>
-        {% endfor %}
-    </div>
+    {% if not children.view %}
+        {% include "accommodation/record_facts.html" %}
+    {% endif %}
 
     {% if children %}
-        <section class="dms-panel" aria-labelledby="child-records">
+        <section class="dms-panel{% if children.view %} mb-4{% endif %}" aria-labelledby="child-records">
             <div class="dms-panel-header flex-wrap gap-2">
-                <h2 class="dms-panel-title" id="child-records">{{ children.label }} <span class="text-muted small">({{ children.page.paginator.count }})</span></h2>
+                <h2 class="dms-panel-title" id="child-records">{% if children.view %}Room inventory{% else %}{{ children.label }}{% endif %} <span class="text-muted small">({{ children.page.paginator.count }})</span></h2>
                 <div class="d-flex flex-wrap gap-2">
                     <a href="{{ children.directory }}" class="btn btn-outline-secondary">Browse {{ children.label|lower }}</a>
                     {% if children.extra %}
@@ -120,6 +106,9 @@
             {% endif %}
             {% include "includes/pagination.html" with page_obj=children.page %}
         </section>
+    {% endif %}
+    {% if children.view %}
+        {% include "accommodation/record_facts.html" %}
     {% endif %}
     {% include "includes/workspace_form_host.html" %}
 {% endblock %}

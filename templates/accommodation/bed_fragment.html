@@ -1,0 +1,21 @@
+<template data-bed-inspection>
+    <div data-bed-body>
+        <section class="dms-panel dms-form-section dms-ticket-identity">
+            <p class="dms-eyebrow mb-1">Bed {{ bed.position }} · {{ bed.code }}</p>
+            <h3 class="h5 mb-1">Room {{ bed.room.full_code }}</h3>
+            <p class="small text-muted mb-1">{{ bed.building.campus.name }} · {{ bed.building.name }} · Floor {{ bed.floor.floor_number }}</p>
+            <p class="small text-muted mb-0">{{ bed.room.effective_bed_configuration }}</p>
+        </section>
+        <dl class="dms-form-grid mt-3">
+            {% include "includes/detail_field.html" with label="Inventory state" value=state only %}
+            {% include "includes/detail_field.html" with label="Bed condition" value=bed.get_status_display only %}
+            {% include "includes/detail_field.html" with label="Reservation" value=inventory.reserved|yesno:"Reserved,None" only %}
+            {% include "includes/detail_field.html" with label="Occupancy" value=inventory.occupied|yesno:"Checked in,None" only %}
+            {% include "includes/detail_field.html" with label="Booking hold" value=inventory.held|yesno:"Open,None" only %}
+            {% include "includes/detail_field.html" with label="Floor restriction" value=bed.floor.is_restricted|yesno:"Restricted,Unrestricted" only %}
+        </dl>
+    </div>
+    <div data-bed-footer>
+        <a class="btn btn-primary" href="{{ detail_url }}">{% if can_manage %}Manage this bed{% else %}View bed details{% endif %}</a>
+    </div>
+</template>

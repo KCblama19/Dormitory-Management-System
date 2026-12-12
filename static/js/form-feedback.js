@@ -32,6 +32,7 @@
                 const hadFocus = alert.contains(document.activeElement);
                 const next = alert.nextElementSibling || alert.previousElementSibling;
                 alert.remove();
+                if (!next) stack.remove();
                 if (hadFocus) (next?.querySelector("button") || document.querySelector("main"))?.focus();
             }
 

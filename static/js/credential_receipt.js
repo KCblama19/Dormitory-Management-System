@@ -33,12 +33,7 @@
       visible ? "Hide temporary password" : "Show temporary password",
     );
 
-    const icon = toggleButton.querySelector("i");
-
-    if (icon) {
-      icon.classList.toggle("bi-eye", !visible);
-      icon.classList.toggle("bi-eye-slash", visible);
-    }
+    toggleButton.querySelector("[data-password-toggle-label]").textContent = visible ? "Hide" : "Show";
   }
 
   // Progressive enhancement: hide the password only after

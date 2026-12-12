@@ -4,6 +4,7 @@ from django.core.paginator import Paginator
 from django.db.models import Prefetch
 from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 
 from apps.accommodations.inventory import BED_LEGEND, bed_inventory, bed_state
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
@@ -55,7 +56,19 @@ class RecordDetailView(HierarchyView):
         elif isinstance(obj, Room):
             facts = self.room_details(obj)
         elif isinstance(obj, Bed):
-            facts = self.bed_details(obj)
+            inventory = bed_inventory(Bed.objects.filter(pk=obj.pk)).get()
+            if request.headers.get("X-Record-Drawer") == "bed":
+                response = TemplateResponse(request, "accommodation/bed_fragment.html", {
+                    "bed": obj,
+                    "inventory": inventory,
+                    "state": bed_state(inventory)[0],
+                    "detail_url": self.url("detail", obj),
+                    "can_manage": Policy.can_manage_bed_operations(request.user, obj),
+                })
+                add_never_cache_headers(response)
+                patch_vary_headers(response, ("X-Record-Drawer",))
+                return response
+            facts = self.bed_details(obj, inventory)
         else:
             facts = self.configuration_details(obj)
             description = (
@@ -64,7 +77,7 @@ class RecordDetailView(HierarchyView):
                 "retain their physical beds when a configured limit changes."
             )
 
-        return TemplateResponse(request, "accommodation/detail.html", {
+        response = TemplateResponse(request, "accommodation/detail.html", {
             "title": str(obj), "description": description, "record": obj,
             "route": self.route, "fact_groups": group_facts(facts), "actions": self.actions,
             "legend": BED_LEGEND,
@@ -72,6 +85,10 @@ class RecordDetailView(HierarchyView):
             "children": self.children, "parents": self.parents,
             "directory_url": self.url("list"), "directory_label": self.plural,
         })
+        if isinstance(obj, Bed):
+            patch_vary_headers(response, ("X-Record-Drawer",))
+            add_never_cache_headers(response)
+        return response
 
     def action(self, obj, suffix, title, policy, *, confirmation=False):
         if policy(self.actor, obj):
@@ -110,7 +127,10 @@ class RecordDetailView(HierarchyView):
             for room in page:
                 room.physical_bed_count = sum(bed.status != Bed.Status.RETIRED for bed in room.inventory_beds)
                 for bed in room.inventory_beds:
-                    bed.state_label, bed.state_tone = bed_state(bed)
+                    bed.state_label, bed.state_tone, bed.state_icon = bed_state(bed)
+                room.uncommitted_bed_count = sum(
+                    bed.state_tone == "success" for bed in room.inventory_beds
+                )
         if can_create:
             self.children["create"] = reverse(f"accommodation:{route}-create") + "?" + query
             self.children["create_label"] = f"Add {model._meta.verbose_name}"
@@ -251,7 +271,7 @@ class RecordDetailView(HierarchyView):
             ("Beds in available condition", room.operational_capacity),
         ]
 
-    def bed_details(self, bed):
+    def bed_details(self, bed, inventory):
         self.floor_parent(bed.floor)
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"bed": bed.pk}),
@@ -271,7 +291,6 @@ class RecordDetailView(HierarchyView):
             }
             for action in choices[bed.status]:
                 self.action(bed, action, labels[action], Policy.can_manage_bed_operations, confirmation=True)
-        inventory = bed_inventory(Bed.objects.filter(pk=bed.pk)).get()
         return [
             ("Position", bed.position), ("Room", bed.room.full_code),
             ("Inventory state", bed_state(inventory)[0]),

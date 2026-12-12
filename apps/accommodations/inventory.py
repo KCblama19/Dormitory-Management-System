@@ -18,20 +18,25 @@ def bed_inventory(beds):
     )
 
 
+UNCOMMITTED = ("Uncommitted", "success", "bi-check")
+HELD = ("Held", "warning", "bi-hourglass")
+RESERVED = ("Reserved", "info", "bi-calendar-check")
+OCCUPIED = ("Occupied", "danger", "bi-person-fill")
+UNAVAILABLE = ("Unavailable", "neutral", "bi-slash-circle")
+RETIRED = ("Retired", "neutral", "bi-archive")
+BED_LEGEND = (UNCOMMITTED, HELD, RESERVED, OCCUPIED, UNAVAILABLE, RETIRED)
+
+
 def bed_state(bed):
-    """Choose a tile label while retaining each independent inventory flag."""
+    """Choose a tile state while retaining independent commitment and condition facts."""
     if bed.occupied:
-        return "Occupied", "danger"
+        return OCCUPIED
     if bed.reserved:
-        return "Reserved", "info"
+        return RESERVED
     if bed.held:
-        return "Held", "warning"
+        return HELD
+    if bed.status == Bed.Status.RETIRED:
+        return RETIRED
     if not bed.operational:
-        return "Unavailable", "neutral"
-    return "Uncommitted", "success"
-
-
-BED_LEGEND = (
-    ("Uncommitted", "success"), ("Held", "warning"), ("Reserved", "info"),
-    ("Occupied", "danger"), ("Unavailable", "neutral"),
-)
+        return UNAVAILABLE
+    return UNCOMMITTED

@@ -120,3 +120,12 @@ The joined directory and ordinary form dialog extend to accommodation. Record de
 My accommodation leads with the occupied residence or arrival schedule. The full-page assignment ticket gives room and bed the strongest emphasis, with role-scoped actions and open requests nearby. The same heading, location, fact fields and status badges carry into decision forms. Transfer forms place the source stay and destination side by side on desktop and stack them in that order on mobile. The transfer queue uses the existing assignment work filter and the compact directory table treatment.
 
 Consequences appear before the form controls. Cancellation and termination use destructive emphasis on the final submission. Physical confirmations begin with an empty selection. Read [the V8 design record](V8_HOUSING_LIFECYCLE_DESIGN.md).
+
+## V9 consolidated refinement
+
+- Floor detail leads with the paginated room inventory and retains the room table. Bed position, a status glyph and the matching legend encode the tile state. Counts distinguish configured, physical and uncommitted positions. The inspection panel lists condition, reservation, occupancy, booking hold and floor restriction independently.
+- Bed and booking record drawers share one modal. Both open on the right per the owner’s final direction. The canonical links also work without scripting. The right-aligned floating feedback stack uses the safe area. Form validation and unenhanced feedback remain in document flow.
+- The workspace progressively enhances labeled single-selects. The open menu uses the shared surface, focus and status treatments, with contextual lines for housing options. Native controls own validation and submitted values. Timezones retain their separate search and suggestion behavior.
+- The protected credential receipt presents account identity, temporary credentials, private delivery instructions and activation steps. The bulk receipt uses the same warning treatment on its existing authenticated download form. A local CampusDorm favicon is shared through the base template.
+
+See the [V9 implementation and verification record](V9_CONSOLIDATED_REFINEMENT.md).

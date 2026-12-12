@@ -283,6 +283,35 @@ class HierarchyTests(TestCase):
         self.assertTrue(held.held)
         self.assertEqual(held.state_label, "Held")
         self.assertNotContains(inventory, student.full_name)
+        fragment = self.client.get(accommodation_url("bed-detail", bed), HTTP_X_RECORD_DRAWER="bed")
+        self.assertContains(fragment, 'data-bed-inspection')
+        self.assertContains(fragment, "Held")
+        self.assertContains(fragment, "Open")
+        self.assertNotContains(fragment, student.full_name)
+
+    def test_bed_fragment_reuses_canonical_scope_and_has_private_variant_headers(self):
+        url = accommodation_url("bed-detail", self.bed)
+        headers = {"HTTP_X_RECORD_DRAWER": "bed"}
+        self.client.force_login(self.admin)
+        response = self.client.get(url, **headers)
+        self.assertContains(response, "Manage this bed")
+        self.assertContains(response, self.room.full_code)
+        self.assertContains(response, url)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("X-Record-Drawer", response.headers["Vary"])
+        self.assertNotContains(self.client.get(url), "data-bed-inspection")
+
+        staff = self.make_staff("V9BED")
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(url, **headers), "Manage this bed")
+        foreign_url = accommodation_url("bed-detail", self.other_room.beds.first())
+        self.assertEqual(self.client.get(foreign_url, **headers).status_code, 404)
+
+        student = User.objects.create_student(date_of_birth=date(2000, 1, 1))
+        student.is_claimed = True
+        student.save(update_fields=["is_claimed"])
+        self.client.force_login(student)
+        self.assertEqual(self.client.get(url, **headers).status_code, 403)
 
     def test_inventory_paginates_without_per_room_or_bed_queries(self):
         self.client.force_login(self.admin)
@@ -304,6 +333,34 @@ class HierarchyTests(TestCase):
         table = self.client.get(url, {"view": "table", "page": 2})
         self.assertContains(table, "Physical beds")
         self.assertNotContains(table, 'class="dms-inventory-room"')
+
+    def test_location_filters_disambiguate_duplicate_buildings_and_preserve_ids(self):
+        self.client.force_login(self.admin)
+        harbor = Campus.objects.create(
+            university=self.building.campus.university, name="Harbor Campus", code="HARBOR",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        Building.objects.filter(pk=self.other_building.pk).update(
+            campus=harbor, name=self.building.name, building_number=self.building.building_number,
+            code=self.building.code,
+        )
+        directory = self.client.get(accommodation_url("building-list"))
+        campus_field = directory.context["filters"].fields["campus"]
+        self.assertEqual([label for _, label in campus_field.choices], [
+            "All campuses", "Harbor Campus", "River Campus",
+        ])
+        for route, parameter, record, expected in (
+            ("floor", "building", self.other_building, self.other_floor),
+            ("room", "floor", self.other_floor, self.other_room),
+            ("bed", "room", self.other_room, self.other_room.beds.first()),
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(accommodation_url(f"{route}-list"), {parameter: record.pk})
+                self.assertEqual(response.context["page_obj"][0].pk, expected.pk)
+                field = response.context["filters"].fields[parameter]
+                labels = {option.value: str(label) for option, label in field.choices if option}
+                self.assertIn("Harbor Campus", labels[record.pk])
+                self.assertEqual(len(labels), len(set(labels.values())))
 
     def test_inventory_keys_off_operational_positions_without_hiding_condition(self):
         self.client.force_login(self.admin)

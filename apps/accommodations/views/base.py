@@ -17,6 +17,7 @@ from django.views import View
 
 from apps.accommodations.inventory import bed_inventory
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
+from apps.accommodations.presentation import hierarchy_choice_labels
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies.accommodation_policy import AccommodationPolicy as Policy
 from apps.university.models import University
@@ -82,6 +83,15 @@ EDIT_ACTIONS = {
     BedConfiguration: ("update", Policy.can_update_bed_configuration),
 }
 
+SEARCH_PLACEHOLDERS = {
+    Campus: "Search by campus name, code or city",
+    Building: "Search by building name, code or number",
+    Floor: "Search by floor number",
+    Room: "Search by room position or building code",
+    Bed: "Search by bed position or building code",
+    BedConfiguration: "Search by configuration name",
+}
+
 
 class HierarchyView(LoginRequiredMixin, View):
     login_url = "accounts:login"
@@ -119,10 +129,12 @@ class DirectoryView(HierarchyView):
             else:
                 parents = scoped_records(self.parent_model, actor)
             if parents is not None:
-                fields[self.parent_field] = forms.ModelChoiceField(
-                    queryset=parents, required=False,
+                field = forms.ModelChoiceField(
+                    queryset=parents, required=False, empty_label=f"All {self.parent_model._meta.verbose_name_plural.lower()}",
                     label=self.parent_model._meta.verbose_name.capitalize(),
                 )
+                hierarchy_choice_labels(field)
+                fields[self.parent_field] = field
 
         status_choices = ()
         if self.model is Floor:
@@ -137,7 +149,10 @@ class DirectoryView(HierarchyView):
                 choices=[("", "All statuses"), *status_choices], required=False,
             )
         if self.search_fields:
-            fields["q"] = forms.CharField(label="Search", required=False, max_length=120)
+            fields["q"] = forms.CharField(
+                label="Search", required=False, max_length=120,
+                widget=forms.TextInput(attrs={"placeholder": SEARCH_PLACEHOLDERS[self.model]}),
+            )
 
         filters = forms.Form(request.GET or None)
         filters.fields.update(fields)
@@ -182,8 +197,9 @@ class DirectoryView(HierarchyView):
                 if policy(actor, obj) and (self.model is not Bed or obj.status != Bed.Status.RETIRED):
                     obj.edit_url = self.url(action, obj)
 
-        parent_url = None
+        parent_url = parent_label = None
         if parent:
+            parent_label = fields[self.parent_field].label_from_instance(parent)
             parent_url = (
                 reverse("university:university-list") if self.parent_model is University
                 else reverse(f"accommodation:{self.parent_field}-detail", args=[parent.pk])
@@ -192,7 +208,7 @@ class DirectoryView(HierarchyView):
             "title": self.plural, "create_url": create_url, "label": self.label,
             "filters": filters, "page_obj": page, "route": self.route,
             "detail_route": f"accommodation:{self.route}-detail",
-            "parent": parent, "parent_url": parent_url,
+            "parent": parent, "parent_url": parent_url, "parent_label": parent_label,
             "can_view_campuses": Policy.can_view_campuses(actor),
             "filtered": any(request.GET.get(name) for name in fields),
         })
@@ -252,6 +268,17 @@ class RecordFormView(HierarchyView):
             field.queryset = self.parent_choices(field.queryset)
             if getattr(self, "parent", None) and data is None:
                 form.initial[self.parent_field] = self.parent.pk
+        for field in form.fields.values():
+            if isinstance(field, forms.ModelChoiceField) and not isinstance(field, forms.ModelMultipleChoiceField):
+                hierarchy_choice_labels(field)
+        if self.parent_field:
+            field = form.fields[self.parent_field]
+            default_labels = {"---------", f"Select {self.parent_field.replace('_', ' ')}"}
+            if field.required and field.empty_label in default_labels:
+                field.empty_label = f"Select a {field.queryset.model._meta.verbose_name.lower()}"
+        override = form.fields.get("bed_configuration_override")
+        if override and override.empty_label == "None":
+            override.empty_label = "Use inherited configuration"
         return form
 
     def parent_choices(self, queryset):

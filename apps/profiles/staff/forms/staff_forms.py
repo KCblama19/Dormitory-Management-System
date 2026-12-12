@@ -6,6 +6,7 @@ from apps.profiles.provisioning.forms import (
 
 from apps.accounts.models import User
 from apps.accommodations.models import Building
+from apps.accommodations.presentation import building_label, hierarchy_choice_labels
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.staff.models.staff_models import Staff
 
@@ -44,6 +45,7 @@ class CreateStaffForm(StyledFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         if buildings is not None:
             self.fields["building"].queryset = buildings
+        hierarchy_choice_labels(self.fields["building"])
 
 
 class StaffDetailsForm(StyledFormMixin, forms.ModelForm):
@@ -69,6 +71,7 @@ class StaffBuildingForm(OperationForm):
     def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings
+        hierarchy_choice_labels(self.fields["building"])
 
 
 class AssignStaffToBuildingForm(OperationForm):
@@ -103,10 +106,7 @@ class StaffDirectoryBuildingChoiceField(forms.ModelChoiceField):
     """Distinguish buildings that may have similar names across campuses."""
 
     def label_from_instance(self, building: Building) -> str:
-        return (
-            f"{building.campus.name} — "
-            f"{building.name} ({building.code})"
-        )
+        return building_label(building)
 
 
 class StaffDirectoryFilterForm(StyledFormMixin, forms.Form):
@@ -167,6 +167,7 @@ class StaffDirectoryFilterForm(StyledFormMixin, forms.Form):
         # A submitted building ID must belong to this queryset.
         # Managers cannot select buildings outside their authority.
         self.fields["building"].queryset = buildings
+        hierarchy_choice_labels(self.fields["building"])
         
 class StaffResponsibilityConfirmationForm(OperationForm):
     """Capture the responsibility state displayed before confirmation."""
@@ -203,6 +204,7 @@ class ConfirmedStaffTransferForm(StaffResponsibilityConfirmationForm):
     def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings
+        hierarchy_choice_labels(self.fields["building"])
         
 class StaffLifecycleConfirmationForm(
     StaffResponsibilityConfirmationForm
@@ -302,6 +304,7 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
         self.fields["building"].queryset = buildings.filter(
             is_active=True,
         )
+        hierarchy_choice_labels(self.fields["building"])
 
         if not allow_manager_role:
             self.fields["role"].choices = [

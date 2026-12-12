@@ -4,14 +4,14 @@
         <table class="table table-hover dms-table mb-0">
             <thead>
                 <tr>
-                    <th scope="col">Record</th>
+                    <th scope="col">{{ route|cut:"-configuration"|capfirst }}{% if route == "bed-configuration" %} configuration{% endif %}</th>
                     {% if route == "campus" %}
                         <th scope="col">University</th><th scope="col">Location</th><th scope="col">Timezone</th>
                     {% elif route == "building" %}
-                        <th scope="col">Campus</th><th scope="col">Policy</th><th scope="col">Physical beds</th>
+                        <th scope="col">Campus</th><th scope="col">Policy</th><th scope="col" class="text-end">Physical beds</th>
                     {% elif route == "floor" or route == "room" %}
                         <th scope="col">{% if route == "floor" %}Building{% else %}Floor{% endif %}</th>
-                        <th scope="col">Bed configuration</th><th scope="col">{% if route == "floor" %}Room limit{% else %}Physical beds{% endif %}</th>
+                        <th scope="col">Bed configuration</th><th scope="col" class="text-end">{% if route == "floor" %}Room limit{% else %}Physical beds{% endif %}</th>
                     {% elif route == "bed" %}
                         <th scope="col">Room</th><th scope="col">Condition</th>
                         <th scope="col">Reservation</th><th scope="col">Occupancy</th><th scope="col">Booking hold</th>
@@ -39,15 +39,15 @@
                         {% elif route == "building" %}
                             <td>{% if can_view_campuses %}<a href="{% url 'accommodation:campus-detail' record.campus_id %}">{{ record.campus.name }}</a>{% else %}{{ record.campus.name }}{% endif %}</td>
                             <td>{{ record.get_gender_policy_display }}<div class="small text-muted">{{ record.get_student_population_display }} · {{ record.get_allocation_strategy_display }}</div></td>
-                            <td>{{ record.physical_bed_count }}</td>
+                            <td class="text-end">{{ record.physical_bed_count }}</td>
                         {% elif route == "floor" %}
-                            <td><a href="{% url 'accommodation:building-detail' record.building_id %}">{{ record.building.name }}</a></td>
-                            <td>{{ record.effective_bed_configuration }}</td><td>{{ record.max_rooms_per_floor }}</td>
+                            <td><a href="{% url 'accommodation:building-detail' record.building_id %}">{{ record.building.name }}</a><div class="small text-muted">{{ record.building.campus.name }} · {{ record.building.code }}</div></td>
+                            <td>{{ record.effective_bed_configuration }}</td><td class="text-end">{{ record.max_rooms_per_floor }}</td>
                         {% elif route == "room" %}
-                            <td><a href="{% url 'accommodation:floor-detail' record.floor_id %}">Floor {{ record.floor.floor_number }}</a><div class="small text-muted">{{ record.building.name }}</div></td>
-                            <td>{{ record.effective_bed_configuration }}</td><td>{{ record.physical_bed_count }}</td>
+                            <td><a href="{% url 'accommodation:floor-detail' record.floor_id %}">Floor {{ record.floor.floor_number }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · {{ record.building.code }}</div></td>
+                            <td>{{ record.effective_bed_configuration }}</td><td class="text-end">{{ record.physical_bed_count }}</td>
                         {% elif route == "bed" %}
-                            <td><a href="{% url 'accommodation:room-detail' record.room_id %}">{{ record.room.full_code }}</a><div class="small text-muted">{{ record.building.name }} · Floor {{ record.floor.floor_number }}</div></td>
+                            <td><a href="{% url 'accommodation:room-detail' record.room_id %}">{{ record.room.full_code }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · Floor {{ record.floor.floor_number }} · {{ record.building.code }}</div></td>
                             <td>{% include "accommodation/status.html" %}</td>
                             <td>{% if record.reserved %}{% include "includes/status.html" with label="Reserved" tone="info" only %}{% else %}None{% endif %}</td>
                             <td>{% if record.occupied %}{% include "includes/status.html" with label="Checked in" tone="danger" only %}{% else %}None{% endif %}</td>

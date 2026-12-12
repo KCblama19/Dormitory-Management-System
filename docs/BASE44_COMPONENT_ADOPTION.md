@@ -246,3 +246,14 @@ University keeps its existing directory, campus link and protected operation com
 | Scoped record links and V6 left booking drawer | Assignment ticket links to booking origin, allocation, profile, bed and transfer records according to their existing scope |
 
 The location include serves both sides of transfer comparisons, directory rows and assignment tickets. Arrival facts and warnings are shared between the student residence, assignment detail and operation summary where applicable. The [V8 design record](V8_HOUSING_LIFECYCLE_DESIGN.md) tracks coverage and carry-forward work.
+
+## V9 adoption
+
+| Primitive | Consumers | Variants and verification |
+| --- | --- | --- |
+| Typed record drawer | Floor detail inventory, student booking list, staff booking queue, allocation request detail and assignment detail | Bed and booking both dock on the right. Each uses its own authorized fragment and canonical link. |
+| Workspace enhanced single-select | Accommodation directories and forms, staff/student forms and filters, academic catalog and placement forms, import configuration and mapping, room generation and building setup, allocation filters and formsets, booking and housing lifecycle forms | Applies to labeled standalone single-selects in the workspace, including inserted form controls. The timezone picker, multiple selections, list-sized selects, wrapping or absent labels and unsupported browsers retain their own controls. Django admin is outside the workspace. |
+| Housing choice labels | Accommodation directory parent filters and scoped hierarchy forms, staff directory/provisioning/transfer picks, import creation defaults | Labels come from the field’s queryset. Campus choices can add university code when needed. Existing academic placement date workflows retain timezone and campus-code context in their choices. |
+| Directory controls and feedback | Accommodation directories use the shared compact filter, table, count and pagination patterns. Workspace and public layouts use the shared operation feedback and field-error includes. | The feedback stack floats on the right with scripting and renders in flow without it. |
+| Credential receipt | Student/staff provisioning and reissue, bulk import batch detail | Individual delivery remains standalone. The bulk screen uses its existing re-authenticated download. |
+| Local favicon | Shared base template | The static PNG is included in workspace, public and receipt shells. |

@@ -19,7 +19,7 @@ class StyledFormMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        for field in self.fields.values():
+        for name, field in self.fields.items():
             widget = field.widget
 
             if isinstance(widget, forms.CheckboxInput):
@@ -28,6 +28,9 @@ class StyledFormMixin:
             elif isinstance(widget, forms.Select):
                 existing = widget.attrs.get("class", "")
                 widget.attrs["class"] = f"{existing} form-select".strip()
+                if isinstance(field, forms.ModelChoiceField) and field.empty_label == "---------":
+                    label = field.label or name.replace("_", " ")
+                    field.empty_label = f"Select {str(label).lower()}" if field.required else "None"
 
             elif not isinstance(widget, forms.RadioSelect):
                 existing = widget.attrs.get("class", "")

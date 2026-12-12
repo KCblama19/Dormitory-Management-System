@@ -4,14 +4,14 @@
     let closeOpen;
     let positionOpen;
     const enhanced = new WeakSet();
-    const selector = "[data-enhanced-select] select:not([multiple]), select[data-enhanced-select]:not([multiple])";
+    const selector = "select:not([multiple], [data-timezone-picker], [data-native-select])";
 
     function enhance(select) {
-        if (enhanced.has(select) || !select.labels.length || select.size > 1) return;
+        const labels = [...select.labels];
+        if (enhanced.has(select) || select.hidden || select.size > 1 || !labels.length ||
+            labels.some(label => label.contains(select))) return;
         enhanced.add(select);
-        const id = "dms-choice-" + ++sequence;
-        const searchable = select.options.length > 8 || select.hasAttribute("data-searchable") ||
-            select.options[1]?.text.includes(" · ");
+        const id = select.id ? select.id + "-trigger" : "dms-choice-" + ++sequence;
         const shell = document.createElement("span");
         shell.className = "dms-select-shell";
         const input = document.createElement("input");
@@ -19,12 +19,9 @@
         input.className = "form-control dms-select-input";
         input.id = id;
         input.autocomplete = "off";
-        input.readOnly = !searchable;
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-expanded", "false");
-        if (searchable) input.setAttribute("aria-autocomplete", "list");
         input.setAttribute("aria-controls", id + "-list");
-        const labels = [...select.labels];
         input.setAttribute("aria-labelledby", labels.map((label, index) => {
             label.id ||= id + "-label-" + index;
             return label.id;
@@ -48,17 +45,39 @@
         empty.textContent = "No matching options";
         empty.setAttribute("role", "status");
         popup.append(list, empty);
+        const validation = document.createElement("span");
+        validation.id = id + "-validation";
+        validation.className = "small text-danger";
+        validation.hidden = true;
+        validation.setAttribute("role", "alert");
+        const description = input.getAttribute("aria-describedby");
         shell.append(input, icon, popup);
         select.after(shell);
+        shell.after(validation);
 
         let open = false;
+        let searchable = false;
         let active = -1;
         let rows = [];
         function sync() {
             input.disabled = select.matches(":disabled");
+            if (input.disabled && open) close();
+            if (!open) {
+                searchable = select.options.length > 8 || select.hasAttribute("data-searchable") ||
+                    [...select.options].some(option => option.text.includes(" · "));
+                input.readOnly = !searchable;
+                if (searchable) input.setAttribute("aria-autocomplete", "list");
+                else input.removeAttribute("aria-autocomplete");
+            }
+            if (select.required) input.setAttribute("aria-required", "true");
+            else input.removeAttribute("aria-required");
             if (!open) input.value = select.selectedOptions[0]?.text ?? "";
         }
         function position() {
+            if (!input.isConnected) {
+                close();
+                return;
+            }
             const rect = input.getBoundingClientRect();
             const viewport = window.visualViewport;
             const left = viewport?.offsetLeft ?? 0;
@@ -104,7 +123,21 @@
                 element.id = id + "-option-" + option.index;
                 element.setAttribute("role", "option");
                 element.setAttribute("aria-selected", String(option.selected));
-                element.textContent = label;
+                const [primary, ...context] = label.split(" · ");
+                element.append(primary);
+                if (context.length) {
+                    const location = document.createElement("span");
+                    location.className = "dms-select-option-context";
+                    location.textContent = context.join(" · ");
+                    element.append(location);
+                }
+                if (option.selected) {
+                    const checkmark = document.createElement("span");
+                    checkmark.className = "dms-select-option-check";
+                    checkmark.setAttribute("aria-hidden", "true");
+                    checkmark.textContent = "✓";
+                    element.append(checkmark);
+                }
                 if (option.disabled || group?.disabled) {
                     element.setAttribute("aria-disabled", "true");
                 } else {
@@ -121,7 +154,7 @@
         function close() {
             if (!open) return;
             open = false;
-            popup.hidePopover();
+            if (popup.matches(":popover-open")) popup.hidePopover();
             input.setAttribute("aria-expanded", "false");
             input.removeAttribute("aria-activedescendant");
             input.placeholder = "";
@@ -130,7 +163,7 @@
             sync();
         }
         function show(last = false) {
-            if (open) return;
+            if (open || input.disabled) return;
             closeOpen?.();
             popup.showPopover();
             open = true;
@@ -156,7 +189,10 @@
             input.focus({preventScroll: true});
         }
 
-        if (searchable) input.addEventListener("focus", () => input.select());
+        input.addEventListener("focus", () => {
+            sync();
+            if (searchable) input.select();
+        });
         input.addEventListener("click", () => show());
         input.addEventListener("blur", close);
         input.addEventListener("input", () => {
@@ -186,21 +222,39 @@
         });
         select.addEventListener("change", () => {
             sync();
-            if (select.validity.valid) input.removeAttribute("aria-invalid");
+            if (select.validity.valid) clearValidation();
         });
         select.addEventListener("invalid", (event) => {
             event.preventDefault();
             input.setAttribute("aria-invalid", "true");
-            input.focus();
-            show();
+            input.setAttribute("aria-describedby", [description, validation.id].filter(Boolean).join(" "));
+            validation.textContent = select.validationMessage;
+            validation.hidden = false;
+            const firstInvalid = Array.from(select.form?.elements ?? [select]).find(
+                control => control.willValidate && !control.validity.valid,
+            );
+            if (firstInvalid === select) {
+                input.focus();
+                show();
+            }
         });
-        select.form?.addEventListener("reset", () => window.setTimeout(() => {
+        select.addEventListener("dms:form-reset", () => {
             close();
             sync();
-        }));
+            clearValidation();
+        });
+        function clearValidation() {
+            input.removeAttribute("aria-invalid");
+            if (description) input.setAttribute("aria-describedby", description);
+            else input.removeAttribute("aria-describedby");
+            validation.hidden = true;
+        }
         new MutationObserver(() => {
             sync();
-            if (open) render(searchable ? input.value : "");
+            if (open) {
+                render(searchable ? input.value : "");
+                activate(rows.findIndex(({option}) => option.selected));
+            }
         }).observe(select, {attributes: true, childList: true, subtree: true});
         for (const label of labels) label.htmlFor = id;
         const alreadyFocused = document.activeElement === select;
@@ -219,6 +273,14 @@
     document.addEventListener("pointerdown", (event) => {
         if (!event.target.closest(".dms-select-shell")) closeOpen?.();
     });
+    document.addEventListener("reset", (event) => {
+        if (!(event.target instanceof HTMLFormElement)) return;
+        window.setTimeout(() => {
+            for (const control of event.target.elements) {
+                if (enhanced.has(control)) control.dispatchEvent(new Event("dms:form-reset"));
+            }
+        });
+    });
     window.addEventListener("resize", () => positionOpen?.());
     window.visualViewport?.addEventListener("resize", () => positionOpen?.());
     window.visualViewport?.addEventListener("scroll", () => positionOpen?.());
@@ -228,5 +290,6 @@
     scan(document.body);
     new MutationObserver((changes) => {
         for (const change of changes) change.addedNodes.forEach(scan);
+        if (changes.some(change => change.removedNodes.length)) positionOpen?.();
     }).observe(document.body, {childList: true, subtree: true});
 })();
