@@ -7,11 +7,12 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
 from apps.core.exceptions import ConflictError, ValidationError
+from apps.core.forms import StyledFormMixin
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.services.history_review_service import confirm_history_review, history_review_pair
 
 
-class PairForm(forms.Form):
+class PairForm(StyledFormMixin, forms.Form):
     kind = forms.ChoiceField(choices=[("campus", "Campus placement"), ("enrollment", "Program enrollment")])
     primary_id = forms.IntegerField(min_value=1, label="Continuous source record ID")
     annual_id = forms.IntegerField(min_value=1, label="Annual record ID")

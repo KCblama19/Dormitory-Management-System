@@ -2,16 +2,21 @@
 {% block title %}Review annual records{% endblock %}
 {% block content %}
 <header class="dms-page-header"><h1 class="dms-page-title">Review annual records</h1></header>
-<form method="get" class="dms-panel p-3">
-    {{ form.as_p }}
-    <button class="btn btn-primary">Compare records</button>
+<form method="get" class="dms-panel mb-4">
+    <div class="dms-form-section">
+        {% include "includes/form_errors.html" with form=form only %}
+        <div class="dms-form-grid">
+            {% for field in form %}{% include "includes/form_field.html" with field=field only %}{% endfor %}
+        </div>
+    </div>
+    <div class="dms-form-actions"><button class="btn btn-primary">Compare records</button></div>
 </form>
 {% if evidence %}
 <section class="dms-panel p-3">
-    <h2>Continuity decision</h2>
+    <h2 class="h5">Continuity decision</h2>
     <p>The first record will be identified as the continuous source for the second. Both original records remain in history.</p>
     {% for row in evidence %}
-        <h3>{% if forloop.first %}Continuous source{% else %}Annual record{% endif %} #{{ row.id }}</h3>
+        <h3 class="h6">{% if forloop.first %}Continuous source{% else %}Annual record{% endif %} #{{ row.id }}</h3>
         <p>Student #{{ row.student_id }} · Academic year #{{ row.academic_year_id }} ·
            {% if row.campus_id %}Campus #{{ row.campus_id }} · {{ row.status }}{% else %}Program #{{ row.program_id }} · {{ row.enrollment_status }} · Year of study {{ row.year_of_study|default:"unspecified" }}{% endif %}</p>
         <p>{{ row.start_date }} to {{ row.end_date|default:"open" }}</p>

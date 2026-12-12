@@ -10,12 +10,13 @@ from apps.assignments.models import Assignment
 from apps.assignments.services.commitment_queries import active_housing_assignments, placement_commitments
 from apps.assignments.lifecycle import local_date
 from apps.core.exceptions import ConflictError, ValidationError
+from apps.core.forms import StyledFormMixin
 from apps.core.policies import AcademicPolicy
 from apps.profiles.models import Student, StudentBuildingPlacement
 from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 
-class BuildingDecisionForm(forms.Form):
+class BuildingDecisionForm(StyledFormMixin, forms.Form):
     action = forms.ChoiceField(choices=[("create", "Authorize"), ("change", "Change"), ("end", "End")])
     placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False, empty_label="Select an existing placement")
     building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False, empty_label="Select a building")
