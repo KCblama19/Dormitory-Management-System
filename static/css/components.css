@@ -1162,9 +1162,9 @@ select[data-timezone-picker][hidden] { display: none; }
     border-radius: var(--dms-radius-sm);
     cursor: pointer;
 }
-.dms-timezone-list li[aria-selected="true"] { color: var(--dms-primary); font-weight: 600; }
-.dms-timezone-list li:is(.is-active, :hover) { background: var(--dms-neutral-soft); }
-.dms-timezone-list li.is-active { outline: 1px solid var(--dms-primary); outline-offset: -1px; }
+.dms-timezone-list li[aria-selected="true"] { font-weight: 600; }
+.dms-timezone-list li:is([aria-selected="true"], .is-active, :hover) { background: var(--dms-option-highlight); }
+.dms-timezone-list li.is-active { outline: 1px solid var(--dms-control-border); outline-offset: -1px; }
 .dms-timezone-count { color: var(--dms-text-muted); font-size: var(--dms-text-xs); padding-inline: 8px; }
 @media (pointer: coarse) {
     .dms-timezone-list li { min-height: 44px; }
@@ -1356,14 +1356,13 @@ select[data-timezone-picker][hidden] { display: none; }
 }
 .dms-select-option[aria-disabled], .dms-select-empty { color: var(--dms-text-muted); }
 .dms-select-option.is-active, .dms-select-option:not([aria-disabled]):hover {
-    background: var(--dms-surface-subtle);
+    background: var(--dms-option-highlight);
     outline: 1px solid var(--dms-control-border);
     outline-offset: -1px;
 }
 
 .dms-select-option[aria-selected="true"] {
-    background: var(--dms-primary-soft);
-    color: var(--dms-primary);
+    background: var(--dms-option-highlight);
 }
 
 .dms-select-option-check {

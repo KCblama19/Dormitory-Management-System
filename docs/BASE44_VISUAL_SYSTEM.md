@@ -1,5 +1,11 @@
 # CampusDorm visual system
 
+## V10 acceptance styling
+
+Enhanced option lists use a white surface, navy text and the pale slate highlight `#eef2f6` sampled from the open-select reference. Selection retains its checkmark in the shared combobox. Keyboard navigation retains a distinct outline, including when the active row is also selected. The dedicated timezone list uses the same highlight and preserves its own search. Form focus and primary actions retain the CampusDorm green.
+
+Both record drawers open from the right. Floating operation messages appear at bottom right and render in document flow when scripting is unavailable. See [V10 acceptance evidence](V10_FINAL_VISUAL_ACCEPTANCE.md).
+
 ## V7 accommodation discovery and bookings
 
 Discovery uses a dated search and a three-track building grid. Navy top borders, green availability badges and paired metric wells distinguish each card. Counts cover compatible rooms across the eligible building results. The card action preserves the planned date and exact building ID.
@@ -12,7 +18,7 @@ Booking queues use the shared tabs, filter toolbar and table. Group consent come
 
 Housing directories group the search, filters, table and result count into one surface. Record identity combines a readable primary label with campus and building context. Status pills carry the actual lifecycle label. Queue and Current have independent meanings, while History includes all scoped records.
 
-The shared single-select uses an anchored, searchable option list where useful. Its green selection state, checkmark, thin border and visible focus apply to the open list. The booking ticket mirrors the inspection reference to the left edge. It uses a dimmed workspace, a fixed heading, scrollable facts and an action footer. See [V6 coverage and evidence](V6_ALLOCATION_ASSIGNMENT_DESIGN.md).
+The shared single-select uses an anchored option list with search where useful. The booking ticket uses a dimmed workspace, a fixed heading, scrollable facts and an action footer. See [V6 coverage and evidence](V6_ALLOCATION_ASSIGNMENT_DESIGN.md).
 
 ## V4 People and academic records
 

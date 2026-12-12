@@ -1,5 +1,15 @@
 # CampusDorm V2 component adoption
 
+## V10 acceptance
+
+| Component | Current treatment |
+| --- | --- |
+| Enhanced single-select and timezone picker | Both use the shared pale slate option highlight. The single-select retains contextual option text and a selection checkmark. The timezone control retains its own search and selected weight. Native widgets continue to submit Django's original values. |
+| Bed and booking drawers | Both open from the right and keep their canonical detail links and authorized actions. |
+| Public and workspace operation feedback | Enhanced feedback appears at bottom right. The last dismissal removes the stack. The native rendering remains in flow. |
+
+[V10 route, reference and verification matrices](V10_FINAL_VISUAL_ACCEPTANCE.md)
+
 ## V7 adoption
 
 | Shared component | V7 consumers |
