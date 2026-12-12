@@ -1,0 +1,66 @@
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods
+
+from apps.accommodations.models import Building
+from apps.core.exceptions import ConflictError, ValidationError
+from apps.core.policies import AcademicPolicy
+from apps.profiles.models import Student, StudentBuildingPlacement
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+
+
+class BuildingDecisionForm(forms.Form):
+    action = forms.ChoiceField(choices=[("create", "Authorize"), ("change", "Change"), ("end", "End")])
+    placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False)
+    building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False)
+    effective_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    reason = forms.CharField(max_length=255)
+
+    def clean(self):
+        data = super().clean()
+        action = data.get("action")
+        if action in {"change", "end"} and not data.get("placement"):
+            self.add_error("placement", "Choose the placement to change or end.")
+        if action in {"create", "change"} and not data.get("building"):
+            self.add_error("building", "Choose the building to authorize.")
+        return data
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def building_placements(request, pk):
+    if not AcademicPolicy.is_global_admin(request.user):
+        raise PermissionDenied
+    student = get_object_or_404(Student, pk=pk)
+    history = StudentBuildingPlacement.objects.filter(campus_placement__student=student).select_related(
+        "building", "campus_placement__campus"
+    ).order_by("-start_date", "-pk")
+    form = BuildingDecisionForm(request.POST if request.method == "POST" else None)
+    form.fields["placement"].queryset = history.filter(ended_by__isnull=True)
+    form.fields["building"].queryset = Building.objects.active().filter(
+        campus__is_active=True, campus__university__is_active=True,
+        campus_id__in=student.campus_assignments.values("campus_id"),
+    ).order_by("campus__name", "name", "pk")
+    if form.is_valid():
+        data = form.cleaned_data
+        kwargs = dict(actor=request.user, student=student, reason=data["reason"])
+        try:
+            if data["action"] == "end":
+                BuildingPlacementService.end(**kwargs, placement_id=data["placement"].pk, end_date=data["effective_date"])
+            else:
+                kwargs.update(building=data["building"], start_date=data["effective_date"])
+                if data["action"] == "change":
+                    BuildingPlacementService.change(**kwargs, placement_id=data["placement"].pk)
+                else:
+                    BuildingPlacementService.authorize(**kwargs)
+        except (ConflictError, ValidationError) as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "Building placement decision recorded.")
+            return redirect("profiles:student-building-placements", pk=student.pk)
+    return render(request, "profiles/students/building_placements.html", {
+        "student": student, "form": form, "history": history,
+    })

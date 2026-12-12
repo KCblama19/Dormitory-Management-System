@@ -250,7 +250,7 @@ def apply_creation_defaults(
 
     if is_blank(data.get("admission_status")):
         data["admission_status"] = (
-            Student.AdmissionStatus.PENDING
+            Student.AdmissionStatus.ACCEPTED
         )
 
     if is_blank(data.get("eligibility_status")):

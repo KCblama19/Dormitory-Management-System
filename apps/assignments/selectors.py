@@ -36,9 +36,8 @@ def transfer_destination_beds(actor, source):
     student = source.student
     if not student.nationality.code:
         return Bed.objects.none()
-    campus_ids = student.campus_assignments.filter(
-        academic_year__is_current=True, status="ACTIVE",
-    ).values("campus_id")
+    from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+    placements = StudentBuildingPlacement.objects.effective_on().filter(campus_placement__student=student)
     population = (
         Building.StudentPopulation.CHINESE
         if student.nationality.code == "CN"
@@ -46,7 +45,7 @@ def transfer_destination_beds(actor, source):
     )
     beds = operational_bed_positions(Bed.objects.with_hierarchy()).filter(
         room__floor__building__student_population=population,
-        room__floor__building__campus_id__in=campus_ids,
+        room__floor__building_id__in=placements.values("building_id"),
     )
 
     mixed = Q(room__floor__building__gender_policy=Building.GenderPolicy.MIXED)

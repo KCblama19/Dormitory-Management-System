@@ -42,7 +42,7 @@ def make_year(building):
     )
 
 
-def make_student(identifier, campus, year, *, start_date=None):
+def make_student(identifier, campus, year, *, start_date=None, building=None, actor=None):
     gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
     user = User.objects.create_student(date_of_birth=date(2003, 1, 1))
     user.is_claimed = True
@@ -55,6 +55,10 @@ def make_student(identifier, campus, year, *, start_date=None):
     StudentAssignCampus.objects.create(
         student=student, campus=campus, academic_year=year, start_date=start_date or year.start_date,
     )
+    if building is not None:
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+        BuildingPlacementService.authorize(actor=actor, student=student, building=building,
+                                          start_date=start_date or year.start_date, reason="Fixture housing placement")
     return student
 
 
@@ -81,8 +85,8 @@ class AllocationWorkflowTests(TestCase):
         cls.beds = list(cls.room.beds.order_by("position"))
         cls.year = make_year(cls.building)
         cls.day = cls.year.start_date + timedelta(days=9)
-        cls.first = make_student("TEST101", cls.campus, cls.year, start_date=cls.day)
-        cls.second = make_student("TEST102", cls.campus, cls.year)
+        cls.first = make_student("TEST101", cls.campus, cls.year, start_date=cls.day, building=cls.building, actor=cls.admin)
+        cls.second = make_student("TEST102", cls.campus, cls.year, building=cls.building, actor=cls.admin)
         other_campus = Campus.objects.create(
             university=cls.campus.university, name="Other campus", code="OTHER",
             country="LR", timezone="Africa/Monrovia",
@@ -399,7 +403,7 @@ class AllocationContentionTests(TransactionTestCase):
         room = RoomService.create_room(actor=actor, floor=floor)
         room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
         year = make_year(building)
-        students = [make_student(code, building.campus, year) for code in ("RACE101", "RACE102")]
+        students = [make_student(code, building.campus, year, building=building, actor=actor) for code in ("RACE101", "RACE102")]
         day = year.start_date + timedelta(days=9)
         start = Barrier(2, timeout=5)
 
@@ -441,7 +445,7 @@ class LifecycleFixtures:
         cls.year = make_year(cls.building)
         cls.year.is_current = True
         cls.year.save(update_fields=["is_current"])
-        cls.student = make_student("LIFECYCLE", cls.building.campus, cls.year)
+        cls.student = make_student("LIFECYCLE", cls.building.campus, cls.year, building=cls.building, actor=cls.admin)
         cls.manager = make_staff("LIFEMGR", cls.building, Staff.Role.BUILDING_MANAGER)
         cls.staff = make_staff("LIFEWORK", cls.building, Staff.Role.BUILDING_STAFF)
         cls.day = timezone.localdate(timezone=ZoneInfo(cls.building.campus.timezone))
@@ -748,7 +752,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
             actor=self.student.user, transfer_request=transfer, reason="Plans changed before expiry",
         )
         RoomService.create_room(actor=self.admin, floor=self.floor)
-        student = make_student("NOSHOW", self.building.campus, self.year)
+        student = make_student("NOSHOW", self.building.campus, self.year, building=self.building, actor=self.admin)
         ordinary = self.reserve(student)
         west = Campus.objects.create(
             university=self.building.campus.university, name="West Campus", code="WEST",
@@ -765,7 +769,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
             building=west_building, floor_number=1, max_rooms_per_floor=2,
         )
         RoomService.create_room(actor=self.admin, floor=west_floor)
-        west_student = make_student("WESTSHOW", west, self.year)
+        west_student = make_student("WESTSHOW", west, self.year, building=west_building, actor=self.admin)
         west_reservation = self.reserve(west_student, building=west_building)
         tz = ZoneInfo(self.building.campus.timezone)
         midnight = datetime.combine(self.day + timedelta(days=3), time.min, tz)
@@ -793,7 +797,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     def test_transfer_discovery_excludes_held_beds_and_forged_selections(self):
         source = self.occupied()
         destination = self.destination(source)
-        other = make_student("HOLDOWNER", self.building.campus, self.year)
+        other = make_student("HOLDOWNER", self.building.campus, self.year, building=self.building, actor=self.admin)
         now = timezone.now()
         period = BookingPeriod.objects.create(
             building=self.building, name="Test window",
@@ -851,7 +855,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         Bed.objects.filter(pk=self.destination(source).pk).update(
             status=Bed.Status.MAINTENANCE,
         )
-        other = make_student("STALEBED", self.building.campus, self.year)
+        other = make_student("STALEBED", self.building.campus, self.year, building=self.building, actor=self.admin)
         competing = self.reserve(other)
         self.assertEqual(competing.bed_id, destination.pk)
         with self.assertRaisesMessage(ConflictError, "already has an active assignment"):
@@ -885,13 +889,21 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         for actor in (self.student.user, self.staff):
             with self.assertRaises(PermissionDenied):
                 TransferService.request_transfer(actor=actor, **options)
-        with self.assertRaisesMessage(ValidationError, "active academic assignment"):
+        with self.assertRaisesMessage(ValidationError, "effective placement"):
             TransferService.request_transfer(actor=self.admin, **options)
 
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+        BuildingPlacementService.end(actor=self.admin, student=self.student,
+                                    placement_id=self.student.current_building_placement.pk,
+                                    end_date=move_day, reason="Authorize campus change")
         placement = CampusAssignmentService.transfer_student(
             actor=self.admin, student=self.student, new_campus=campus,
             academic_year=self.year, start_date=move_day,
         )
+        BuildingPlacementService.authorize(actor=self.admin, student=self.student, building=building,
+                                          start_date=move_day, reason="Destination housing approved")
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
         transfer = TransferService.request_transfer(actor=self.admin, **options)
         TransferService.approve_transfer(
             actor=self.admin, transfer_request=transfer, approved_move_date=move_day,
@@ -982,7 +994,7 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
     def test_transfer_approval_and_allocation_contend_for_exact_destination(self):
         source = self.occupied()
         transfer = self.transfer(source)
-        other = make_student("LIFERACE", self.building.campus, self.year)
+        other = make_student("LIFERACE", self.building.campus, self.year, building=self.building, actor=self.admin)
         transfers, allocation = self.race(
             lambda: TransferService.approve_transfer(
                 actor=self.manager, transfer_request=transfer, approved_move_date=self.day,

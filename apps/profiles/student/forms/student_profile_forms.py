@@ -226,7 +226,7 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
     admission_status = forms.ChoiceField(
         label="Admission status",
         choices=Student.AdmissionStatus.choices,
-        initial=Student.AdmissionStatus.PENDING,
+        initial=Student.AdmissionStatus.ACCEPTED,
     )
 
     eligibility_status = forms.ChoiceField(

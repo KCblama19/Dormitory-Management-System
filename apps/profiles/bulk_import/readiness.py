@@ -111,17 +111,11 @@ def assess_student_creation(
             "The campus and its university must be operational.",
         )
 
-    if academic_year is None:
-        add_error(
-            "academic_year",
-            "An academic year is required.",
-        )
-
-    elif not academic_year.is_active:
-        add_error(
-            "academic_year",
-            "Select an active academic year.",
-        )
+    building = cleaned_data.get("building_id")
+    if building is None:
+        add_error("building_id", "An explicit building placement is required.")
+    elif campus is None or building.campus_id != campus.pk or not building.is_active:
+        add_error("building_id", "Select an operational building within the assigned campus.")
 
     if placement_start is None:
         add_error(
@@ -170,20 +164,6 @@ def assess_student_creation(
                     "Expected check-in cannot be in the "
                     "past in the selected campus timezone.",
                 )
-
-    if (
-        academic_year is not None
-        and not (
-            academic_year.start_date
-            <= expected_check_in
-            <= academic_year.end_date
-        )
-    ):
-        add_error(
-            "academic_year",
-            "The academic year does not cover the expected "
-            "check-in date.",
-        )
 
     if (
         placement_start is not None

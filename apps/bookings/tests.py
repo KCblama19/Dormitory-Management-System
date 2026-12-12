@@ -197,6 +197,12 @@ class RoommateGroupTests(TestCase):
         group = self.create_group()
         room = RoomService.create_room(actor=self.admin, floor=self.floor)
         building = self.floor.building
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+        for student in (self.organizer, self.first, self.second):
+            BuildingPlacementService.authorize(
+                actor=self.admin, student=student, building=building,
+                start_date=student.campus_assignments.get().start_date, reason="Group housing placement",
+            )
         now = timezone.now()
         period = BookingPeriod.objects.create(
             building=building, name="Fictional booking period",
@@ -243,9 +249,9 @@ class BookingFixtures:
         cls.room = RoomService.create_room(actor=cls.admin, floor=cls.floor)
         year = make_year(cls.building)
         cls.day = year.start_date + timedelta(days=9)
-        cls.organizer = make_student("TEST201", cls.campus, year, start_date=cls.day)
-        cls.invitee = make_student("TEST202", cls.campus, year)
-        cls.competitor = make_student("TEST203", cls.campus, year)
+        cls.organizer = make_student("TEST201", cls.campus, year, start_date=cls.day, building=cls.building, actor=cls.admin)
+        cls.invitee = make_student("TEST202", cls.campus, year, building=cls.building, actor=cls.admin)
+        cls.competitor = make_student("TEST203", cls.campus, year, building=cls.building, actor=cls.admin)
         cls.group = save_roommate_group(
             actor=cls.organizer.user, name="Booking roster",
             roommate_numbers={cls.invitee.student_id},
@@ -362,6 +368,12 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertNotContains(detail, "Withdraw booking")
         self.assertContains(self.client.get(self.student_url("list"), {"section": "history"}), self.room.full_code)
 
+    def test_open_placement_permits_arrival_after_academic_year(self):
+        arrival = self.day + timedelta(days=45)
+        response = self.client.post(self.student_url("create"), self.data(planned_check_in=arrival.isoformat()))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(BookingRequest.objects.get().planned_check_in, arrival)
+
     def test_discovery_cards_cover_all_matching_rooms_and_scope_building_ids(self):
         self.floor.max_rooms_per_floor = 24
         self.floor.save(update_fields=["max_rooms_per_floor"])
@@ -414,7 +426,6 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         url = self.student_url("create")
         for data in (
             self.data(planned_check_in=(self.day - timedelta(days=1)).isoformat()),
-            self.data(planned_check_in=(self.day + timedelta(days=45)).isoformat()),
             self.data(room_id="invalid"),
             self.data(period_id="invalid"),
         ):
@@ -814,7 +825,7 @@ class BookingContentionTests(BookingFixtures, TransactionTestCase):
     def test_last_acceptance_competes_with_solo_and_admin_for_same_room(self):
         booking = self.submit(group=True)
         year = self.competitor.campus_assignments.get().academic_year
-        fourth = make_student("TEST204", self.campus, year)
+        fourth = make_student("TEST204", self.campus, year, building=self.building, actor=self.admin)
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         results = self.race(
             lambda: self.accept(booking),

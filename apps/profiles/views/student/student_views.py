@@ -384,21 +384,17 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 ),
             },
             {
-                "key": "enrollment",
-                "label": "Current primary enrollment",
-                "passed": current_enrollment is not None,
-                "description": (
-                    "A primary active enrollment is recorded "
-                    "for the current academic year."
-                ),
+                "key": "building",
+                "label": "Authorized building",
+                "passed": student.current_building_placement is not None,
+                "description": "A building placement covers the current date.",
             },
             {
                 "key": "campus",
                 "label": "Current campus placement",
                 "passed": current_campus_assignment is not None,
                 "description": (
-                    "An active campus placement is recorded "
-                    "for the current academic year."
+                    "A campus placement covers the current date."
                 ),
             },
         ]

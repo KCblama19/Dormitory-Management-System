@@ -53,6 +53,10 @@
     </div>
 
     <div class="dms-panel-body p-3 p-lg-4">
+        {% if can_create_campus_assignment %}
+            <a href="{% url 'profiles:student-building-placements' student.pk %}">Manage building placements</a>
+        {% endif %}
+        <p>Authorized building · {{ student.current_building_placement.building.name|default:"Awaiting placement" }}</p>
 
         {% if current_campus_assignment %}
 

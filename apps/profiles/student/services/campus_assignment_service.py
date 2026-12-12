@@ -3,6 +3,7 @@ from datetime import date, datetime
 from apps.core.db.locking import get_locked_instance
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -60,13 +61,9 @@ class CampusAssignmentService:
                 "Validate the actual arrival information again."
             )
 
-        assignments = (
-            StudentAssignCampus.objects.
-            for_student(student).
-            for_academic_year(academic_year)
-        )
-        if assignments.active().exists():
-            raise ConflictError("This student already has an active campus assignment for this year.")
+        assignments = StudentAssignCampus.objects.for_student(student).filter(annual_review__isnull=True)
+        if assignments.filter(Q(end_date__isnull=True) | Q(end_date__gt=start_date)).exists():
+            raise ConflictError("This student already has a campus assignment covering the requested period.")
 
         placement = CampusAssignmentService._save(
             StudentAssignCampus(
@@ -119,9 +116,9 @@ class CampusAssignmentService:
         current = (
             StudentAssignCampus.objects
             .for_student(student)
-            .for_academic_year(academic_year)
+            .filter(annual_review__isnull=True)
             .active()
-            .select_for_update()
+            .select_for_update(of=("self",))
             .first()
         )
 
@@ -205,6 +202,7 @@ class CampusAssignmentService:
         )
 
         current.end_date = start_date
+        CampusAssignmentService._check_building_end(current, start_date)
 
         CampusAssignmentService._save(
             current,
@@ -281,6 +279,7 @@ class CampusAssignmentService:
         )
 
         assignment.end_date = end_date
+        CampusAssignmentService._check_building_end(assignment, end_date)
 
         # Retain the original reason unless the caller explicitly
         # supplies a replacement.
@@ -450,6 +449,11 @@ class CampusAssignmentService:
             Student.objects.select_for_update().only("pk").get(pk=student_id)
         except Student.DoesNotExist as exc:
             raise NotFoundError("This student no longer exists.") from exc
+
+    @staticmethod
+    def _check_building_end(assignment, day):
+        if assignment.building_placements.filter(Q(end_date__isnull=True) | Q(end_date__gt=day)).exists():
+            raise ConflictError("End or change the student's building placement before ending this campus placement.")
 
     @staticmethod
     def _lock_assignment(assignment: StudentAssignCampus) -> StudentAssignCampus:

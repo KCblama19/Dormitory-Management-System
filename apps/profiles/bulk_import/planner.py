@@ -476,8 +476,7 @@ def _existing_student_readiness(
     placements = (
         StudentAssignCampus.objects
         .for_student(student)
-        .active()
-        .filter(academic_year__is_active=True)
+        .filter(annual_review__isnull=True)
         .select_related(
             "academic_year",
             "campus__university",
@@ -485,11 +484,7 @@ def _existing_student_readiness(
     )
 
     if expected_check_in is not None:
-        placements = placements.filter(
-            academic_year__start_date__lte=expected_check_in,
-            academic_year__end_date__gte=expected_check_in,
-            start_date__lte=expected_check_in,
-        )
+        placements = placements.covering_date(expected_check_in)
 
     if academic_data and academic_data.get("campus_id"):
         # The administrator explicitly supplied a campus placement.
@@ -521,6 +516,13 @@ def _existing_student_readiness(
             academic_year = placement.academic_year
             placement_start = placement.start_date
 
+    from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+    proposed_building = (academic_data or {}).get("building_id")
+    if proposed_building is None:
+        existing = StudentBuildingPlacement.objects.effective_on(expected_check_in).filter(
+            campus_placement__student=student
+        ).select_related("building").first()
+        proposed_building = existing.building if existing else None
     proposed = {
         "admission_status": effective(
             "admission_status",
@@ -536,6 +538,7 @@ def _existing_student_readiness(
         ),
         "gender_id": student.gender,
         "campus_id": campus,
+        "building_id": proposed_building,
         "academic_year": academic_year,
         "campus_start_date": placement_start,
     }

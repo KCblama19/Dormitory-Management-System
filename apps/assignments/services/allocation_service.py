@@ -12,6 +12,7 @@ from apps.accommodations.models import Bed, Building, Floor, Room
 from apps.accommodations.models.campus.campus_model import Campus
 from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.university.models import University
 from apps.bookings.models.booking_models import BookingParticipant
 
@@ -137,15 +138,11 @@ def _validate_student(student, campus, building, start_date):
     ):
         raise ValidationError("The student is ineligible for accommodation allocation.")
 
-    # A campus transfer ends the old record on the day the new one starts.
-    # An open-ended record still expires with the academic year.
-    covers_start = (
-        student.campus_assignments.for_campus(campus).covering_date(start_date)
-        .exists()
-    )
-    if not covers_start:
+    if not StudentBuildingPlacement.objects.effective_on(start_date).filter(
+        campus_placement__student=student, campus_placement__campus=campus, building=building,
+    ).exists():
         raise ValidationError(
-            "The student must be assigned to this campus on the expected check-in date."
+            "The student needs an effective placement in this building on the expected check-in date."
         )
 
     nationality = student.nationality.code

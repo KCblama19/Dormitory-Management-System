@@ -377,14 +377,14 @@ class ProfileImportAcademicUpdateTests(TestCase):
 
         self.execute(plan)
 
-        self.assertEqual(self.student.enrollments.count(), 2)
-
-        self.assertEqual(
-            StudentEnrollment.objects.values().get(
-                pk=previous.pk,
-            ),
-            before,
-        )
+        self.assertEqual(self.student.enrollments.count(), 1)
+        previous.refresh_from_db()
+        self.assertEqual(previous.start_date, before["start_date"])
+        self.assertEqual(previous.academic_year, self.previous_year)
+        progress = previous.progressions.get()
+        self.assertEqual(progress.previous_year_of_study, before["year_of_study"])
+        self.assertEqual(progress.academic_year, self.year)
+        self.assertEqual(self.plan(self.enrollment_values()).enrollment_action, "SKIP")
 
     def test_completed_enrollment_can_be_progression_source(self):
         previous = self.create_enrollment(
@@ -433,7 +433,7 @@ class ProfileImportAcademicUpdateTests(TestCase):
 
         self.assertEqual(
             self.student.campus_assignments.count(),
-            2,
+            1,
         )
 
         self.assertEqual(

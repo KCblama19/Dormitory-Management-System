@@ -8,7 +8,7 @@ from apps.accounts.models import User
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
-from apps.profiles.student.models.enrollment import StudentEnrollment
+from apps.profiles.student.models.enrollment import EnrollmentProgression, StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.academic_catalog.program_service import ProgramService
@@ -66,13 +66,13 @@ class EnrollmentService:
             == StudentEnrollment.EnrollmentStatus.ACTIVE
             and StudentEnrollment.objects
             .for_student(student)
-            .for_academic_year(academic_year)
+            .filter(annual_review__isnull=True)
             .primary_active()
             .exists()
         ):
             raise ConflictError(
                 "The student already has a primary active "
-                "enrollment for this year."
+                "enrollment. Review the existing program first."
             )
 
         enrollment = StudentEnrollment(
@@ -104,10 +104,7 @@ class EnrollmentService:
         is_primary: bool = True,
     ) -> StudentEnrollment:
         """
-        Register an enrollment for a later academic year.
-
-        The source enrollment identifies the student and earlier
-        academic period. It is not modified or automatically closed.
+        Record academic progression while retaining the original program start and intake.
         """
         if not AcademicPolicy.can_create_enrollment(actor):
             raise PermissionDenied(
@@ -145,19 +142,33 @@ class EnrollmentService:
                 ],
             })
 
-        # Reuse the normal creation operation so catalog validation,
-        # authorization and primary uniqueness remain centralized.
-        return EnrollmentService.create_enrollment(
-            actor=actor,
-            student=source.student,
-            program=program,
-            academic_year=target_year,
-            start_date=start_date,
-            expected_graduation_date=expected_graduation_date,
-            year_of_study=year_of_study,
-            is_primary=is_primary,
-            require_active_year=True,
-        )
+        if source.enrollment_status == StudentEnrollment.EnrollmentStatus.COMPLETED:
+            if source.end_date is None or start_date < source.end_date:
+                raise ValidationError("The next program must start after the previous program ends.")
+            return EnrollmentService.create_enrollment(
+                actor=actor, student=source.student, program=program, academic_year=target_year,
+                start_date=start_date, expected_graduation_date=expected_graduation_date,
+                year_of_study=year_of_study, is_primary=is_primary, require_active_year=True,
+            )
+        if source.enrollment_status != StudentEnrollment.EnrollmentStatus.ACTIVE:
+            raise ConflictError("Progression requires an active enrollment.")
+        if start_date > timezone.localdate():
+            raise ValidationError("Record progression when its effective date is reached.")
+        if source.progressions.filter(effective_date__gte=start_date).exists():
+            raise ConflictError("A progression is already recorded on or after this date.")
+        if source.program_id == program.pk:
+            EnrollmentService._check_program_available(program)
+            if is_primary != source.is_primary:
+                raise ValidationError("Use the primary enrollment decision to change primary designation.")
+            EnrollmentProgression.objects.create(
+                enrollment=source, academic_year=target_year, effective_date=start_date,
+                previous_year_of_study=source.year_of_study, year_of_study=year_of_study, recorded_by=actor,
+            )
+            source.year_of_study = year_of_study
+            if expected_graduation_date is not None:
+                source.expected_graduation_date = expected_graduation_date
+            return EnrollmentService._save(source, ("year_of_study", "expected_graduation_date"))
+        raise ValidationError("Close the previous program with its actual outcome before creating the new enrollment.")
         
     @staticmethod
     @transaction.atomic
@@ -430,9 +441,9 @@ class EnrollmentService:
         current_primary = (
             StudentEnrollment.objects
             .for_student(enrollment.student_id)
-            .for_academic_year(enrollment.academic_year_id)
+            .filter(annual_review__isnull=True)
             .primary_active()
-            .select_for_update()
+            .select_for_update(of=("self",))
             .first()
         )
 

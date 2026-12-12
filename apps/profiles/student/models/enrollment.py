@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -172,3 +173,17 @@ class StudentEnrollment(TimeStampModel):
 
     def __str__(self) -> str:
         return f"{self.student.student_id} | {self.program.code} | {self.academic_year}"
+
+
+class EnrollmentProgression(models.Model):
+    enrollment = models.ForeignKey(StudentEnrollment, on_delete=models.PROTECT, related_name="progressions")
+    academic_year = models.ForeignKey("profiles.AcademicYear", on_delete=models.PROTECT)
+    effective_date = models.DateField()
+    previous_year_of_study = models.PositiveSmallIntegerField(null=True)
+    year_of_study = models.PositiveSmallIntegerField(null=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "profiles"
+        constraints = [models.UniqueConstraint(fields=["enrollment", "effective_date"], name="unique_progression_date")]

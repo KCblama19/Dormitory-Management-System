@@ -129,3 +129,16 @@ Paths are literal source matches, including historical migrations and regression
 - `apps/profiles/student/models/managers/studentQuerySet.py`
 - `apps/profiles/student/services/student_service.py`
 - `apps/profiles/tests/test_student_lookup.py`
+
+## Continuous placement dependencies
+
+| Entry point | Write boundary and downstream dependency |
+| --- | --- |
+| Student provisioning and import creation | Account claiming, admission default and explicit housing eligibility flow through provisioning and profile services. |
+| Enrollment detail, progression and directory | Current program is an effective primary record. Progression records the previous year of study and actor. Academic calendar classification stays on the original record. |
+| Campus placement and student profile | Effective start is inclusive and end exclusive. Profile and directory use the campus-local date. History remains independently accessible. |
+| Campus and building authorizations | Campus mutation serializes on the student. End or change a conflicting building authorization before closing the campus. Review annual histories before treating them as continuous. |
+| Import dry run and apply | Canonical student building ID is optional. Campus context is checked in the form, the reviewed plan captures building configuration and history, and apply revalidates within the row transaction. |
+| Discovery and direct allocation | Read and write paths check the dated student-to-building authorization. Group members must qualify for the same building. |
+| Transfer | Destination choices and service checks use effective placement. Physical departure and source residence remain separate from changing institutional authorization. |
+| Historical building strategy | Building administration, allocation creation, queue actions, booking fulfillment and migration history remain downstream A2/A3 consumers. |

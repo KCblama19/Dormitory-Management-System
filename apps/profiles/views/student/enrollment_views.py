@@ -328,7 +328,7 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
             current_primary = (
                 StudentEnrollment.objects
                 .for_student(enrollment.student_id)
-                .for_academic_year(enrollment.academic_year_id)
+                .filter(annual_review__isnull=True)
                 .primary_active()
                 .select_related("program")
                 .first()
@@ -513,7 +513,7 @@ class EnrollmentProgressionView(EnrollmentCreateView):
     form_class = EnrollmentProgressionForm
 
     extra_context = {
-        "title": "Add next academic enrollment",
+        "title": "Record academic progression",
     }
 
     @cached_property

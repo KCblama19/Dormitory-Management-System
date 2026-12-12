@@ -93,30 +93,13 @@ class StudentQueryset(models.QuerySet):
         )
         
     def ready_for_accommodation(self):
-        """
-        Return students satisfying the basic pre-booking
-        conditions
-        
-        This is NOT a complete booking authorization
-        check. Booking-period rules and booking rules
-        belong are in the booking service.
-        
-        Current foundation/basic requirement
-        
-        - active user account
-        - accepted admission
-        - eligible for accommodation
-        - active enrollment
-        - active campus assignment
-        """
-        return (
-            self.active()
-            .admitted()
-            .eligible()
-            .with_active_enrollment()
-            .with_active_campus()
+        """Students with effective building authorization and eligible administrative standing."""
+        from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+        placements = StudentBuildingPlacement.objects.effective_on().filter(
+            building__is_active=True, building__campus__is_active=True, building__campus__university__is_active=True,
         )
-        
+        return self.active().admitted().eligible().filter(pk__in=placements.values("campus_placement__student_id"))
+
     def for_campus(self, campus):
         """Return students with an active assignment to the given campus."""
         
@@ -171,7 +154,7 @@ class StudentQueryset(models.QuerySet):
         """
         Load the relationships required by the student directory.
 
-        Only the current academic year's primary active enrollment
+        Only the effective primary enrollment
         and active campus assignment are included.
 
         Filtered prefetches avoid executing separate relationship
@@ -187,21 +170,14 @@ class StudentQueryset(models.QuerySet):
             StudentAssignCampus,
         )
 
-        enrollments = StudentEnrollment.objects.filter(
-            academic_year__is_current=True,
-            enrollment_status=StudentEnrollment.EnrollmentStatus.ACTIVE,
-            is_primary=True,
-        ).select_related(
+        enrollments = StudentEnrollment.objects.effective_primary().select_related(
             "program",
             "program__degree",
             "program__major",
             "academic_year",
         ).order_by("-start_date", "pk")
 
-        campus_assignments = StudentAssignCampus.objects.filter(
-            academic_year__is_current=True,
-            status=StudentAssignCampus.AssignmentStatus.ACTIVE,
-        ).select_related(
+        campus_assignments = StudentAssignCampus.objects.covering_date().select_related(
             "campus",
             "academic_year",
         ).order_by("-start_date", "pk")

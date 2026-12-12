@@ -24,3 +24,9 @@ Read-only preflight is available through manage.py check_placement_history. A no
 ## Pending acceptance
 
 Continuous enrollment progression, effective campus selectors, independent provisioning/readiness, import preview/apply, independent building change/end, scoped placement display, downstream eligibility enforcement, campus-local boundary and concurrency tests, the complete lifecycle replay and actual browser verification remain open. The prior operational paths still use their original year and campus rules. No claim of complete A0 or A1 acceptance or deployability is made.
+
+## Fixed-source baseline and focused replay
+
+A full Git archive of d52f1e5, extracted outside the working tree, passed 1,337 PostgreSQL tests in 527.407 seconds. The archive was kept fixed throughout. This includes four tests added after the original 1,333-test baseline and establishes a repeatable starting point. The earlier shared-working-directory run retains its limitation.
+
+At 06bb67e the read-only report and authenticated synthetic reconciliation tests covered stale evidence, repeated confirmation, unchanged historical rows and denial to students. Seven focused tests passed in 5.807 seconds. Under subsequent A1 changes, 57 focused tests passed in 43.204 seconds across placement, review, booking, allocation and physical lifecycle suites. The regression that expected rejection solely for an arrival in the next academic year now asserts successful booking under continuing placement. Broader verification is pending.

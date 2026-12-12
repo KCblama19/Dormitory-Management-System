@@ -13,6 +13,7 @@ from apps.assignments.services.commitment_queries import (
 )
 from apps.bookings.models import BookingParticipant, BookingPeriod, BookingRequest
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 
 
 def open_periods(now):
@@ -44,7 +45,7 @@ def discover_rooms(*, students, check_in, now, building_search=""):
     if not students or check_in is None:
         return Room.objects.none()
 
-    campuses = None
+    buildings = None
     genders = set()
     populations = set()
     for student in students:
@@ -64,15 +65,15 @@ def discover_rooms(*, students, check_in, now, building_search=""):
             if student.nationality.code == "CN"
             else Building.StudentPopulation.INTERNATIONAL
         )
-        placements = student.campus_assignments.covering_date(check_in).order_by()
+        placements = StudentBuildingPlacement.objects.effective_on(check_in).filter(campus_placement__student=student)
         covered = {
             pk
-            for pk, zone in placements.values_list("campus_id", "campus__timezone")
+            for pk, zone in placements.values_list("building_id", "building__campus__timezone")
             if check_in >= timezone.localdate(now, ZoneInfo(zone))
         }
-        campuses = covered if campuses is None else campuses & covered
+        buildings = covered if buildings is None else buildings & covered
 
-    if not campuses or len(genders) != 1 or len(populations) != 1:
+    if not buildings or len(genders) != 1 or len(populations) != 1:
         return Room.objects.none()
 
     gender = genders.pop()
@@ -92,13 +93,12 @@ def discover_rooms(*, students, check_in, now, building_search=""):
     ).exclude(participant__student__gender__code=gender)
 
     return (
-        Room.objects.filter(
+        Room.objects.filter(floor__building_id__in=buildings).filter(
             floor__status=Floor.FloorStatus.ACTIVE,
             floor__is_restricted=False,
             floor__building__is_active=True,
             floor__building__campus__is_active=True,
             floor__building__campus__university__is_active=True,
-            floor__building__campus_id__in=campuses,
             floor__building__student_population=populations.pop(),
             floor__building__gender_policy__in=(building_gender, Building.GenderPolicy.MIXED),
             floor__building__name__icontains=building_search,

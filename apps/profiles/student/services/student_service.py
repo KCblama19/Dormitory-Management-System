@@ -177,7 +177,7 @@ class StudentService:
         last_name: str,
         gender: Gender,
         nationality: Any,
-        admission_status: str = Student.AdmissionStatus.PENDING,
+        admission_status: str = Student.AdmissionStatus.ACCEPTED,
         eligibility_status: str = Student.EligibilityStatus.PENDING,
         bio: str = "",
     ) -> Student:

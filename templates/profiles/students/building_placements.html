@@ -1,0 +1,24 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}Building placements{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <h1 class="dms-page-title">Building placements</h1>
+    <a href="{% url 'profiles:student-detail' student.pk %}">{{ student.full_name }} · {{ student.student_id }}</a>
+</header>
+<form method="post" class="dms-panel p-3 mb-4">
+    {% csrf_token %}
+    {% include "includes/form_errors.html" with form=form only %}
+    <div class="dms-form-grid">
+        {% for field in form %}{% include "includes/form_field.html" with field=field only %}{% endfor %}
+    </div>
+    <button class="btn btn-primary mt-3">Save placement decision</button>
+</form>
+<section class="dms-panel p-3">
+    <h2>Placement history</h2>
+    {% for row in history %}
+        <p><strong>{{ row.building.name }}</strong> · {{ row.campus_placement.campus.name }}<br>
+        {{ row.start_date }} to {{ row.end_date|default:"open" }} · {{ row.reason }}
+        {% if row.end_reason %}<br>End reason · {{ row.end_reason }}{% endif %}</p>
+    {% empty %}<p>No building placement has been authorized.</p>{% endfor %}
+</section>
+{% endblock %}

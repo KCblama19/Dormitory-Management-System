@@ -145,7 +145,7 @@ def _get_locked_destination_reservation(transfer, source, destination):
 
     return reservation
 
-def _validate_destination(source, destination, *, destination_reservation=None):
+def _validate_destination(source, destination, *, day, destination_reservation=None):
     """Validate the destination against the locked housing and student state."""
     if source.status != Assignment.Status.CHECKED_IN:
         raise ConflictError("A transfer requires a checked-in source assignment.")
@@ -189,14 +189,11 @@ def _validate_destination(source, destination, *, destination_reservation=None):
     ):
         raise ConflictError("The student is ineligible for transfer.")
 
-    if not student.campus_assignments.filter(
-        campus_id=campus.pk,
-        academic_year__is_current=True,
-        status="ACTIVE",
+    from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+    if not StudentBuildingPlacement.objects.effective_on(day).filter(
+        campus_placement__student=student, building=building,
     ).exists():
-        raise ValidationError(
-            "The student must have an active academic assignment at the destination campus."
-        )
+        raise ValidationError("The student must have an effective placement in the destination building.")
 
     nationality = student.nationality.code
     if not nationality or (
@@ -295,7 +292,7 @@ class TransferService:
         ).exists():
             raise ConflictError("The source or destination already has an open transfer.")
 
-        _validate_destination(source, destination)
+        _validate_destination(source, destination, day=requested_move_date or _campus_local_date(campus, timezone.now()))
 
         return AssignmentService._save_workflow_request(
             TransferRequest(
@@ -350,7 +347,7 @@ class TransferService:
         if source.expected_check_out and approved_move_date >= source.expected_check_out:
             raise ValidationError("The move date must be before the planned checkout date.")
 
-        _validate_destination(source, destination)
+        _validate_destination(source, destination, day=approved_move_date)
 
         transfer.status = TransferRequest.Status.APPROVED
         transfer.approved_move_date = approved_move_date
@@ -448,6 +445,7 @@ class TransferService:
         _validate_destination(
             source,
             destination,
+            day=_campus_local_date(campus, timezone.now()),
             destination_reservation=destination_assignment,
         )
 

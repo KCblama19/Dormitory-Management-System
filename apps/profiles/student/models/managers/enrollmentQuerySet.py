@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 
 class EnrollmentQuerySet(models.QuerySet):
@@ -25,6 +26,12 @@ class EnrollmentQuerySet(models.QuerySet):
     def primary_active(self):
         """Return enrollments that are both active and primary."""
         return self.active().primary()
+
+    def effective_primary(self, day=None):
+        day = day or timezone.localdate()
+        candidates = self.model.objects.primary_active().filter(annual_review__isnull=True, start_date__lte=day)
+        competing = candidates.filter(student_id=models.OuterRef("student_id")).exclude(pk=models.OuterRef("pk"))
+        return self.filter(pk__in=candidates.values("pk")).filter(~models.Exists(competing))
 
     def for_student(self, student):
         student_id = getattr(student, "pk", student)

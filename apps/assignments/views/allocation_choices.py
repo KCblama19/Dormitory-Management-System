@@ -8,7 +8,7 @@ from apps.assignments.presentation import scoped_building_labels, student_search
 from apps.assignments.services.commitment_queries import exclude_committed_beds
 from apps.core.policies.accommodation_policy import AccommodationPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
-from apps.profiles.student.models.campus_assignment import StudentAssignCampus
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.profiles.student.models.student_models import Student
 
 
@@ -72,7 +72,6 @@ class AllocationChoicesMixin:
         building = self.selected_building
         if building is None:
             return Student.objects.none()
-        placements = StudentAssignCampus.objects.for_campus(building.campus_id)
         day_value = (
             self.request.POST.get("expected_check_in", "") if self.request.method == "POST"
             else self.request.GET.get("expected_check_in", "")
@@ -81,10 +80,9 @@ class AllocationChoicesMixin:
             day = parse_date(day_value)
         except ValueError:
             day = None
-        if day:
-            placements = placements.covering_date(day)
+        placements = StudentBuildingPlacement.objects.effective_on(day).filter(building=building)
         students = Student.objects.filter(
-            pk__in=placements.order_by().values("student_id"),
+            pk__in=placements.order_by().values("campus_placement__student_id"),
         ).order_by("student_id")
         search = self.request.GET.get("q", "")[:100]
         if "," in search:

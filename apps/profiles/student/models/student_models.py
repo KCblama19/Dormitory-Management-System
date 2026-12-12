@@ -154,25 +154,9 @@ class Student(TimeStampModel):
 
     @property
     def current_enrollment(self):
-        """
-        Return the student's current primary enrollment.
-
-        The enrollment must:
-            - belong to the current academic year
-            - be active
-            - be marked as primary
-        """
-        from apps.profiles.student.models.enrollment import StudentEnrollment
-
+        """Return the unambiguous effective primary enrollment."""
         return (
-            self.enrollments
-            .filter(
-                academic_year__is_current=True,
-                enrollment_status=(
-                    StudentEnrollment.EnrollmentStatus.ACTIVE
-                ),
-                is_primary=True
-            )
+            self.enrollments.effective_primary()
             .select_related(
                 "program",
                 "program__degree",
@@ -185,27 +169,20 @@ class Student(TimeStampModel):
 
     @property
     def current_campus_assignment(self):
-        """
-        Return the student's current active campus assignment.
-        """
-        
-        from apps.profiles.student.models.campus_assignment import StudentAssignCampus
-        
+        """Return the unambiguous effective placement on the campus-local date."""
         return (
-            self.campus_assignments
-            .filter(
-                academic_year__is_current=True,
-                status=(
-                    StudentAssignCampus
-                    .AssignmentStatus.ACTIVE
-                )
-            )
+            self.campus_assignments.covering_date()
             .select_related(
                 "campus",
                 "academic_year"
             )
             .first()
         )
+
+    @property
+    def current_building_placement(self):
+        from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+        return StudentBuildingPlacement.objects.effective_on().filter(campus_placement__student=self).select_related("building").first()
 
     @property
     def current_campus(self):

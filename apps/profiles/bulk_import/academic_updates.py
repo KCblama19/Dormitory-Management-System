@@ -12,7 +12,7 @@ from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
-from apps.accommodations.models import Campus
+from apps.accommodations.models import Building, Campus
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import (
     ConflictError,
@@ -39,6 +39,8 @@ from apps.profiles.student.models.campus_assignment import (
     StudentAssignCampus,
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
@@ -90,7 +92,7 @@ class AcademicUpdatePlan:
         """Determine whether new academic records will be created."""
         return (
             self.enrollment_action in {"CREATE", "PROGRESS"}
-            or self.campus_action == "CREATE"
+            or self.campus_action in {"CREATE", "AUTHORIZE_BUILDING"}
         )
 
     @property
@@ -469,6 +471,13 @@ def _plan_enrollment(student, data):
     )
 
     if source is not None:
+        prior = source.progressions.filter(effective_date=data["enrollment_start_date"]).first()
+        if prior:
+            if prior.academic_year_id != year.pk or prior.year_of_study != data["year_of_study"]:
+                raise ValidationError({"year_of_study": ["Review the existing progression for this date."]})
+            values["record_pk"] = source.pk
+            history.append(_enrollment_snapshot(source))
+            return "SKIP", values, None, history
         if data["enrollment_start_date"] <= source.start_date:
             raise ValidationError({
                 "enrollment_start_date": [
@@ -499,7 +508,7 @@ def _plan_campus(student, data):
     records = list(
         StudentAssignCampus.objects
         .for_student(student)
-        .for_academic_year(year)
+        .filter(annual_review__isnull=True)
         .order_by("pk")
     )
 
@@ -508,6 +517,8 @@ def _plan_campus(student, data):
         for record in records
     ]
 
+    if sum(row.status == StudentAssignCampus.AssignmentStatus.ACTIVE for row in records) > 1:
+        raise ValidationError({"campus_id": ["Resolve overlapping campus history before import."]})
     active = next(
         (
             record
@@ -539,7 +550,7 @@ def _plan_campus(student, data):
                 "Use the campus transfer workflow."
             ]
 
-        if active.start_date != data["campus_start_date"]:
+        if active.start_date > data["campus_start_date"] or (active.academic_year_id == year.pk and active.start_date != data["campus_start_date"]):
             errors["campus_start_date"] = [
                 "The existing campus placement has a "
                 "different start date."
@@ -624,12 +635,28 @@ def _build_academic_plan(row, student, account):
         campus_history,
     ) = _plan_campus(student, data)
 
+    building = data.get("building_id")
+    if building:
+        campus_values["building_id"] = building.pk
+        placements = StudentBuildingPlacement.objects.filter(campus_placement__student=student).order_by("pk")
+        campus_values["building_history"] = [
+            _snapshot(row, ("pk", "campus_placement_id", "building_id", "start_date", "end_date", "updated_at"))
+            for row in placements
+        ]
+        if campus_action == "SKIP":
+            day = data["campus_start_date"]
+            current = placements.effective_on(day).first()
+            if current and current.building_id != building.pk:
+                raise ValidationError({"building_id": ["Review the existing building placement before changing it."]})
+            if not current:
+                campus_action = "AUTHORIZE_BUILDING"
     state = {
         "student": _profile_state(
             "students",
             student,
             account,
         ),
+        "building": _snapshot(building, ("pk", "campus_id", "is_active", "student_population", "gender_policy", "updated_at")),
         "academic_year": _academic_year_snapshot(year),
         "program": _snapshot(
             program,
@@ -771,6 +798,8 @@ def _lock_academic_references(data, source):
             raise ConflictError(
                 "The selected campus configuration has changed."
             )
+    if data.get("building_id"):
+        get_locked_instance(Building, data["building_id"].pk, mode="shared")
 
 
 @sensitive_variables()
@@ -905,6 +934,8 @@ def _apply_academic_changes(actor, student, refreshed, data, source):
             actor=actor,
             student=student,
             campus=data["campus_id"],
+            building=data.get("building_id"),
+            reason="Explicit building mapping in student import" if data.get("building_id") else "",
             academic_year=year,
             start_date=data["campus_start_date"],
             campus_arrival_date=data["campus_arrival_date"],
@@ -913,4 +944,9 @@ def _apply_academic_changes(actor, student, refreshed, data, source):
             ),
         )
 
+    elif refreshed.campus_action == "AUTHORIZE_BUILDING":
+        BuildingPlacementService.authorize(
+            actor=actor, student=student, building=data["building_id"], start_date=data["campus_start_date"],
+            reason="Explicit building mapping in student import",
+        )
     return student

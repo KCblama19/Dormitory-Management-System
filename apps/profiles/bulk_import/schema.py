@@ -27,6 +27,7 @@ STUDENT_TEMPLATE_COLUMNS = (
     "expected_graduation_date",
     "university_code",
     "campus_code",
+    "building_id",
     "campus_start_date",
     "campus_arrival_date",
     "bio",
