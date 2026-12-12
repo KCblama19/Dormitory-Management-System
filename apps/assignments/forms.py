@@ -8,6 +8,7 @@ from django.core import signing
 
 # MODELS
 from apps.accommodations.models import Bed, Building
+from apps.assignments.models import AllocationRequest
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
 
@@ -64,6 +65,59 @@ class AllocationStudentsForm(GroupAllocationOptionsForm):
     students = StudentMultipleChoiceField(
         queryset=Student.objects.none(),
     )
+
+
+class AdministrativeAllocationForm(AllocationStudentsForm):
+    """Collect the schedule, roster and method for an administrative operation."""
+
+    students = StudentMultipleChoiceField(
+        queryset=Student.objects.none(),
+        help_text="Select one student or all members of the group.",
+        widget=forms.SelectMultiple(attrs={"size": 8}),
+    )
+    method = forms.ChoiceField(choices=AllocationRequest.AllocationStrategy.choices)
+    floor_preference = forms.ChoiceField(required=False, choices=[
+        ("", "Any floor"), ("lower", "Lower floors"), ("higher", "Higher floors"),
+        ("number", "Specific floor"),
+    ])
+    preferred_floor = forms.IntegerField(required=False, min_value=0, max_value=32767)
+    preferred_capacity = forms.IntegerField(required=False, min_value=1, max_value=32767)
+
+    def clean_students(self):
+        students = self.cleaned_data["students"]
+        if len(students) > 50:
+            raise forms.ValidationError("Select up to 50 students.")
+        return students
+
+    def clean(self):
+        data = super().clean()
+        students = data.get("students")
+        if students is not None and len(students) == 1 and data.get("allow_partial"):
+            self.add_error("allow_partial", "Partial allocation is available only for groups.")
+        if (
+            data.get("method") == AllocationRequest.AllocationStrategy.RECOMMENDED
+            and data.get("floor_preference") == "number" and data.get("preferred_floor") is None
+        ):
+            self.add_error("preferred_floor", "Enter the preferred floor number.")
+        return data
+
+
+class AllocationBedMappingForm(StyledFormMixin, forms.Form):
+    """Bind an exact room mapping to the reviewed roster."""
+
+    def __init__(self, *args, students, beds, allow_partial, **kwargs):
+        super().__init__(*args, **kwargs)
+        for student in students:
+            self.fields[f"bed_{student.pk}"] = BedChoiceField(
+                label=student_label(student), queryset=beds, required=not allow_partial,
+                empty_label="Leave unassigned" if allow_partial else "Select a bed",
+            )
+
+    def selection(self, students):
+        return {
+            student.pk: bed.pk for student in students
+            if (bed := self.cleaned_data[f"bed_{student.pk}"]) is not None
+        }
 
 
 class AutomaticGroupAllocationForm(AllocationStudentsForm):

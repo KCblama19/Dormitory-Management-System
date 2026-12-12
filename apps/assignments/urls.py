@@ -25,6 +25,7 @@ from apps.assignments.views.transfer_views import (
 
 # ALLOCATION URLS
 from apps.assignments.views.allocation_views import (
+    AdministrativeAllocationView,
     AllocationRequestDetailView,
     AllocationRequestListView,
     RecommendedAllocationPreparationView,
@@ -44,6 +45,11 @@ from apps.assignments.views.allocation_views import (
 app_name = "assignments"
 
 urlpatterns = [
+    path(
+        "allocations/new/",
+        AdministrativeAllocationView.as_view(),
+        name="allocation-new",
+    ),
     path(
         "allocations/automatic/",
         AutomaticAllocationView.as_view(),

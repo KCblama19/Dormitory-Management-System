@@ -1,7 +1,20 @@
 from django.db.models import Exists, OuterRef, Q
 
-from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
-from apps.bookings.models.booking_models import BookingHold
+from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment, TransferRequest
+from apps.bookings.models.booking_models import BookingHold, BookingParticipant
+
+
+def student_allocation_commitments(**student_filter):
+    """Return the three commitment queries shared by roster discovery and validation."""
+    return (
+        active_housing_assignments().filter(**student_filter),
+        AllocationRequestMember.objects.unresolved().filter(**student_filter),
+        BookingParticipant.objects.filter(
+            **student_filter,
+            booking__closed_at__isnull=True,
+            consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
+        ),
+    )
 
 
 def open_booking_holds():

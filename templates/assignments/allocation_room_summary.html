@@ -1,0 +1,7 @@
+<h3 class="dms-panel-title">{{ room.building.name }} · Floor {{ room.floor.floor_number }} · Room {{ room.room_number }}</h3>
+<p class="small mb-2">{{ room.operational_count }} operational · {{ room.checked_in_count }} occupied · {{ room.allocation_beds|length }} available</p>
+<ul class="dms-inventory-beds list-unstyled mb-2" aria-label="Available beds">
+    {% for bed in room.allocation_beds %}
+        <li><span class="dms-inventory-bed dms-status" data-tone="success">Bed {{ bed.position }}</span></li>
+    {% endfor %}
+</ul>

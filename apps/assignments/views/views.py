@@ -109,7 +109,7 @@ class AssignmentServiceFormView(FormView):
         )
         
 class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
-    """Allocate one student through the building's automatic workflow."""
+    """Allocate one student using system-selected beds."""
 
     form_class = AutomaticAllocationForm
     template_name = "assignments/allocation_prepare.html"
@@ -118,6 +118,9 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
     extra_context = {"title": "Automatic individual allocation", "submit_label": "Reserve bed"}
 
     def form_valid(self, form):
+        if self.has_bed_selection():
+            form.add_error(None, "Automatic allocation selects beds for you.")
+            return self.form_invalid(form)
         data = form.cleaned_data
 
         def show_reservation(assignment):

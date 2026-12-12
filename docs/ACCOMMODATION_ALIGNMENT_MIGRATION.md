@@ -28,3 +28,9 @@ After the A1 cutover requirements above, apply `bookings.0002_exact_bed_booking`
 - Legacy open bookings without student selections need cancellation and a fresh exact-bed application, including fresh group consent. The organizer can withdraw, or a scoped manager or global administrator can cancel through the record. Held beds on older records remain evidence of the previous workflow.
 - In **Legacy reconciliation**, a scoped manager or global administrator can review a recorded approval and confirm the exact eligible held mapping using the existing confirmation routes, or cancel with a reason. Earlier solo approvals without a saved proposal use the existing preparation route to review the held bed before confirmation. The service compares holds, participants and saved proposals under locks. Preserve the original approval and stop for explicit investigation when the records cannot support a safe operation. Existing expiry handling still applies.
 - The configured application database has not been migrated. The three A1 placement cases remain unresolved. Reversing the booking migration after use drops saved selection and reporting links, so retain a verified backup.
+
+## A3 cutover
+
+A3 has no schema or data migration. Earlier building strategy values remain stored for history. The operational building forms and administrative allocations no longer use that setting. Each new administrative request records the chosen method. Saved proposal actions, A2 exact booking fulfillment and legacy reconciliation continue to use their original request and booking evidence.
+
+The booking replay and Profiles rollback tests confirmed that the earlier migration dependency graph remains compatible. The configured application database was left at its original migration state. The three A1 historical placement cases, unclassified booking periods and unresolved legacy bookings still require authorized institutional review before cutover.

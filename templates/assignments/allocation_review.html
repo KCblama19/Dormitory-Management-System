@@ -1,0 +1,98 @@
+<form method="post" class="dms-panel" data-enhanced-select>
+    {% csrf_token %}
+    {% for field in form %}{{ field.as_hidden }}{% endfor %}
+    <section class="dms-form-section">
+        <h2 class="h5">{{ review.method.label }} allocation</h2>
+        <p class="mb-2">{{ selected_building.name }} · Arrive {{ form.cleaned_data.expected_check_in|date:"M j, Y" }} · Check in by {{ form.cleaned_data.check_in_deadline|date:"M j, Y" }}{% if form.cleaned_data.grace_period_days %} + {{ form.cleaned_data.grace_period_days }} grace days{% endif %}{% if form.cleaned_data.expected_check_out %} · Checkout {{ form.cleaned_data.expected_check_out|date:"M j, Y" }}{% endif %}</p>
+        <ul class="mb-2">
+            {% for student in review.students %}<li>{{ student.full_name }} · {{ student.student_id }}</li>{% endfor %}
+        </ul>
+        {% if form.cleaned_data.allow_partial %}<p>Group agreed to partial allocation. Members without beds remain pending.</p>{% endif %}
+        {% include "includes/form_errors.html" with form=form only %}
+        {% if review.method == "AUTOMATIC" %}
+            <p class="mb-0">The system will select compatible beds and reserve them when you submit.</p>
+        {% elif review.method == "RECOMMENDED" %}
+            <fieldset>
+                <legend class="h6">Choose an exact recommendation</legend>
+                {% if review.page %}
+                    <p>Alternatives are ranked by the number of members accommodated, then by your floor and capacity preferences. Beds remain available until reserved.</p>
+                    {% if review.page.paginator.count == 1 and review.page.0.options|length == 1 %}<p>Only one compatible alternative is available.</p>{% endif %}
+                    <div class="dms-floor-inventory">
+                        <div class="dms-inventory-rooms">
+                            {% for room in review.page %}
+                                <section class="dms-inventory-room">
+                                    {% include "assignments/allocation_room_summary.html" %}
+                                    {% if review.preferences.floor_preference == "number" and room.floor.floor_number == review.preferences.preferred_floor %}<p class="small">Matches preferred floor.</p>{% endif %}
+                                    {% if review.preferences.preferred_capacity == room.operational_count %}<p class="small">Matches preferred capacity.</p>{% endif %}
+                                    {% for option in room.options %}
+                                        <label class="d-block border rounded p-2 mb-2">
+                                            <input type="radio" name="recommendation" value="{{ option.token }}" class="form-check-input">
+                                            <span class="fw-semibold">Select {{ option.mapping|length }} bed{{ option.mapping|length|pluralize }}</span>
+                                            <span class="d-block small">{% for student, bed in option.mapping %}{{ student.full_name }} ({{ student.student_id }}) → Bed {{ bed.position }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>
+                                        </label>
+                                    {% endfor %}
+                                </section>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% else %}
+                    <p>No compatible rooms have enough available beds for this roster.</p>
+                {% endif %}
+            </fieldset>
+        {% else %}
+            <fieldset>
+                <legend class="h6">Browse compatible rooms</legend>
+                <div class="dms-form-grid">
+                    <div>
+                        <label for="inventory-floor">Floor number</label>
+                        <input id="inventory-floor" name="inventory_floor" type="number" min="1" value="{{ review.floor }}" class="form-control">
+                    </div>
+                    <div>
+                        <label for="inventory-position">Room position on floor</label>
+                        <input id="inventory-position" name="inventory_position" type="number" min="1" value="{{ review.room_position }}" class="form-control">
+                    </div>
+                </div>
+                <button class="btn btn-outline-secondary my-2" type="submit" formnovalidate name="action" value="filter">Filter rooms</button>
+            </fieldset>
+            <div class="dms-floor-inventory">
+                <div class="dms-inventory-rooms">
+                    {% for room in review.page %}
+                        <section class="dms-inventory-room">
+                            {% include "assignments/allocation_room_summary.html" %}
+                            <button type="submit" formnovalidate name="choose_room" value="{{ room.pk }}" class="btn btn-outline-primary btn-sm">Choose room {{ room.room_number }}</button>
+                        </section>
+                    {% empty %}
+                        <p>No compatible rooms match the inventory filters.</p>
+                    {% endfor %}
+                </div>
+            </div>
+            {% if review.mapping_form %}
+                <fieldset class="mt-3">
+                    <legend class="h6">Choose beds in room {{ review.room.room_number }}</legend>
+                    <input type="hidden" name="selected_room" value="{{ review.room.pk }}">
+                    {% include "includes/form_errors.html" with form=review.mapping_form only %}
+                    <div class="dms-form-grid">
+                        {% for field in review.mapping_form %}{% include "includes/form_field.html" with field=field only %}{% endfor %}
+                    </div>
+                </fieldset>
+            {% endif %}
+        {% endif %}
+        {% if review.page.has_other_pages %}
+            <div class="d-flex gap-2 flex-wrap align-items-center mt-3" aria-label="Inventory pages">
+                <span>Rooms {{ review.page.start_index }}–{{ review.page.end_index }} of {{ review.page.paginator.count }}</span>
+                {% if review.page.has_previous %}<button type="submit" formnovalidate name="inventory_page" value="{{ review.page.previous_page_number }}" class="btn btn-outline-secondary btn-sm">Previous rooms</button>{% endif %}
+                {% if review.page.has_next %}<button type="submit" formnovalidate name="inventory_page" value="{{ review.page.next_page_number }}" class="btn btn-outline-secondary btn-sm">Next rooms</button>{% endif %}
+            </div>
+        {% endif %}
+    </section>
+    <div class="dms-form-actions">
+        <button type="submit" formnovalidate name="action" value="edit" class="btn btn-outline-secondary">Edit allocation</button>
+        {% if review.method == "AUTOMATIC" or review.method == "RECOMMENDED" and review.page or review.mapping_form %}
+            {% if review.method == "AUTOMATIC" or review.can_finalize %}
+                <button type="submit" name="action" value="reserve" class="btn btn-primary">Reserve beds</button>
+            {% else %}
+                <button type="submit" name="action" value="save" class="btn btn-primary">Save proposal</button>
+            {% endif %}
+        {% endif %}
+    </div>
+</form>

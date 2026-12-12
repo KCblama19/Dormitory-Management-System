@@ -126,11 +126,115 @@ class AllocationWorkflowTests(TestCase):
         )
         return token
 
-    def test_directory_filters_keep_member_counts_and_role_scope(self):
+    def recommendation(self, *, route="allocation-new", **extra):
+        url = allocation_url(route)
+        data = self.schedule(method="RECOMMENDED", students=[self.first.pk], **extra)
+        preview = self.client.post(url, data)
+        self.assertEqual(preview.status_code, 200)
+        return url, data, preview.context["review"]["page"]
+
+    def test_workspace_uses_all_three_methods_in_one_building(self):
+        self.client.force_login(self.staff)
+        url, data, rooms = self.recommendation()
+        token = rooms[0].options[1]["token"]
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertEqual(self.client.post(url, {**data, "action": "reserve", "recommendation": token}).status_code, 403)
+        self.assertEqual(self.client.post(url, {**data, "action": "save", "recommendation": token}).status_code, 302)
+        proposal = AllocationRequest.objects.get()
+        self.assertEqual(proposal.members.get().assigned_bed, self.beds[1])
+        self.assertFalse(Assignment.objects.exists())
+        self.approve("recommended-allocation-confirm", proposal)
+        self.assertEqual(Assignment.objects.get(student=self.first).bed, self.beds[1])
+
+        manual = self.schedule(method="MANUAL", students=[self.second.pk])
+        self.client.force_login(self.manager)
+        choose = self.client.post(url, {**manual, "choose_room": self.room.pk})
+        self.assertContains(choose, "Reserve beds")
+        self.assertEqual(self.client.post(url, {
+            **manual, "action": "reserve", "selected_room": self.room.pk,
+            f"bed_{self.second.pk}": self.beds[0].pk,
+        }).status_code, 302)
+        self.assertEqual(Assignment.objects.get(student=self.second).bed, self.beds[0])
+        self.assertEqual(AllocationRequest.objects.get(allocation_strategy="MANUAL").status, "COMPLETED")
+
+        another = make_student("TEST103", self.campus, self.year, building=self.building, actor=self.admin)
+        automatic_room = RoomService.create_room(actor=self.admin, floor=self.floor)
+        self.client.force_login(self.staff)
+        automatic = self.schedule(method="AUTOMATIC", students=[another.pk], action="reserve")
+        forged = self.client.post(url, {**automatic, "bed_id": self.beds[0].pk})
+        self.assertContains(forged, "Automatic allocation selects beds for you.")
+        self.assertFalse(Assignment.objects.filter(student=another).exists())
+        self.assertEqual(self.client.post(url, automatic).status_code, 302)
+        assignment = Assignment.objects.get(student=another)
+        self.assertEqual(assignment.bed.room, automatic_room)
+        self.assertEqual(assignment.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
+
+    def test_ranked_recommendation_does_not_substitute_a_stale_bed(self):
+        upper = Floor.objects.create(building=self.building, floor_number=2, max_rooms_per_floor=2)
+        upper_room = RoomService.create_room(actor=self.admin, floor=upper)
         self.client.force_login(self.admin)
+        url, data, rooms = self.recommendation(floor_preference="higher", preferred_capacity=2)
+        self.assertEqual([room.pk for room in rooms], [upper_room.pk, self.room.pk])
+        choice = rooms[0].options[0]
+        bed = choice["mapping"][0][1]
+        self.assertFalse(AllocationRequest.objects.exists())
+        Bed.objects.filter(pk=bed.pk).update(status=Bed.Status.MAINTENANCE)
+        stale = self.client.post(url, {**data, "action": "reserve", "recommendation": choice["token"]})
+        self.assertContains(stale, "no longer suitable or available")
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+        fresh = stale.context["review"]["page"][0].options[0]
+        self.assertEqual(self.client.post(url, {
+            **data, "action": "reserve", "recommendation": fresh["token"],
+        }).status_code, 302)
+        self.assertEqual(Assignment.objects.get().bed, fresh["mapping"][0][1])
+
+    def test_roster_pagination_and_exact_institutional_ids(self):
+        last = None
+        for index in range(102):
+            last = make_student(
+                f"{index:08d}", self.campus, self.year, building=self.building, actor=self.admin,
+            )
+        self.client.force_login(self.staff)
+        url = allocation_url("allocation-new")
+        context = {"building_id": self.building.pk, "expected_check_in": self.day}
+        first = self.client.get(url, context)
+        self.assertNotContains(first, last.student_id)
+        self.assertContains(self.client.get(url, {**context, "candidate_page": 3}), last.student_id)
+        exact = self.client.get(url, {**context, "q": last.student_id})
+        self.assertEqual([student.pk for student in exact.context["candidate_page"]], [last.pk])
+        self.assertNotContains(self.client.get(url, {**context, "q": self.outsider.student_id}), self.outsider.full_name)
+        self.assertNotContains(self.client.get(url, {**context, "expected_check_in": self.day - timedelta(days=1)}), self.first.student_id)
+        preview = self.client.post(url, self.schedule(method="AUTOMATIC", students=[last.pk]))
+        self.assertEqual(preview.context["review"]["students"], [last])
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_failed_second_reservation_rolls_back_group_and_request(self):
+        save = Assignment.save
+
+        def fail_second_reservation(record, *args, **kwargs):
+            if record.student_id == self.second.pk:
+                raise ConflictError("Could not reserve the second bed.")
+            return save(record, *args, **kwargs)
+
+        with patch.object(Assignment, "save", fail_second_reservation):
+            with self.assertRaises(ConflictError):
+                AllocationService.execute_automatic_group_allocation(
+                    actor=self.staff, building=self.building, students=[self.first, self.second],
+                    expected_check_in=self.day, check_in_deadline=self.day,
+                )
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertFalse(AllocationRequestMember.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_directory_filters_keep_member_counts_and_role_scope(self):
+        self.client.force_login(self.staff)
         url = allocation_url("recommended-allocation-prepare")
-        self.client.post(url, self.schedule(students=[self.first.pk, self.second.pk]))
+        data = self.schedule(method="RECOMMENDED", students=[self.first.pk, self.second.pk])
+        page = self.client.post(url, data).context["review"]["page"]
+        self.client.post(url, {**data, "action": "save", "recommendation": page[0].options[0]["token"]})
         allocation = AllocationRequest.objects.get()
+        self.client.force_login(self.admin)
         directory = allocation_url("allocation-request-list")
         self.building.campus.refresh_from_db()
         other = Campus.objects.get(code="OTHER")
@@ -152,7 +256,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
         self.client.force_login(self.staff)
         url = allocation_url("automatic-allocation")
-        page = self.client.get(url, {"building_id": self.building.pk, "expected_check_in": self.day})
+        page = self.client.get(url, {"building_id": self.building.pk, "expected_check_in": self.day}, follow=True)
         self.assertContains(page, self.first.student_id)
         self.assertNotContains(page, self.outsider.student_id)
         forged = self.client.post(url, self.schedule(student_id=self.outsider.pk))
@@ -216,18 +320,19 @@ class AllocationWorkflowTests(TestCase):
 
     def test_recommended_refresh_and_approval_survive_building_strategy_change(self):
         self.client.force_login(self.staff)
-        response = self.client.post(
-            allocation_url("recommended-allocation-prepare"), self.schedule(students=[self.first.pk]),
-        )
+        url, data, rooms = self.recommendation(route="recommended-allocation-prepare")
+        response = self.client.post(url, {**data, "action": "save", "recommendation": rooms[0].options[0]["token"]})
         request = AllocationRequest.objects.get()
         self.assertRedirects(response, allocation_url("allocation-request-detail", request.pk))
         self.assertFalse(Assignment.objects.exists())
         self.assertEqual(self.client.get(allocation_url("recommended-allocation-confirm", request.pk)).status_code, 403)
         self.assertRedirects(self.client.post(allocation_url("recommended-allocation-refresh", request.pk)), response.url)
-        self.assertEqual(self.configure("MANUAL", self.manager).status_code, 302)
-        self.assertEqual(self.configure(None, self.manager).status_code, 302)
+        Building.objects.filter(pk=self.building.pk).update(allocation_strategy="MANUAL")
+        self.assertEqual(self.configure("AUTOMATIC", self.manager).status_code, 302)
         self.building.refresh_from_db()
         self.assertEqual(self.building.allocation_strategy, "MANUAL")
+        building_form = self.client.get(reverse("accommodation:building-update", args=[self.building.pk]))
+        self.assertNotContains(building_form, 'name="allocation_strategy"')
 
         self.client.force_login(self.manager)
         confirm = allocation_url("recommended-allocation-confirm", request.pk)
@@ -246,7 +351,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(self.configure("MANUAL").status_code, 302)
         self.client.force_login(self.staff)
         prepare = allocation_url("manual-allocation-prepare")
-        self.assertContains(self.client.get(prepare), "selections-0-student")
+        self.assertContains(self.client.get(prepare, follow=True), "New allocation")
         payload = self.schedule(**{
             "selections-TOTAL_FORMS": 2, "selections-INITIAL_FORMS": 0,
             "selections-0-student": self.first.pk, "selections-0-bed": self.beds[0].pk,
@@ -391,13 +496,19 @@ class AllocationWorkflowTests(TestCase):
         self.first.eligibility_status = Student.EligibilityStatus.INELIGIBLE
         self.first.save(update_fields=["eligibility_status"])
         ineligible = self.client.post(url, self.schedule(student_id=self.first.pk))
-        self.assertIn("ineligible", str(ineligible.context["form"].non_field_errors()))
+        self.assertIn("student_id", ineligible.context["form"].errors)
         self.assertFalse(AllocationRequest.objects.exists())
         self.assertFalse(Assignment.objects.exists())
 
 
 class AllocationContentionTests(TransactionTestCase):
     def test_competing_automatic_allocations_cannot_reserve_the_same_bed(self):
+        self.assert_one_reservation(same_student=False)
+
+    def test_competing_automatic_allocations_cannot_reserve_twice_for_one_student(self):
+        self.assert_one_reservation(same_student=True)
+
+    def assert_one_reservation(self, *, same_student):
         self.assertEqual(connection.vendor, "postgresql")
         actor = User.objects.create_superuser(email="allocator-concurrency@example.test", password="OnlyTestFixtures!")
         floor = make_hierarchy()
@@ -405,9 +516,12 @@ class AllocationContentionTests(TransactionTestCase):
         building.allocation_strategy = Building.AllocationStrategy.AUTOMATIC
         building.save(update_fields=["allocation_strategy"])
         room = RoomService.create_room(actor=actor, floor=floor)
-        room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
+        if not same_student:
+            room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
         year = make_year(building)
         students = [make_student(code, building.campus, year, building=building, actor=actor) for code in ("RACE101", "RACE102")]
+        if same_student:
+            students = [students[0], students[0]]
         day = year.start_date + timedelta(days=9)
         start = Barrier(2, timeout=5)
 

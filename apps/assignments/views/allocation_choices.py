@@ -1,11 +1,20 @@
 from django.core.exceptions import PermissionDenied
-from django.db.models import F, Q
+from django.core.paginator import Paginator
+from django.db.models import Case, Count, Exists, F, OuterRef, Prefetch, Q, Subquery, Value, When
+from django.db.models.functions import Abs, Coalesce, Least
+from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
 
-from apps.accommodations.models import Bed, Building, Floor
-from apps.assignments.presentation import scoped_building_labels, student_search
-from apps.assignments.services.commitment_queries import exclude_committed_beds
+from apps.accommodations.models import Bed, Building, Floor, Room
+from apps.assignments.models import Assignment
+from apps.assignments.presentation import scoped_building_labels
+from apps.assignments.selectors import operational_bed_positions
+from apps.assignments.services.commitment_queries import (
+    active_housing_assignments, exclude_committed_beds, open_booking_holds,
+    student_allocation_commitments,
+)
 from apps.core.policies.accommodation_policy import AccommodationPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
@@ -15,36 +24,118 @@ from apps.profiles.student.models.student_models import Student
 def available_beds(building):
     if building is None:
         return Bed.objects.none()
-    beds = Bed.objects.available().for_building(building).filter(
-        room__floor__status=Floor.FloorStatus.ACTIVE,
-        room__floor__is_restricted=False,
-    ).filter(
-        Q(room__bed_configuration_override__bed_count__gte=F("position"))
-        | Q(
-            room__bed_configuration_override__isnull=True,
-            room__floor__bed_configuration_override__bed_count__gte=F("position"),
+    beds = operational_bed_positions(Bed.objects.for_building(building))
+    return exclude_committed_beds(beds).with_hierarchy().order_by(
+        "room__floor__floor_number", "room__position", "position", "pk",
+    )
+
+
+def allocation_candidates(building, day):
+    """Return students eligible for an advisory roster at the planned arrival."""
+    if building is None or day is None:
+        return Student.objects.none()
+    placements = StudentBuildingPlacement.objects.effective_on(day).filter(
+        building=building, campus_placement__student_id=OuterRef("pk"),
+    )
+    gender_codes = {
+        Building.GenderPolicy.MALE_ONLY: ("M",),
+        Building.GenderPolicy.FEMALE_ONLY: ("F",),
+    }.get(building.gender_policy, ("M", "F"))
+    students = Student.objects.filter(
+        Exists(placements),
+        *(~Exists(query) for query in student_allocation_commitments(student_id=OuterRef("pk"))),
+        user__is_active=True, user__accountStatus="ACTIVE", user__account_type="STUDENT",
+        admission_status=Student.AdmissionStatus.ACCEPTED,
+        eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+        gender__code__in=gender_codes,
+    ).exclude(nationality="")
+    if building.student_population == Building.StudentPopulation.CHINESE:
+        students = students.filter(nationality="CN")
+    else:
+        students = students.exclude(nationality="CN")
+    return students.order_by("student_id", "pk")
+
+
+
+def compatible_allocation_rooms(building, students_by_gender, allow_partial):
+    """Read room availability using the same commitments as the locked allocator."""
+    beds = available_beds(building)
+    physical = operational_bed_positions(Bed.objects.filter(room_id=OuterRef("pk")))
+    available = beds.filter(room_id=OuterRef("pk"))
+    reservations = active_housing_assignments().filter(bed__room_id=OuterRef("pk"))
+    holds = open_booking_holds().filter(bed__room_id=OuterRef("pk"))
+
+    def count_beds(query, path):
+        return Subquery(query.order_by().values(path).annotate(total=Count("pk")).values("total"))
+
+    rooms = Room.objects.for_building(building).with_floor().annotate(
+        operational_count=count_beds(physical, "room_id"),
+        available_count=count_beds(available, "room_id"),
+        checked_in_count=Coalesce(count_beds(
+            reservations.filter(status=Assignment.Status.CHECKED_IN), "bed__room_id",
+        ), 0),
+    ).filter(available_count__gte=1 if allow_partial else sum(map(len, students_by_gender.values())))
+
+    # Largest compatible subgroup first. The locked write verifies the chosen
+    # membership again even if commitments changed after the inventory read.
+    matches = []
+    for gender, ids in sorted(students_by_gender.items(), key=lambda item: -len(item[1])):
+        condition = Q(
+            ~Exists(reservations.exclude(student__gender__code=gender)),
+            ~Exists(holds.exclude(participant__student__gender__code=gender)),
         )
-        | Q(
-            room__bed_configuration_override__isnull=True,
-            room__floor__bed_configuration_override__isnull=True,
-            room__floor__building__default_bed_configuration__bed_count__gte=F("position"),
+        if building.gender_policy == Building.GenderPolicy.MIXED:
+            configuration = Floor.GenderConfiguration.MALE if gender == "M" else Floor.GenderConfiguration.FEMALE
+            condition &= (
+                Q(floor__gender_configuration=configuration) |
+                Q(floor__gender_configuration=Floor.GenderConfiguration.MIXED) |
+                Q(floor__gender_configuration__isnull=True) | Q(floor__gender_configuration="")
+            )
+        matches.append(When(condition, then=Value(gender)))
+    return rooms.annotate(
+        matching_gender=Case(*matches),
+        offered_count=Least(
+            "available_count",
+            Case(*(When(matching_gender=gender, then=Value(len(ids))) for gender, ids in students_by_gender.items())),
         ),
+    ).filter(matching_gender__isnull=False).prefetch_related(
+        Prefetch("beds", queryset=beds, to_attr="allocation_beds"),
     )
-    return exclude_committed_beds(beds).with_room().select_related("room__floor__building__campus").order_by(
-        "room__floor__floor_number", "room__position", "position",
-    )
+
+
+def rank_recommendations(rooms, floor_preference, preferred_floor, preferred_capacity):
+    order = ["-offered_count"]
+    if floor_preference == "lower":
+        order.append("floor__floor_number")
+    elif floor_preference == "higher":
+        order.append("-floor__floor_number")
+    elif floor_preference == "number":
+        order.append(Abs(F("floor__floor_number") - preferred_floor))
+    if preferred_capacity is not None:
+        order.append(Abs(F("operational_count") - preferred_capacity))
+    return rooms.order_by(*order, "floor__floor_number", "position", "pk")
 
 
 class AllocationChoicesMixin:
     login_url = "accounts:login"
     strategy = None
 
+    def get(self, request, *args, **kwargs):
+        if self.strategy is not None:
+            # Resolve scope before forwarding bookmarks to the common entry.
+            building = self.selected_building
+            query = request.GET.copy()
+            if building is not None:
+                query["building_id"] = building.pk
+            query["method"] = self.strategy
+            return redirect(f"{reverse('assignments:allocation-new')}?{query.urlencode()}")
+        return super().get(request, *args, **kwargs)
+
     @cached_property
     def buildings(self):
         actor = self.request.user
         buildings = Building.objects.filter(
             is_active=True, campus__is_active=True, campus__university__is_active=True,
-            allocation_strategy=self.strategy,
         ).select_related("campus")
         if AllocationPolicy.is_global_admin(actor):
             return scoped_building_labels(buildings)
@@ -68,31 +159,51 @@ class AllocationChoicesMixin:
         return None
 
     @cached_property
-    def student_choices(self):
-        building = self.selected_building
-        if building is None:
-            return Student.objects.none()
-        day_value = (
-            self.request.POST.get("expected_check_in", "") if self.request.method == "POST"
-            else self.request.GET.get("expected_check_in", "")
-        )
+    def candidates(self):
+        values = self.request.POST if self.request.method == "POST" else self.request.GET
         try:
-            day = parse_date(day_value)
+            day = parse_date(values.get("expected_check_in", ""))
         except ValueError:
             day = None
-        placements = StudentBuildingPlacement.objects.effective_on(day).filter(building=building)
-        students = Student.objects.filter(
-            pk__in=placements.order_by().values("campus_placement__student_id"),
-        ).order_by("student_id")
-        search = self.request.GET.get("q", "")[:100]
+        return allocation_candidates(self.selected_building, day)
+
+    @cached_property
+    def candidate_page(self):
+        search = self.request.GET.get("q", "")[:550].strip()
+        students = self.candidates
         if "," in search:
             identifiers = [value.strip().upper() for value in search.split(",") if value.strip()]
             students = students.filter(student_id__in=identifiers)
+        elif search:
+            match = Q()
+            for word in search.split():
+                match &= (
+                    Q(first_name__icontains=word) | Q(middle_name__icontains=word)
+                    | Q(last_name__icontains=word)
+                )
+            students = students.filter(match | Q(student_id__iexact=search))
+        return Paginator(students, 50).get_page(self.request.GET.get("candidate_page"))
+
+    @cached_property
+    def student_choices(self):
+        if self.request.method == "GET":
+            ids = [student.pk for student in self.candidate_page]
         else:
-            students = students.filter(student_search(search, ""))
-        return Student.objects.filter(
-            pk__in=students.values("pk")[:100],
-        ).order_by("student_id")
+            # Form validation uses the full scoped roster for submitted IDs.
+            # Restrict rendering to those IDs so validation errors stay bounded.
+            post = self.request.POST
+            values = post.getlist("students")[:51] + [post.get("student_id", "")]
+            values.extend(post.get(f"selections-{index}-student", "") for index in range(60))
+            ids = [int(value) for value in values if value.isascii() and value.isdecimal() and len(value) <= 18]
+            ids.extend(student.pk for student in self.candidate_page)
+        return self.candidates.filter(pk__in=ids)
+
+    def has_bed_selection(self):
+        return any(
+            key in ("bed", "bed_id", "selected_beds_by_student", "recommendation", "choose_room", "selected_room")
+            or key.startswith(("bed_", "selections-"))
+            for key in self.request.POST
+        )
 
     def get_form_kwargs(self):
         return {
@@ -108,7 +219,7 @@ class AllocationChoicesMixin:
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            **kwargs, selected_building=self.selected_building, buildings=self.buildings, strategy=self.strategy,
+            **kwargs, candidate_page=self.candidate_page, selected_building=self.selected_building, buildings=self.buildings, strategy=self.strategy,
             can_view_building=self.selected_building is not None and AccommodationPolicy.can_view_building(
                 self.request.user, self.selected_building,
             ),

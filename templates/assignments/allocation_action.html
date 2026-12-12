@@ -21,7 +21,7 @@
             <h2 class="h5">Request context</h2>
             {% include "assignments/includes/status.html" with record=allocation_request only %}
             <dl class="mt-3 mb-0">
-                <dt>Saved strategy</dt><dd>{{ allocation_request.get_allocation_strategy_display }}</dd>
+                <dt>Saved method</dt><dd>{{ allocation_request.get_allocation_strategy_display }}</dd>
                 <dt>Expected check-in</dt><dd>{{ allocation_request.expected_check_in }}</dd>
                 <dt>Check-in deadline</dt><dd>{{ allocation_request.check_in_deadline|default:"—" }}</dd>
                 <dt>Grace days</dt><dd>{{ allocation_request.grace_period_days }}</dd>
