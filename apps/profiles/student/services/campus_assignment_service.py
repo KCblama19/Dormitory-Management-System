@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.accommodations.models import Campus
+from apps.accommodations.models import Building, Campus
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
@@ -15,6 +15,7 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 
 class CampusAssignmentService:
@@ -32,6 +33,7 @@ class CampusAssignmentService:
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_campus_timezone: str | None = None,
+        building: Building | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
         if not AcademicPolicy.can_create_campus_assignment(actor):
@@ -66,7 +68,7 @@ class CampusAssignmentService:
         if assignments.active().exists():
             raise ConflictError("This student already has an active campus assignment for this year.")
 
-        return CampusAssignmentService._save(
+        placement = CampusAssignmentService._save(
             StudentAssignCampus(
                 student=student,
                 campus=campus,
@@ -76,6 +78,11 @@ class CampusAssignmentService:
                 reason=reason.strip(),
             )
         )
+        if building is not None:
+            BuildingPlacementService.authorize(
+                actor=actor, student=student, building=building, start_date=start_date, reason=reason,
+            )
+        return placement
 
     @staticmethod
     @transaction.atomic

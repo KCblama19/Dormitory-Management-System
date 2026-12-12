@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.core.policies import AcademicPolicy
 
-from apps.accommodations.models import Campus
+from apps.accommodations.models import Building, Campus
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -193,6 +193,10 @@ class CreateCampusPlacementForm(AssignStudentCampusForm):
         queryset=Campus.objects.none(),
         empty_label="Select campus",
     )
+    building = forms.ModelChoiceField(
+        queryset=Building.objects.none(), required=False, empty_label="Campus placement only",
+        help_text="Select a building to authorize housing there and enter the placement reason below.",
+    )
 
     campus_arrival_date = CampusLocalArrivalField(
         label="Actual campus arrival",
@@ -205,6 +209,14 @@ class CreateCampusPlacementForm(AssignStudentCampusForm):
 
     def __init__(self, *args, student=None, **kwargs):
         super().__init__(*args, **kwargs)
+        buildings = Building.objects.active().filter(campus__is_active=True, campus__university__is_active=True)
+        if self.is_bound:
+            try:
+                campus_id = int(self.data.get(self.add_prefix("campus")))
+            except (TypeError, ValueError):
+                campus_id = None
+            buildings = buildings.filter(campus_id=campus_id)
+        self.fields["building"].queryset = buildings.order_by("campus__name", "name", "pk")
 
         self.fields["student"].queryset = (
             Student.objects.order_by(
@@ -887,4 +899,3 @@ class CampusPlacementDirectoryFilterForm(OperationForm):
                 "pk",
             )
         )
-           
