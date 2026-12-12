@@ -59,7 +59,7 @@ def _lock_references(reviewed):
         (University, (create.get("university"), state.get("university"),
                       readiness.get("university"))),
         (Campus, (create.get("campus"), state.get("campus"), readiness.get("campus"))),
-        (Building, (values.get("building_id"),)),
+        (Building, (values.get("building_id"), state.get("building"), readiness.get("building"))),
         (Gender, (values.get("gender_id"), readiness.get("gender"), gender_change)),
     )
     for model, snapshots in references:
@@ -131,14 +131,23 @@ def _execute_row(actor, batch, row):
         # Both plans were verified against the original profile before either write.
         if current.academic_plan and current.academic_plan.has_changes:
             academic_source = ImportRow(row.row_number, current.academic_plan.source_values)
-            academic, data, progression = _build_academic_plan(academic_source, profile, account)
+            academic, data, progression = _build_academic_plan(
+                academic_source, profile, account, profile_changes=current.profile_plan.changes,
+            )
             if academic != current.academic_plan:
                 raise ConflictError("Academic data changed after preview.")
+            # Authorization must see the nationality reviewed for this row.
+            if kind == "students" and "nationality" in current.profile_plan.changes:
+                _apply_student_changes(actor, profile, {"nationality": current.profile_plan.changes["nationality"]})
             _apply_academic_changes(actor, profile, academic, data, progression)
 
         if current.profile_plan.has_changes:
             apply_changes = _apply_student_changes if kind == "students" else _apply_staff_changes
-            apply_changes(actor, profile, current.profile_plan.changes)
+            changes = dict(current.profile_plan.changes)
+            if kind == "students" and current.academic_plan and current.academic_plan.has_changes:
+                changes.pop("nationality", None)
+            if changes:
+                apply_changes(actor, profile, changes)
         status = ImportBatchRow.Status.UPDATED
 
     if kind == "students" and batch.onboarding_purpose == ImportBatch.OnboardingPurpose.ACCOMMODATION_READY:

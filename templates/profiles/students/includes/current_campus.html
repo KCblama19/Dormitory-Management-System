@@ -26,7 +26,7 @@
             </h2>
 
             <p class="dms-panel-description">
-                Active campus placement for the current academic year.
+                Effective institutional campus placement.
             </p>
 
         </div>
@@ -56,7 +56,10 @@
         {% if can_create_campus_assignment %}
             <a href="{% url 'profiles:student-building-placements' student.pk %}">Manage building placements</a>
         {% endif %}
-        <p>Authorized building · {{ student.current_building_placement.building.name|default:"Awaiting placement" }}</p>
+        <p>
+            Authorized building ·
+            {{ current_building_placement.building.name|default:"Awaiting placement" }}
+        </p>
 
         {% if current_campus_assignment %}
 
@@ -150,7 +153,7 @@
 
         {% else %}
 
-            {% include "includes/empty_state.html" with title="No current campus placement" description="The student does not have an active campus placement for the current academic year. Previous placement records may still exist below." icon="bi-buildings" only %}
+        {% include "includes/empty_state.html" with title="No current campus placement" description="The student does not have an effective campus placement. Previous placement records may still exist below." icon="bi-buildings" only %}
 
         {% endif %}
 

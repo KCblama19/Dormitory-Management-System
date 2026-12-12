@@ -17,6 +17,7 @@
         <div>
 
             <p class="dms-page-eyebrow">Academics</p>
+
             <h1 class="dms-page-title">
                 Enrollment details
             </h1>
@@ -296,15 +297,54 @@
     {% endif %}
 
 
+    <!-- Academic program changes and progression history. -->
+
     {% with changes=enrollment.program_changes.all progressions=enrollment.progressions.all %}
-    {% if changes or progressions %}
-    <section class="dms-panel p-3">
-        <h2 class="dms-panel-title">Academic history</h2>
-        {% for row in changes %}<p>{{ row.recorded_at|date:"j F Y" }} · {{ row.previous_program }} to {{ row.program }}</p>{% endfor %}
-        {% for row in progressions %}<p>{{ row.effective_date|date:"j F Y" }} · {{ row.academic_year }} · Year of study {{ row.year_of_study|default:"unspecified" }}</p>{% endfor %}
-    </section>
-    {% endif %}
+
+        {% if changes or progressions %}
+
+            <section class="dms-panel p-3">
+
+                <h2 class="dms-panel-title">
+                    Academic history
+                </h2>
+
+                <!-- Preserve the student's recorded program changes. -->
+
+                {% for row in changes %}
+
+                    <p>
+                        {{ row.recorded_at|date:"j F Y" }}
+                        &middot;
+                        {{ row.previous_program }}
+                        to
+                        {{ row.program }}
+                    </p>
+
+                {% endfor %}
+
+
+                <!-- Display the student's academic progression history. -->
+
+                {% for row in progressions %}
+
+                    <p>
+                        {{ row.effective_date|date:"j F Y" }}
+                        &middot;
+                        {{ row.academic_year }}
+                        &middot;
+                        Year of study
+                        {{ row.year_of_study|default:"unspecified" }}
+                    </p>
+
+                {% endfor %}
+
+            </section>
+
+        {% endif %}
+
     {% endwith %}
+
 
     <!-- Record metadata is not a complete administrative audit log. -->
 

@@ -9,6 +9,8 @@ from django.core.exceptions import (
     ValidationError as DjangoValidationError,
 )
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
@@ -40,7 +42,10 @@ from apps.profiles.student.models.campus_assignment import (
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
-from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+from apps.profiles.student.services.building_placement_service import (
+    BuildingPlacementService,
+    assess_building_compatibility,
+)
 
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
@@ -229,6 +234,7 @@ def _clean_academic_row(row: ImportRow) -> dict:
 
     for name in (
         "campus_id",
+        "building_id",
         "year_of_study",
     ):
         if name in values and (
@@ -307,7 +313,7 @@ def _find_progression_source(student, year, program):
     """Prefer the single active source, or one unambiguous completed program."""
     records = StudentEnrollment.objects.filter(
         student=student, program=program, academic_year__start_date__lt=year.start_date,
-        annual_review__isnull=True,
+        history_decision__isnull=True,
     ).select_related("academic_year")
     selected = list(records.primary_active().order_by("pk")[:2])
     if not selected:
@@ -333,7 +339,8 @@ def _plan_enrollment(student, data):
     records = list(
         StudentEnrollment.objects
         .for_student(student)
-        .for_academic_year(year)
+        .filter(history_decision__isnull=True)
+        .select_related("academic_year")
         .order_by("pk")
     )
 
@@ -342,18 +349,13 @@ def _plan_enrollment(student, data):
         for record in records
     ]
 
-    primary = next(
-        (
-            record
-            for record in records
-            if (
-                record.is_primary
-                and record.enrollment_status
-                == StudentEnrollment.EnrollmentStatus.ACTIVE
-            )
-        ),
-        None,
-    )
+    active = [
+        record for record in records
+        if record.is_primary and record.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE
+    ]
+    if len(active) > 1:
+        raise ValidationError({"program_code": ["Resolve overlapping primary enrollment history before import."]})
+    primary = active[0] if active else None
 
     values = {
         "program_id": program.pk,
@@ -365,14 +367,14 @@ def _plan_enrollment(student, data):
         ),
     }
 
-    if primary is not None:
-        conflicts = {}
+    if primary is not None and primary.program_id != program.pk:
+        raise ValidationError({"program_code": ["Close the existing primary program before importing a different program."]})
 
-        if primary.program_id != program.pk:
-            conflicts["program_code"] = [
-                "A different primary enrollment already "
-                "exists for this academic year."
-            ]
+    if primary is not None and (
+        primary.start_date == data["enrollment_start_date"]
+        or year.start_date <= primary.academic_year.start_date
+    ):
+        conflicts = {}
 
         if primary.start_date != data["enrollment_start_date"]:
             conflicts["enrollment_start_date"] = [
@@ -411,7 +413,10 @@ def _plan_enrollment(student, data):
 
     # Do not recreate academic records simply because an earlier
     # same-year enrollment was suspended, completed or withdrawn.
-    if records:
+    if any(
+        record.academic_year_id == year.pk and (record.is_primary or record.program_id == program.pk)
+        for record in records
+    ):
         raise ValidationError({
             "program_code": [
                 "Enrollment history already exists for this "
@@ -441,19 +446,27 @@ def _plan_enrollment(student, data):
     )
 
     if source is not None:
+        progressions = source.progressions.order_by("effective_date", "pk")
+        history.append({
+            "source_progressions": [
+                _snapshot(item, ("pk", "academic_year_id", "effective_date", "year_of_study"))
+                for item in progressions
+            ],
+        })
         if source.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE:
             # Validate the intended update against the original enrollment identity.
             candidate.pk = source.pk
             candidate._state.adding = False
             candidate.academic_year = source.academic_year
             candidate.start_date = source.start_date
-        _validate_candidate(candidate)
-        prior = source.progressions.filter(effective_date=data["enrollment_start_date"]).first()
+        prior = progressions.filter(effective_date=data["enrollment_start_date"]).first()
         if prior:
             if prior.academic_year_id != year.pk or prior.year_of_study != data["year_of_study"]:
                 raise ValidationError({"year_of_study": ["Review the existing progression for this date."]})
+            graduation = data["expected_graduation_date"]
+            if graduation is not None and graduation != source.expected_graduation_date:
+                raise ValidationError({"expected_graduation_date": ["Use the enrollment correction workflow to change the graduation date."]})
             values["record_pk"] = source.pk
-            history.append(_enrollment_snapshot(source))
             return "SKIP", values, None, history
         if data["enrollment_start_date"] <= source.start_date:
             raise ValidationError({
@@ -463,6 +476,16 @@ def _plan_enrollment(student, data):
                 ],
             })
 
+        if source == primary:
+            if data["enrollment_start_date"] > timezone.localdate():
+                raise ValidationError({"enrollment_start_date": ["Record progression when its effective date is reached."]})
+            if progressions.filter(effective_date__gt=data["enrollment_start_date"]).exists():
+                raise ValidationError({"enrollment_start_date": ["A later progression is already recorded."]})
+            if candidate.expected_graduation_date is None:
+                candidate.expected_graduation_date = source.expected_graduation_date
+        elif not source.end_date or data["enrollment_start_date"] < source.end_date:
+            raise ValidationError({"enrollment_start_date": ["The new enrollment must begin after the previous program ends."]})
+        _validate_candidate(candidate)
         return "PROGRESS", values, source, history
 
     _validate_candidate(candidate)
@@ -486,7 +509,7 @@ def _plan_campus(student, data):
     records = list(
         StudentAssignCampus.objects
         .for_student(student)
-        .filter(annual_review__isnull=True)
+        .filter(history_decision__isnull=True)
         .order_by("pk")
     )
 
@@ -495,19 +518,16 @@ def _plan_campus(student, data):
         for record in records
     ]
 
-    if sum(row.status == StudentAssignCampus.AssignmentStatus.ACTIVE for row in records) > 1:
+    day = data["campus_start_date"]
+    covering = [
+        record for record in records
+        if record.start_date <= day and (record.end_date is None or day < record.end_date)
+    ]
+    if len(covering) > 1:
         raise ValidationError({"campus_id": ["Resolve overlapping campus history before import."]})
-    active = next(
-        (
-            record
-            for record in records
-            if (
-                record.status
-                == StudentAssignCampus.AssignmentStatus.ACTIVE
-            )
-        ),
-        None,
-    )
+    active = covering[0] if covering else None
+    if active and active.end_date is not None and not data.get("building_id"):
+        raise ValidationError({"campus_id": ["Review the existing campus end before importing a placement."]})
 
     values = {
         "campus_id": campus.pk,
@@ -526,12 +546,6 @@ def _plan_campus(student, data):
             errors["campus_id"] = [
                 "A different campus placement already exists. "
                 "Use the campus transfer workflow."
-            ]
-
-        if active.start_date > data["campus_start_date"] or (active.academic_year_id == year.pk and active.start_date != data["campus_start_date"]):
-            errors["campus_start_date"] = [
-                "The existing campus placement has a "
-                "different start date."
             ]
 
         arrival = data["campus_arrival_date"]
@@ -559,8 +573,7 @@ def _plan_campus(student, data):
     if records:
         raise ValidationError({
             "campus_id": [
-                "Campus placement history already exists for "
-                "this academic year. Review the records first."
+                "Campus placement history already exists. Use the placement workflow to review or change it."
             ],
         })
 
@@ -579,7 +592,7 @@ def _plan_campus(student, data):
 
 
 @sensitive_variables()
-def _build_academic_plan(row, student, account):
+def _build_academic_plan(row, student, account, *, profile_changes=None):
     """
     Prepare both academic operations and their reviewed state.
 
@@ -615,18 +628,36 @@ def _build_academic_plan(row, student, account):
 
     building = data.get("building_id")
     if building:
+        nationality = (profile_changes or {}).get("nationality", {}).get("after", student.nationality)
+        errors = assess_building_compatibility(
+            building=building, campus=campus, nationality=nationality, gender=student.gender,
+        )
+        if errors:
+            raise ValidationError({"building_id": errors})
+
         campus_values["building_id"] = building.pk
         placements = StudentBuildingPlacement.objects.filter(campus_placement__student=student).order_by("pk")
         campus_values["building_history"] = [
-            _snapshot(row, ("pk", "campus_placement_id", "building_id", "start_date", "end_date", "updated_at"))
-            for row in placements
+            _snapshot(record, ("pk", "campus_placement_id", "building_id", "start_date", "end_date", "updated_at"))
+            for record in placements
         ]
+        day = data["campus_start_date"]
         if campus_action == "SKIP":
-            day = data["campus_start_date"]
-            current = placements.effective_on(day).first()
-            if current and current.building_id != building.pk:
-                raise ValidationError({"building_id": ["Review the existing building placement before changing it."]})
-            if not current:
+            parent_pk = campus_values["record_pk"]
+            parent = next(record for record in campus_history if record["pk"] == parent_pk)
+            current = placements.effective_on(day).filter(campus_placement_id=parent_pk).first()
+            if current and current.building_id == building.pk:
+                campus_values["building_record_pk"] = current.pk
+            else:
+                overlapping = placements.filter(Q(end_date__isnull=True) | Q(end_date__gt=day))
+                other_campuses = StudentAssignCampus.objects.filter(
+                    student=student, history_decision__isnull=True,
+                ).exclude(pk=parent_pk).filter(Q(end_date__isnull=True) | Q(end_date__gt=day))
+                if parent["end_date"]:
+                    overlapping = overlapping.filter(start_date__lt=parent["end_date"])
+                    other_campuses = other_campuses.filter(start_date__lt=parent["end_date"])
+                if overlapping.exists() or other_campuses.exists():
+                    raise ValidationError({"building_id": ["Review overlapping or scheduled placements before authorizing this building."]})
                 campus_action = "AUTHORIZE_BUILDING"
     state = {
         "student": _profile_state(
@@ -857,6 +888,7 @@ def apply_academic_update(
     except (
         ValidationError,
         NotFoundError,
+        Building.DoesNotExist,
         Campus.DoesNotExist,
         University.DoesNotExist,
     ) as exc:

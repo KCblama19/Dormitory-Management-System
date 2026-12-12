@@ -483,7 +483,7 @@ class ProfileImportPlannerTests(TestCase):
 
     def test_defaults_apply_only_to_new_students(self):
         result = self.plan(
-            self.new_student(),
+            self.new_student(building_id=self.building.pk),
             self.existing_student(),
             defaults=self.ready_defaults(),
             expected_check_in=self.check_in,
@@ -510,7 +510,7 @@ class ProfileImportPlannerTests(TestCase):
 
     def test_ready_creation_accepts_valid_defaults(self):
         result = self.plan(
-            self.new_student(),
+            self.new_student(building_id=self.building.pk),
             purpose=Purpose.ACCOMMODATION_READY,
             expected_check_in=self.check_in,
             defaults=self.ready_defaults(),
@@ -526,6 +526,7 @@ class ProfileImportPlannerTests(TestCase):
             self.existing_student(
                 admission_status="ACCEPTED",
                 eligibility_status="ELIGIBLE",
+                building_id=self.building.pk,
                 **self.academic_values(),
             ),
             purpose=Purpose.ACCOMMODATION_READY,
@@ -552,6 +553,8 @@ class ProfileImportPlannerTests(TestCase):
             campus=self.campus,
             academic_year=self.year,
             start_date=self.start_date,
+            building=self.building,
+            reason="Reviewed import fixture",
         )
 
         result = self.plan(
@@ -569,6 +572,66 @@ class ProfileImportPlannerTests(TestCase):
         self.assertTrue(row.readiness.ready)
         self.assertIsNone(row.academic_plan)
 
+    def test_cross_year_campus_and_building_repeat_is_ready(self):
+        original_year = AcademicYear.objects.create(
+            name="Original intake", start_date=self.year.start_date - timedelta(days=365),
+            end_date=self.year.start_date - timedelta(days=1), is_active=True,
+        )
+        placement = CampusAssignmentService.assign_student(
+            actor=self.admin, student=self.student, campus=self.campus,
+            academic_year=original_year, start_date=original_year.start_date,
+            building=self.building, reason="Original authorization",
+        )
+        AcademicYear.objects.filter(pk=original_year.pk).update(is_active=False)
+        row = self.plan(
+            self.existing_student(
+                academic_year=self.year.name, campus_id=self.campus.pk, building_id=self.building.pk,
+                campus_start_date=self.start_date.isoformat(), admission_status="ACCEPTED",
+                eligibility_status="ELIGIBLE",
+            ),
+            purpose=Purpose.ACCOMMODATION_READY, expected_check_in=self.check_in,
+        ).rows[0]
+        self.assertTrue(row.is_valid, row.errors)
+        self.assertTrue(row.readiness.ready)
+        self.assertEqual(row.academic_plan.campus_action, "SKIP")
+        self.assertEqual(row.readiness_state["placement"]["pk"], str(placement.pk))
+        self.assertEqual(row.readiness_state["building"]["pk"], str(self.building.pk))
+
+    def test_future_building_cannot_supply_readiness_before_start(self):
+        CampusAssignmentService.assign_student(
+            actor=self.admin, student=self.student, campus=self.campus,
+            academic_year=self.year, start_date=self.year.start_date,
+        )
+        row = self.plan(
+            self.existing_student(
+                academic_year=self.year.name, campus_id=self.campus.pk, building_id=self.building.pk,
+                campus_start_date=(self.check_in + timedelta(days=1)).isoformat(),
+                admission_status="ACCEPTED", eligibility_status="ELIGIBLE",
+            ),
+            purpose=Purpose.ACCOMMODATION_READY, expected_check_in=self.check_in,
+        ).rows[0]
+        self.assertEqual(row.academic_plan.campus_action, "AUTHORIZE_BUILDING")
+        self.assertIn("building_id", row.errors)
+
+    def test_existing_current_building_without_check_in_has_unknown_readiness(self):
+        CampusAssignmentService.assign_student(
+            actor=self.admin, student=self.student, campus=self.campus,
+            academic_year=self.year, start_date=self.year.start_date,
+            building=self.building, reason="Current building",
+        )
+        row = self.plan(self.existing_student(
+            admission_status="ACCEPTED", eligibility_status="ELIGIBLE",
+        )).rows[0]
+        self.assertTrue(row.is_valid, row.errors)
+        self.assertIsNone(row.readiness.ready)
+        self.assertEqual(row.readiness_state["building"]["pk"], str(self.building.pk))
+
+    def test_identity_only_rejects_incompatible_explicit_building(self):
+        row = self.plan(self.existing_student(
+            nationality="CN", building_id=self.building.pk, **self.academic_values(),
+        )).rows[0]
+        self.assertIn("building_id", row.errors)
+
     def test_restricted_account_blocks_ready_onboarding(self):
         User.objects.filter(pk=self.account.pk).update(
             is_active=False,
@@ -579,6 +642,7 @@ class ProfileImportPlannerTests(TestCase):
             self.existing_student(
                 admission_status="ACCEPTED",
                 eligibility_status="ELIGIBLE",
+                building_id=self.building.pk,
                 **self.academic_values(),
             ),
             purpose=Purpose.ACCOMMODATION_READY,

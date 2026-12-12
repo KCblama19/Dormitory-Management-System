@@ -74,12 +74,6 @@ class StudentAssignCampus(TimeStampModel):
                     (models.Func("start_date", "end_date", function="DATERANGE", output_field=DateRangeField()), "&&"),
                 ], condition=models.Q(history_decision__isnull=True),
             ),
-            models.UniqueConstraint(
-                fields=["student", "academic_year"],
-                condition=models.Q(status="ACTIVE"),
-                name="one_active_campus_per_student_per_year",
-            ),
-
             models.CheckConstraint(
                 condition=(
                     models.Q(

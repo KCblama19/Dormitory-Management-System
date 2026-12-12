@@ -187,7 +187,7 @@ class IdentityProvisioningTests(TestCase):
 
         self.assertEqual(
             student.admission_status,
-            Student.AdmissionStatus.PENDING,
+            Student.AdmissionStatus.ACCEPTED,
         )
 
         self.assertEqual(

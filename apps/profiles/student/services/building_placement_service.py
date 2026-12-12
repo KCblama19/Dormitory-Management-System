@@ -8,6 +8,35 @@ from apps.core.policies import AcademicPolicy
 from apps.profiles.models import Student, StudentAssignCampus, StudentBuildingPlacement
 
 
+def assess_building_compatibility(*, building, campus, nationality, gender) -> list[str]:
+    """Validate explicit building authorization without writing or locking records."""
+    if building is None:
+        return []
+    if (
+        campus is None or building.campus_id != campus.pk
+        or not building.is_active or not campus.is_active or not campus.university.is_active
+    ):
+        return ["Select an operational building within the assigned campus."]
+
+    errors = []
+    nationality_code = getattr(nationality, "code", nationality)
+    population = (
+        Building.StudentPopulation.CHINESE
+        if nationality_code == "CN" else Building.StudentPopulation.INTERNATIONAL
+    )
+    if not nationality_code or building.student_population != population:
+        errors.append("The student does not match the building's population policy.")
+
+    gender_code = getattr(gender, "code", None)
+    required_gender = {
+        Building.GenderPolicy.MALE_ONLY: "M",
+        Building.GenderPolicy.FEMALE_ONLY: "F",
+    }.get(building.gender_policy)
+    if gender_code not in {"M", "F"} or (required_gender and gender_code != required_gender):
+        errors.append("The student does not match the building's gender policy.")
+    return errors
+
+
 class BuildingPlacementService:
     @staticmethod
     @transaction.atomic
@@ -65,7 +94,7 @@ class BuildingPlacementService:
         if len(placements) != 1:
             raise ConflictError("Resolve the student's campus placement for this date first.")
         campus_placement = placements[0]
-        other_campuses = StudentAssignCampus.objects.filter(student=student, annual_review__isnull=True).exclude(pk=campus_placement.pk).filter(
+        other_campuses = StudentAssignCampus.objects.filter(student=student, history_decision__isnull=True).exclude(pk=campus_placement.pk).filter(
             Q(end_date__isnull=True) | Q(end_date__gt=start_date)
         )
         if campus_placement.end_date:
@@ -80,20 +109,13 @@ class BuildingPlacementService:
             building = get_locked_instance(Building, building.pk, mode="shared")
         except Building.DoesNotExist as exc:
             raise ValidationError("The selected building is unavailable.") from exc
-        if (campus.university_id != university.pk or building.campus_id != campus.pk or
-                not university.is_active or not campus.is_active or not building.is_active):
-            raise ValidationError("Select an operational building within the student's effective campus.")
-        nationality = student.nationality.code
-        population = Building.StudentPopulation.CHINESE if nationality == "CN" else Building.StudentPopulation.INTERNATIONAL
-        if not nationality or building.student_population != population:
-            raise ValidationError("The student does not match the building's population policy.")
-        gender = student.gender.code if student.gender_id else None
-        required_gender = {
-            Building.GenderPolicy.MALE_ONLY: "M",
-            Building.GenderPolicy.FEMALE_ONLY: "F",
-        }.get(building.gender_policy)
-        if gender not in {"M", "F"} or (required_gender and gender != required_gender):
-            raise ValidationError("The student does not match the building's gender policy.")
+        if campus.university_id != university.pk:
+            raise ValidationError("The campus configuration changed. Reload the placement.")
+        errors = assess_building_compatibility(
+            building=building, campus=campus, nationality=student.nationality, gender=student.gender,
+        )
+        if errors:
+            raise ValidationError(errors[0])
         overlaps = StudentBuildingPlacement.objects.filter(campus_placement__student=student).filter(
             Q(end_date__isnull=True) | Q(end_date__gt=start_date)
         )

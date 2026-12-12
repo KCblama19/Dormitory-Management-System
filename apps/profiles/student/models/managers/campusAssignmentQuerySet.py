@@ -44,16 +44,48 @@ class StudentAssignCampusQuerySet(models.QuerySet):
         )
 
     def covering_date(self, day=None):
-        """Resolve one reviewed placement per student on a campus-local calendar date."""
+        """
+        Return authoritative campus placements covering a calendar date.
+
+        Placement intervals are start-inclusive and end-exclusive.
+        Reviewed annual records are excluded from operational decisions
+        without being removed from institutional history.
+        """
         if day is None:
-            day = Cast(models.Func("campus__timezone", Now(), function="timezone"), models.DateField())
-        interval = models.Q(start_date__lte=day, annual_review__isnull=True) & (
-            models.Q(end_date__isnull=True) | models.Q(end_date__gt=day)
+            day = Cast(
+                models.Func(
+                    "campus__timezone",
+                    Now(),
+                    function="timezone",
+                ),
+                models.DateField(),
+            )
+
+        interval = (
+            models.Q(
+                start_date__lte=day,
+                history_decision__isnull=True,
+            )
+            & (
+                models.Q(end_date__isnull=True)
+                | models.Q(end_date__gt=day)
+            )
         )
-        competitors = self.model.objects.filter(interval, student_id=models.OuterRef("student_id")).exclude(
-            pk=models.OuterRef("pk")
+
+        competitors = (
+            self.model.objects
+            .filter(
+                interval,
+                student_id=models.OuterRef("student_id"),
+            )
+            .exclude(pk=models.OuterRef("pk"))
         )
-        return self.filter(interval).filter(~models.Exists(competitors))
+
+        # Do not arbitrarily select one placement when overlapping
+        # authoritative records exist.
+        return self.filter(interval).filter(
+            ~models.Exists(competitors),
+        )
 
     def current(self):
         """

@@ -446,3 +446,44 @@ class CampusAssignmentIntegrityTests(TestCase):
         self.assertFalse(
             self.active_placements().exists(),
         )
+
+    def test_database_rejects_overlapping_placements_across_years(self):
+        """
+        Academic-year boundaries must not bypass the database's
+        continuous campus placement integrity constraint.
+        """
+        original = self.create_placement()
+
+        later_year = AcademicYear.objects.create(
+            name="2027/2028",
+            start_date=date(2027, 9, 1),
+            end_date=date(2028, 8, 31),
+            is_active=True,
+            is_current=False,
+        )
+
+        # Bypass the service deliberately to verify that PostgreSQL
+        # itself rejects overlapping authoritative placements.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentAssignCampus.objects.create(
+                    student=self.student,
+                    campus=self.destination,
+                    academic_year=later_year,
+                    start_date=later_year.start_date,
+                )
+
+        self.assertEqual(
+            StudentAssignCampus.objects
+            .for_student(self.student)
+            .count(),
+            1,
+        )
+
+        original.refresh_from_db()
+
+        self.assertIsNone(original.end_date)
+        self.assertEqual(
+            original.status,
+            StudentAssignCampus.AssignmentStatus.ACTIVE,
+        )

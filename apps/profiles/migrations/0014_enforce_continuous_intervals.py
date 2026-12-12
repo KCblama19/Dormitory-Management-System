@@ -7,23 +7,128 @@ from django.db import migrations, models
 
 
 def verify_intervals(apps, schema_editor):
-    db = schema_editor.connection.alias
-    reviews = apps.get_model("profiles", "AcademicHistoryReview").objects.using(db)
-    for model_name, field in (("StudentAssignCampus", "placement"), ("StudentEnrollment", "enrollment")):
-        rows = apps.get_model("profiles", model_name).objects.using(db)
-        for row_id, decision_id in reviews.exclude(**{field: None}).values_list(field, "pk").iterator():
-            rows.filter(pk=row_id).update(history_decision_id=decision_id)
-    primary = apps.get_model("profiles", "StudentEnrollment").objects.using(db).filter(
-        history_decision__isnull=True, is_primary=True, enrollment_status="ACTIVE",
-    )
-    campus = apps.get_model("profiles", "StudentAssignCampus").objects.using(db).filter(history_decision__isnull=True)
-    earlier = campus.filter(student_id=models.OuterRef("student_id")).filter(
-        models.Q(start_date__lt=models.OuterRef("start_date"))
-        | models.Q(start_date=models.OuterRef("start_date"), pk__lt=models.OuterRef("pk"))
-    ).filter(models.Q(end_date__isnull=True) | models.Q(end_date__gt=models.OuterRef("start_date")))
-    if primary.values("student_id").annotate(n=models.Count("pk")).filter(n__gt=1).exists() or campus.filter(models.Exists(earlier)).exists():
-        raise RuntimeError("Resolve academic history at profiles.0013 using check_placement_history and the administrator review before retrying.")
+    """
+    Validate and reconcile historical references before enforcing
+    continuous academic integrity constraints.
 
+    Existing decisions may supply missing references, but conflicting
+    references must never be overwritten automatically.
+    """
+    db = schema_editor.connection.alias
+
+    reviews = apps.get_model(
+        "profiles",
+        "AcademicHistoryReview",
+    ).objects.using(db)
+
+    relationships = (
+        ("StudentAssignCampus", "placement"),
+        ("StudentEnrollment", "enrollment"),
+    )
+
+    for model_name, field in relationships:
+        rows = apps.get_model(
+            "profiles",
+            model_name,
+        ).objects.using(db)
+
+        # A populated operational reference must point to a
+        # review whose historical record is this exact row.
+        matching_reviews = reviews.filter(
+            pk=models.OuterRef("history_decision_id"),
+            **{
+                f"{field}_id": models.OuterRef("pk"),
+            },
+        )
+
+        inconsistent = rows.filter(
+            history_decision__isnull=False,
+        ).filter(
+            ~models.Exists(matching_reviews),
+        )
+
+        if inconsistent.exists():
+            raise RuntimeError(
+                f"{model_name} contains inconsistent historical "
+                "decision references. Resolve these at profiles.0013 "
+                "before retrying the migration."
+            )
+
+        # Backfill only missing references from previously recorded
+        # administrator decisions. Do not alter academic data.
+        decisions = reviews.exclude(
+            **{field: None},
+        ).values_list(
+            field,
+            "pk",
+        )
+
+        for row_id, decision_id in decisions.iterator():
+            rows.filter(
+                pk=row_id,
+                history_decision__isnull=True,
+            ).update(
+                history_decision_id=decision_id,
+            )
+
+    primary = apps.get_model(
+        "profiles",
+        "StudentEnrollment",
+    ).objects.using(db).filter(
+        history_decision__isnull=True,
+        is_primary=True,
+        enrollment_status="ACTIVE",
+    )
+
+    campus = apps.get_model(
+        "profiles",
+        "StudentAssignCampus",
+    ).objects.using(db).filter(
+        history_decision__isnull=True,
+    )
+
+    earlier = campus.filter(
+        student_id=models.OuterRef("student_id"),
+    ).filter(
+        models.Q(
+            start_date__lt=models.OuterRef("start_date"),
+        )
+        | models.Q(
+            start_date=models.OuterRef("start_date"),
+            pk__lt=models.OuterRef("pk"),
+        )
+    ).filter(
+        models.Q(end_date__isnull=True)
+        | models.Q(
+            end_date__gt=models.OuterRef("start_date"),
+        )
+    )
+
+    duplicate_primaries = (
+        primary.values("student_id")
+        .annotate(total=models.Count("pk"))
+        .filter(total__gt=1)
+    )
+
+    overlapping_campuses = campus.filter(
+        models.Exists(earlier),
+    )
+
+    if (
+        duplicate_primaries.exists()
+        or overlapping_campuses.exists()
+    ):
+        raise RuntimeError(
+            "Resolve academic history at profiles.0013 using "
+            "check_placement_history and administrator review "
+            "before retrying."
+        )
+
+    # Flush deferred foreign-key checks before PostgreSQL executes
+    # the subsequent schema changes in this atomic migration.
+    schema_editor.execute(
+        "SET CONSTRAINTS ALL IMMEDIATE",
+    )
 
 class Migration(migrations.Migration):
 

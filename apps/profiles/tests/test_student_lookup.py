@@ -1,19 +1,18 @@
 
 """Regression tests for institutional student identifier lookups."""
 
-from datetime import date
+from datetime import date, timedelta
+from django.utils import timezone
 
 from django.test import TestCase
 
 from apps.accounts.models import User
-from apps.accommodations.models import Campus
+from apps.accommodations.models import BedConfiguration, Building, Campus
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.academic_year import AcademicYear
-from apps.profiles.student.models.campus_assignment import StudentAssignCampus
-from apps.profiles.student.models.enrollment import StudentEnrollment
-from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
+from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
 from apps.university.models import University
 
 
@@ -44,21 +43,17 @@ class StudentLookupTests(TestCase):
             timezone="Asia/Shanghai",
         )
 
-        cls.year = AcademicYear.objects.create(
-            name="2026/2027",
-            start_date=date(2026, 9, 1),
-            end_date=date(2027, 8, 31),
-            is_active=True,
-            is_current=True,
+        cls.admin = User.objects.create_superuser(email="lookup-admin@example.test", password="OnlyFixtureData!")
+        cls.building = Building.objects.create(
+            campus=cls.campus, name="Test residence", code="RES", building_number="1",
+            student_population=Building.StudentPopulation.INTERNATIONAL,
+            gender_policy=Building.GenderPolicy.MALE_ONLY, max_floors=1,
+            default_bed_configuration=BedConfiguration.objects.create(name="Two beds", bed_count=2),
         )
-
-        # A language program avoids unnecessary degree and major
-        # fixtures because this suite tests student lookup behavior.
-        cls.program = Program.objects.create(
-            code="LANG-ZH",
-            name="Chinese Language",
-            program_type=Program.ProgramType.LANGUAGE,
-            instruction_language=Program.InstructionLanguage.CHINESE,
+        cls.year = AcademicYear.objects.create(
+            name="Test reporting year", start_date=timezone.localdate() - timedelta(days=7),
+            end_date=timezone.localdate() + timedelta(days=360),
+            is_active=True, is_current=True,
         )
 
         cls.student = cls.create_ready_student(
@@ -103,20 +98,9 @@ class StudentLookupTests(TestCase):
             eligibility_status=Student.EligibilityStatus.ELIGIBLE,
         )
 
-        StudentEnrollment.objects.create(
-            student=student,
-            program=cls.program,
-            academic_year=cls.year,
-            start_date=date(2026, 9, 1),
-            enrollment_status=StudentEnrollment.EnrollmentStatus.ACTIVE,
-            is_primary=True,
-        )
-
-        StudentAssignCampus.objects.create(
-            student=student,
-            campus=cls.campus,
-            academic_year=cls.year,
-            start_date=date(2026, 9, 1),
+        CampusAssignmentService.assign_student(
+            actor=cls.admin, student=student, campus=cls.campus, academic_year=cls.year,
+            start_date=cls.year.start_date, building=cls.building, reason="Lookup test authorization",
         )
 
         return student
@@ -219,26 +203,18 @@ class StudentLookupTests(TestCase):
 
         self.assertIsNone(result)
 
-    def test_lookup_requires_active_enrollment(self):
-
-        self.student.enrollments.update(
-            enrollment_status=StudentEnrollment.EnrollmentStatus.COMPLETED,
-            is_primary=False,
-            end_date=date(2027, 6, 30),
-        )
+    def test_lookup_does_not_require_enrollment(self):
+        self.assertFalse(self.student.enrollments.exists())
 
         result = StudentService.get_ready_for_accommodation(
             student_id=self.student.student_id,
         )
 
-        self.assertIsNone(result)
+        self.assertEqual(result, self.student)
 
-    def test_lookup_requires_active_campus_assignment(self):
-
-        self.student.campus_assignments.update(
-            status=StudentAssignCampus.AssignmentStatus.ENDED,
-            end_date=date(2027, 6, 30),
-        )
+    def test_lookup_requires_building_authorization(self):
+        self.student.campus_assignments.get().building_placements.all().delete()
+        self.assertEqual(self.student.current_campus, self.campus)
 
         result = StudentService.get_ready_for_accommodation(
             student_id=self.student.student_id,

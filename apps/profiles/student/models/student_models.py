@@ -182,7 +182,9 @@ class Student(TimeStampModel):
     @property
     def current_building_placement(self):
         from apps.profiles.student.models.building_placement import StudentBuildingPlacement
-        return StudentBuildingPlacement.objects.effective_on().filter(campus_placement__student=self).select_related("building").first()
+        return StudentBuildingPlacement.objects.effective_on().filter(
+            campus_placement__student=self,
+        ).select_related("building__campus__university").first()
 
     @property
     def current_campus(self):

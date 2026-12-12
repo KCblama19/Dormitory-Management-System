@@ -276,12 +276,8 @@ class CampusAssignmentServiceTests(TestCase):
                 side_effect=lambda item: item,
             ) as save,
         ):
-            rows = (
-                assignments.return_value
-                .for_academic_year.return_value
-            )
-
-            rows.active.return_value.exists.return_value = False
+            rows = assignments.return_value.filter.return_value
+            rows.filter.return_value.exists.return_value = False
 
             result = CampusAssignmentService.assign_student(
                 actor=self.admin,
@@ -335,6 +331,8 @@ class CampusAssignmentServiceTests(TestCase):
                 return_value=self.destination,
             ) as lock_campus,
 
+            patch.object(CampusAssignmentService, "_check_building_end") as check_building_end,
+
             patch.object(
                 CampusAssignmentService,
                 "_save",
@@ -343,13 +341,13 @@ class CampusAssignmentServiceTests(TestCase):
         ):
             rows = (
                 assignments.return_value
-                .for_academic_year.return_value
+                .filter.return_value
                 .active.return_value
             )
 
-            rows.select_for_update.return_value.first.return_value = (
-                self.assignment
-            )
+            rows.select_for_update.return_value.order_by.return_value.__getitem__.return_value = [
+                self.assignment,
+            ]
 
             result = CampusAssignmentService.transfer_student(
                 actor=self.admin,
@@ -383,6 +381,7 @@ class CampusAssignmentServiceTests(TestCase):
         self.assertEqual(result.status, status.ACTIVE)
         self.assertIsNone(result.campus_arrival_date)
         self.assertEqual(save.call_count, 2)
+        check_building_end.assert_called_once_with(self.assignment, result.start_date)
 
         lock_year.assert_called_once_with(
             self.year,
@@ -400,8 +399,10 @@ class CampusAssignmentServiceTests(TestCase):
             patch.object(StudentAssignCampus.objects, "for_student") as assignments,
             patch.object(CampusAssignmentService, "_save") as save,
         ):
-            rows = assignments.return_value.for_academic_year.return_value.active.return_value
-            rows.select_for_update.return_value.first.return_value = self.assignment
+            rows = assignments.return_value.filter.return_value.active.return_value
+            rows.select_for_update.return_value.order_by.return_value.__getitem__.return_value = [
+                self.assignment,
+            ]
 
             with self.assertRaises(ConflictError):
                 CampusAssignmentService.transfer_student(

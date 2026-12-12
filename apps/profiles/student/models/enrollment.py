@@ -9,7 +9,15 @@ from apps.profiles.student.models.program import Program
 
 
 class StudentEnrollment(TimeStampModel):
-    """Record a student's program and academic status for an academic year."""
+    """
+    Record a student's continuous participation in an academic program.
+
+    The academic year identifies the original enrollment cohort rather
+    than determining when the enrollment expires.
+
+    Academic progression is recorded separately. An enrollment remains
+    effective until an authorized lifecycle operation changes its status.
+    """
 
     class EnrollmentStatus(models.TextChoices):
         ACTIVE = "ACTIVE", _("Active")

@@ -22,6 +22,7 @@ from apps.bookings.models.roommates_models import RoommateGroup
 from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings
 from apps.core.policies.base import BasePolicy
 from apps.core.policies.booking_policy import BookingPolicy
+from apps.profiles.student.services.building_placement_service import assess_building_compatibility
 from apps.university.models import University
 
 PREVIEW_LIMIT = 5
@@ -68,13 +69,16 @@ def student_context(actor, student):
     else:
         booking_value = "Multiple open" if current_bookings else "None"
     assignments = assignments_visible_to(actor)
-    campus = student.current_campus
+    placement = student.current_building_placement
+    campus = placement.building.campus if placement else student.current_campus
     profile_can_search = (
-        campus is not None
+        placement is not None
         and student.admission_status == student.AdmissionStatus.ACCEPTED
         and student.eligibility_status == student.EligibilityStatus.ELIGIBLE
-        and student.nationality.code
-        and student.gender.code in {"M", "F"}
+        and not assess_building_compatibility(
+            building=placement.building, campus=campus,
+            nationality=student.nationality, gender=student.gender,
+        )
     )
     placements = list(assignments.filter(
         status__in=(Assignment.Status.CHECKED_IN, Assignment.Status.RESERVED),

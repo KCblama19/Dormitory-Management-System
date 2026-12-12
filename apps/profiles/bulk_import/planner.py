@@ -4,11 +4,13 @@
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import (
     ValidationError as DjangoValidationError,
 )
 from django.db.models import Model
+from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
@@ -19,6 +21,7 @@ from apps.profiles.bulk_import.academic_updates import (
     AcademicUpdatePlan,
     _build_academic_plan,
 )
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.profiles.bulk_import.defaults import is_blank
 from apps.profiles.bulk_import.limits import DEFAULT_IMPORT_LIMITS
 from apps.profiles.bulk_import.models import ImportBatch
@@ -255,6 +258,10 @@ def _reference_snapshot(instance):
         "campus_id",
         "degree_id",
         "major_id",
+        "building_id",
+        "campus_placement_id",
+        "student_population",
+        "gender_policy",
     ):
         if hasattr(instance, name):
             value = getattr(instance, name)
@@ -468,61 +475,46 @@ def _existing_student_readiness(
     def effective(name, current):
         return changes.get(name, {}).get("after", current)
 
-    placement = None
-    campus = None
-    academic_year = None
-    placement_start = None
-
-    placements = (
-        StudentAssignCampus.objects
-        .for_student(student)
-        .filter(annual_review__isnull=True)
-        .select_related(
-            "academic_year",
-            "campus__university",
-        )
+    placement = (
+        StudentAssignCampus.objects.for_student(student)
+        .covering_date(expected_check_in)
+        .select_related("academic_year", "campus__university")
+        .first()
     )
-
-    if expected_check_in is not None:
-        placements = placements.covering_date(expected_check_in)
-
-    if academic_data and academic_data.get("campus_id"):
-        # The administrator explicitly supplied a campus placement.
-        # Assess that proposed placement instead of silently falling
-        # back to another campus that happens to be available.
+    existing = None
+    campus = placement.campus if placement else None
+    academic_year = placement.academic_year if placement else None
+    placement_start = placement.start_date if placement else None
+    if placement:
+        existing = StudentBuildingPlacement.objects.effective_on(expected_check_in).filter(
+            campus_placement=placement,
+        ).select_related("building").first()
+    building = existing.building if existing else None
+    operation = academic_plan.campus_action if academic_plan else ""
+    if operation == "CREATE":
         campus = academic_data["campus_id"]
         academic_year = academic_data["academic_year"]
         placement_start = academic_data["campus_start_date"]
-
-        overlapping = placements.exclude(
-            academic_year=academic_year,
-        ).exists()
-
-        ambiguous = (
-            expected_check_in is not None
-            and overlapping
-        )
-
-    else:
-        # Without a requested campus operation, use the existing
-        # placement covering the target check-in date.
-        matches = list(placements.order_by("pk")[:2])
-
-        ambiguous = len(matches) > 1
-
-        if len(matches) == 1:
-            placement = matches[0]
-            campus = placement.campus
-            academic_year = placement.academic_year
-            placement_start = placement.start_date
-
-    from apps.profiles.student.models.building_placement import StudentBuildingPlacement
-    proposed_building = (academic_data or {}).get("building_id")
-    if proposed_building is None:
-        existing = StudentBuildingPlacement.objects.effective_on(expected_check_in).filter(
-            campus_placement__student=student
-        ).select_related("building").first()
-        proposed_building = existing.building if existing else None
+        building = None
+    if operation in {"CREATE", "AUTHORIZE_BUILDING"} and academic_data.get("building_id"):
+        selected = academic_data["building_id"]
+        building = None
+        day = expected_check_in
+        if day is None:
+            try:
+                day = timezone.localdate(timezone=ZoneInfo(academic_data["campus_id"].timezone))
+            except (ZoneInfoNotFoundError, ValueError):
+                day = None
+        expected_parent = academic_plan.campus_values.get("record_pk")
+        if (
+            day is not None and academic_data["campus_start_date"] <= day
+            and (operation == "CREATE" or (placement and placement.pk == expected_parent))
+        ):
+            building = selected
+    elif operation == "SKIP" and academic_data.get("building_id") and (
+        building is None or building.pk != academic_data["building_id"].pk
+    ):
+        building = None
     proposed = {
         "admission_status": effective(
             "admission_status",
@@ -538,7 +530,7 @@ def _existing_student_readiness(
         ),
         "gender_id": student.gender,
         "campus_id": campus,
-        "building_id": proposed_building,
+        "building_id": building,
         "academic_year": academic_year,
         "campus_start_date": placement_start,
     }
@@ -569,14 +561,6 @@ def _existing_student_readiness(
             "Review its credential state separately."
         ]
 
-    if ambiguous:
-        blockers.setdefault(
-            "campus_id",
-            [],
-        ).append(
-            "Multiple academic campus placements require review."
-        )
-
     readiness = AccommodationReadiness(
         ready=False if blockers else assessment.ready,
         blockers=blockers,
@@ -586,6 +570,8 @@ def _existing_student_readiness(
     # academic update plan. Retain those reviewed references too.
     state = {
         "placement": _reference_snapshot(placement),
+        "building_placement": _reference_snapshot(existing),
+        "building": _reference_snapshot(building),
         "placement_start": (
             placement_start.isoformat()
             if placement_start else None
@@ -666,6 +652,7 @@ def _plan_existing(
                 ImportRow(row.number, academic_values),
                 profile,
                 profile.user,
+                profile_changes=profile_plan.changes,
             )
         )
 

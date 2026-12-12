@@ -15,16 +15,110 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--report", type=Path, help="Create a private JSON report at a new path.")
 
+    def _authoritative_records(
+        self,
+        queryset,
+        *,
+        review_field,
+        existing_tables,
+    ):
+        """
+        Identify operational academic records for the installed schema.
+
+        Older schemas identify reviewed records through the review
+        ledger. Continuous schemas use the direct history reference
+        required by PostgreSQL integrity constraints.
+
+        Inconsistent references must never silently exclude records
+        from the migration assessment.
+        """
+        model = queryset.model
+
+        if AcademicHistoryReview._meta.db_table not in existing_tables:
+            # The database predates historical reconciliation.
+            return queryset
+
+        with connection.cursor() as cursor:
+            columns = {
+                column.name
+                for column in connection.introspection.get_table_description(
+                    cursor,
+                    model._meta.db_table,
+                )
+            }
+
+        if "history_decision_id" not in columns:
+            # Migrations 0010–0012 support the review ledger but
+            # do not yet contain direct operational references.
+            return queryset.filter(
+                annual_review__isnull=True,
+            )
+
+        reviews = AcademicHistoryReview.objects.filter(
+            pk=OuterRef("history_decision_id"),
+            **{
+                f"{review_field}_id": OuterRef("pk"),
+            },
+        )
+
+        # Inspect all records, including historical ones outside
+        # the requested operational queryset.
+        records = model.objects.all()
+
+        inconsistent = records.filter(
+            history_decision__isnull=False,
+        ).filter(
+            ~Exists(reviews),
+        )
+
+        if inconsistent.exists():
+            raise CommandError(
+                f"{model._meta.verbose_name_plural} contain "
+                "inconsistent historical decision references. "
+                "Review the affected records before continuing."
+            )
+
+        pending_links = records.filter(
+            history_decision__isnull=True,
+            annual_review__isnull=False,
+        ).count()
+
+        if pending_links:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{model._meta.verbose_name_plural}: "
+                    f"{pending_links} reviewed record(s) "
+                    "require operational reference backfill."
+                )
+            )
+
+        return queryset.filter(
+            history_decision__isnull=True,
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
         if not connection.savepoint_ids:
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        enrollments = StudentEnrollment.objects.filter(is_primary=True, enrollment_status="ACTIVE")
-        campuses = StudentAssignCampus.objects.all()
-        if AcademicHistoryReview._meta.db_table in connection.introspection.table_names():
-            enrollments = enrollments.filter(annual_review__isnull=True)
-            campuses = campuses.filter(annual_review__isnull=True)
+        existing_tables = set(
+            connection.introspection.table_names(),
+        )
+
+        enrollments = self._authoritative_records(
+            StudentEnrollment.objects.filter(
+                is_primary=True,
+                enrollment_status="ACTIVE",
+            ),
+            review_field="enrollment",
+            existing_tables=existing_tables,
+        )
+
+        campuses = self._authoritative_records(
+            StudentAssignCampus.objects.all(),
+            review_field="placement",
+            existing_tables=existing_tables,
+        )
         duplicate_primaries = (
             enrollments
             .values("student_id")

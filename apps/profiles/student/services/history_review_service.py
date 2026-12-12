@@ -42,25 +42,132 @@ def history_review_pair(*, actor, kind, primary_id, annual_id, lock=False):
 
 
 @transaction.atomic
-def confirm_history_review(*, actor, kind, primary_id, annual_id, evidence, reason):
+def confirm_history_review(
+    *,
+    actor,
+    kind,
+    primary_id,
+    annual_id,
+    evidence,
+    reason,
+):
+    """
+    Confirm a reviewed annual record against its continuous source.
+
+    The review ledger and the operational history reference must
+    remain consistent. Repeating a confirmed decision is safe and
+    may restore a missing reference without creating another review.
+    """
     current = history_review_pair(
-        actor=actor, kind=kind, primary_id=primary_id, annual_id=annual_id, lock=True,
+        actor=actor,
+        kind=kind,
+        primary_id=primary_id,
+        annual_id=annual_id,
+        lock=True,
     )
+
     if current != evidence:
-        raise ConflictError("The records changed after review. Reopen the comparison.")
-    if not reason.strip() or len(reason.strip()) > 255:
-        raise ValidationError("Enter the decision reason in 255 characters or fewer.")
+        raise ConflictError(
+            "The records changed after review. "
+            "Reopen the comparison."
+        )
+
+    reason = reason.strip()
+
+    if not reason or len(reason) > 255:
+        raise ValidationError(
+            "Enter the decision reason in 255 characters or fewer."
+        )
+
     field = "placement" if kind == "campus" else "enrollment"
-    pair = {f"{field}_id": annual_id, f"primary_{field}_id": primary_id}
+
+    model = (
+        StudentAssignCampus
+        if kind == "campus"
+        else StudentEnrollment
+    )
+
+    pair = {
+        f"{field}_id": annual_id,
+        f"primary_{field}_id": primary_id,
+    }
+
     reviews = AcademicHistoryReview.objects
+
+    # The student and both academic records are already locked
+    # by history_review_pair(). Inspect their operational references
+    # before creating or reusing a reconciliation decision.
+    references = dict(
+        model.objects.filter(
+            pk__in=[primary_id, annual_id],
+        ).values_list(
+            "pk",
+            "history_decision_id",
+        )
+    )
+
+    source_reference = references[primary_id]
+    annual_reference = references[annual_id]
+
+    if source_reference is not None:
+        raise ConflictError(
+            "The selected source record has already been "
+            "reconciled into another historical record."
+        )
+
     existing = reviews.filter(**pair).first()
-    if existing:
+
+    if existing is not None:
+        if annual_reference not in (None, existing.pk):
+            raise ConflictError(
+                "The annual record has a conflicting "
+                "historical decision reference."
+            )
+
+        if annual_reference is None:
+            # Restore the missing operational reference using
+            # the existing authenticated reconciliation decision.
+            model.objects.filter(
+                pk=annual_id,
+                history_decision__isnull=True,
+            ).update(
+                history_decision=existing,
+            )
+
         return existing
-    if reviews.filter(**{f"{field}_id__in": [primary_id, annual_id]}).exists() or reviews.filter(
-        **{f"primary_{field}_id": annual_id}
-    ).exists():
-        raise ConflictError("A prior review already assigned a different relationship to these records.")
-    decision = reviews.create(**pair, reviewer=actor, evidence=current, reason=reason.strip())
-    model = StudentAssignCampus if kind == "campus" else StudentEnrollment
-    model.objects.filter(pk=annual_id).update(history_decision=decision)
+
+    if annual_reference is not None:
+        raise ConflictError(
+            "The annual record already references "
+            "another historical decision."
+        )
+
+    if (
+        reviews.filter(
+            **{f"{field}_id__in": [primary_id, annual_id]}
+        ).exists()
+        or reviews.filter(
+            **{f"primary_{field}_id": annual_id}
+        ).exists()
+    ):
+        raise ConflictError(
+            "A prior review already assigned a different "
+            "relationship to these records."
+        )
+
+    decision = reviews.create(
+        **pair,
+        reviewer=actor,
+        evidence=current,
+        reason=reason,
+    )
+
+    # Persist the operational reference in the same transaction
+    # as the audit decision. Neither change can commit alone.
+    model.objects.filter(
+        pk=annual_id,
+    ).update(
+        history_decision=decision,
+    )
+
     return decision

@@ -410,10 +410,11 @@ class StudentAssignmentIntegrationTests(TestCase):
         Register academic records for the student who already
         has an accommodation reservation.
         """
+        today = timezone.localdate()
         academic_year = AcademicYear.objects.create(
             name="2026/2027",
-            start_date=date(2026, 9, 1),
-            end_date=date(2027, 8, 31),
+            start_date=today - timedelta(days=400),
+            end_date=today - timedelta(days=60),
             is_active=True,
             is_current=True,
         )
@@ -501,16 +502,13 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_readiness_checks()
         )
 
-        self.assertTrue(
-            original_readiness["enrollment"],
-        )
+        self.assertNotIn("enrollment", original_readiness)
 
         self.assertTrue(
             original_readiness["campus"],
         )
 
-        # Suspending the primary enrollment removes the current
-        # academic record from the student's readiness checks.
+        # Suspension removes the current enrollment while preserving housing readiness.
         EnrollmentService.suspend_enrollment(
             actor=self.admin,
             enrollment=enrollment,
@@ -526,12 +524,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_readiness_checks()
         )
 
-        expected_readiness = original_readiness.copy()
-        expected_readiness["enrollment"] = False
 
         self.assertEqual(
             suspended_readiness,
-            expected_readiness,
+            original_readiness,
         )
 
         self.assertEqual(
@@ -556,7 +552,7 @@ class StudentAssignmentIntegrationTests(TestCase):
 
         self.assertEqual(
             self.get_student_readiness_checks(),
-            expected_readiness,
+            original_readiness,
         )
 
         # An explicit primary designation restores the student's
@@ -600,7 +596,7 @@ class StudentAssignmentIntegrationTests(TestCase):
 
         self.assertEqual(
             self.get_student_readiness_checks(),
-            expected_readiness,
+            original_readiness,
         )
 
         self.assertEqual(
@@ -825,7 +821,7 @@ class StudentAssignmentIntegrationTests(TestCase):
         readiness = self.get_student_readiness_checks()
 
         self.assertTrue(readiness["campus"])
-        self.assertTrue(readiness["enrollment"])
+        self.assertNotIn("enrollment", readiness)
 
     def test_ending_academic_campus_placement_preserves_accommodation(
         self,
@@ -866,7 +862,7 @@ class StudentAssignmentIntegrationTests(TestCase):
         )
 
         self.assertTrue(original_readiness["campus"])
-        self.assertTrue(original_readiness["enrollment"])
+        self.assertNotIn("enrollment", original_readiness)
 
         CampusAssignmentService.end_assignment(
             actor=self.admin,
@@ -1061,29 +1057,23 @@ class StudentAssignmentIntegrationTests(TestCase):
 
     def test_bulk_academic_progression_preserves_accommodation(self):
         """
-        Annual academic onboarding must not modify existing
-        reservations, occupied beds or accommodation history.
+        Record progression on the original enrollment and preserve housing records.
         """
         enrollment, placement = (
             self.prepare_student_academic_context()
         )
 
+        effective_date = timezone.localdate()
         next_year = AcademicYear.objects.create(
             name="2027/2028",
-            start_date=date(2027, 9, 1),
-            end_date=date(2028, 8, 31),
+            start_date=effective_date - timedelta(days=1),
+            end_date=effective_date + timedelta(days=364),
             is_active=True,
             is_current=False,
         )
 
         assignment_snapshot = (
             self.get_student_accommodation_snapshot()
-        )
-
-        previous_enrollment = (
-            StudentEnrollment.objects.values().get(
-                pk=enrollment.pk,
-            )
         )
 
         previous_placement = (
@@ -1100,9 +1090,9 @@ class StudentAssignmentIntegrationTests(TestCase):
                     "student_id": self.student.student_id,
                     "academic_year": next_year.name,
                     "program_code": enrollment.program.code,
-                    "enrollment_start_date": "2027-09-01",
+                    "enrollment_start_date": effective_date.isoformat(),
                     "campus_id": placement.campus_id,
-                    "campus_start_date": "2027-09-01",
+                    "campus_start_date": effective_date.isoformat(),
                 },
             ),
         )
@@ -1112,28 +1102,18 @@ class StudentAssignmentIntegrationTests(TestCase):
             plan=plan,
         )
 
-        self.assertTrue(
-            self.student.enrollments.filter(
-                academic_year=next_year,
-                is_primary=True,
-            ).exists(),
-        )
-
-        self.assertTrue(
-            self.student.campus_assignments.filter(
-                academic_year=next_year,
-                status=(
-                    StudentAssignCampus.AssignmentStatus.ACTIVE
-                ),
-            ).exists(),
-        )
-
-        self.assertEqual(
-            StudentEnrollment.objects.values().get(
-                pk=enrollment.pk,
-            ),
-            previous_enrollment,
-        )
+        self.assertEqual(plan.enrollment_action, "PROGRESS")
+        self.assertEqual(plan.campus_action, "SKIP")
+        self.assertEqual(list(self.student.enrollments.all()), [enrollment])
+        self.assertEqual(list(self.student.campus_assignments.all()), [placement])
+        original_intake, original_start = enrollment.academic_year_id, enrollment.start_date
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.academic_year_id, original_intake)
+        self.assertEqual(enrollment.start_date, original_start)
+        self.assertTrue(enrollment.is_primary)
+        progression = enrollment.progressions.get()
+        self.assertEqual(progression.academic_year, next_year)
+        self.assertEqual(progression.effective_date, effective_date)
 
         self.assertEqual(
             StudentAssignCampus.objects.values().get(
@@ -1146,4 +1126,3 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_accommodation_snapshot(),
             assignment_snapshot,
         )
-           

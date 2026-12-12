@@ -66,7 +66,7 @@ class EnrollmentService:
             == StudentEnrollment.EnrollmentStatus.ACTIVE
             and StudentEnrollment.objects
             .for_student(student)
-            .filter(annual_review__isnull=True)
+            .filter(history_decision__isnull=True)
             .primary_active()
             .exists()
         ):
@@ -442,7 +442,7 @@ class EnrollmentService:
         current_primary = (
             StudentEnrollment.objects
             .for_student(enrollment.student_id)
-            .filter(annual_review__isnull=True)
+            .filter(history_decision__isnull=True)
             .primary_active()
             .select_for_update(of=("self",))
             .first()
@@ -666,12 +666,15 @@ class EnrollmentService:
             raise ValidationError(exc.message_dict) from exc
         except IntegrityError as exc:
             diagnostics = getattr(exc.__cause__, "diag", None)
+
             if getattr(diagnostics, "constraint_name", None) == (
                 "one_continuous_primary_enrollment"
             ):
                 raise ConflictError(
-                    "The student already has a primary active enrollment for this year."
+                    "The student already has an active primary "
+                    "enrollment. Review the existing program first."
                 ) from exc
+
             raise
 
         return enrollment

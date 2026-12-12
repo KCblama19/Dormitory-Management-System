@@ -23,6 +23,7 @@ from apps.profiles.bulk_import.readiness import (
     AccommodationReadiness,
     assess_student_creation,
 )
+from apps.profiles.student.services.building_placement_service import assess_building_compatibility
 from apps.profiles.bulk_import.references import (
     resolve_row_references,
 )
@@ -195,6 +196,21 @@ def _validate_creation_constraints(
         errors["campus_id"] = [
             "Select an operational campus."
         ]
+
+    # Identity-only imports may omit housing authorization, but
+    # any explicitly supplied building must still be compatible.
+    building = data.get("building_id")
+
+    compatibility_errors = assess_building_compatibility(
+        building=building,
+        campus=campus,
+        nationality=data.get("nationality"),
+        gender=gender,
+    )
+
+    if compatibility_errors:
+        errors["building_id"] = compatibility_errors
+
 
     program = data.get("program_code")
     year_of_study = data.get("year_of_study")

@@ -1,7 +1,7 @@
 from datetime import timedelta
 from io import StringIO
 
-from django.core.management import call_command
+from django.core.management import call_command, CommandError
 from django.test import TransactionTestCase
 from django.urls import reverse
 
@@ -70,3 +70,266 @@ class HistoryReviewTests(TransactionTestCase):
         self.client.force_login(self.student.user)
         self.assertEqual(self.client.get(self.url, self.pair).status_code, 403)
         self.assertEqual(self.client.post(self.url, self.pair).status_code, 403)
+
+    def test_confirmation_links_operational_history_reference(self):
+        """
+        A confirmed annual record must reference its review decision
+        and must not compete with the continuous campus placement.
+        """
+        response = self.client.get(
+            self.url,
+            self.pair,
+        )
+
+        post = {
+            **self.pair,
+            "reason": "Verified continuous campus placement",
+            "review": response.context["review"],
+        }
+
+        self.assertRedirects(
+            self.client.post(self.url, post),
+            self.url,
+        )
+
+        decision = AcademicHistoryReview.objects.get()
+
+        self.source.refresh_from_db()
+        self.annual.refresh_from_db()
+
+        self.assertIsNone(
+            self.source.history_decision_id,
+        )
+
+        self.assertEqual(
+            self.annual.history_decision_id,
+            decision.pk,
+        )
+
+        self.assertEqual(
+            self.student.campus_assignments
+            .covering_date(self.annual.start_date)
+            .get(),
+            self.source,
+        )
+
+
+    def test_repeat_confirmation_restores_missing_history_reference(self):
+        """
+        Reconfirming an existing decision restores a missing reference
+        without duplicating the audit ledger or changing historical data.
+        """
+        response = self.client.get(
+            self.url,
+            self.pair,
+        )
+
+        post = {
+            **self.pair,
+            "reason": "Verified original institutional records",
+            "review": response.context["review"],
+        }
+
+        self.assertRedirects(
+            self.client.post(self.url, post),
+            self.url,
+        )
+
+        decision = AcademicHistoryReview.objects.get()
+
+        # Simulate a legacy review created before the direct history
+        # reference was introduced. These tests run at migration 0013.
+        StudentAssignCampus.objects.filter(
+            pk=self.annual.pk,
+        ).update(
+            history_decision=None,
+        )
+
+        self.assertRedirects(
+            self.client.post(self.url, post),
+            self.url,
+        )
+
+        self.annual.refresh_from_db()
+
+        self.assertEqual(
+            AcademicHistoryReview.objects.count(),
+            1,
+        )
+
+        self.assertEqual(
+            self.annual.history_decision_id,
+            decision.pk,
+        )
+
+        self.assertEqual(
+            self.student.campus_assignments
+            .covering_date(self.annual.start_date)
+            .get(),
+            self.source,
+        )
+
+    def test_migration_backfills_legacy_review_reference(self):
+        """
+        An existing administrator review must survive the migration
+        even when its direct operational reference has not been set.
+        """
+        response = self.client.get(
+            self.url,
+            self.pair,
+        )
+
+        post = {
+            **self.pair,
+            "reason": "Verified continuous institutional placement",
+            "review": response.context["review"],
+        }
+
+        self.assertRedirects(
+            self.client.post(self.url, post),
+            self.url,
+        )
+
+        decision = AcademicHistoryReview.objects.get()
+
+        # Simulate a review recorded before direct operational
+        # references were introduced.
+        StudentAssignCampus.objects.filter(
+            pk=self.annual.pk,
+        ).update(
+            history_decision=None,
+        )
+
+        # The preflight must not silently treat the missing
+        # operational reference as already reconciled.
+        with self.assertRaises(CommandError):
+            call_command(
+                "check_placement_history",
+                stdout=StringIO(),
+            )
+
+        # Migration 0014 should safely recover the reference from
+        # the existing authenticated administrator decision.
+        try:
+            call_command(
+                "migrate",
+                "profiles",
+                "0014",
+                verbosity=0,
+            )
+
+            self.annual.refresh_from_db()
+
+            self.assertEqual(
+                self.annual.history_decision_id,
+                decision.pk,
+            )
+
+            self.assertEqual(
+                AcademicHistoryReview.objects.count(),
+                1,
+            )
+
+            self.assertEqual(
+                self.student.campus_assignments
+                .covering_date(self.annual.start_date)
+                .get(),
+                self.source,
+            )
+
+            call_command(
+                "check_placement_history",
+                stdout=StringIO(),
+            )
+
+        finally:
+            call_command(
+                "migrate",
+                "profiles",
+                "0013",
+                verbosity=0,
+            )
+
+    def test_migration_rejects_conflicting_review_reference(self):
+        """
+        A historical reference attached to the wrong academic
+        record must block migration rather than be overwritten.
+        """
+        response = self.client.get(
+            self.url,
+            self.pair,
+        )
+
+        post = {
+            **self.pair,
+            "reason": "Verified institutional evidence",
+            "review": response.context["review"],
+        }
+
+        self.assertRedirects(
+            self.client.post(self.url, post),
+            self.url,
+        )
+
+        decision = AcademicHistoryReview.objects.get()
+
+        # Deliberately create an invalid reference at migration
+        # 0013 to verify that the upgrade detects corruption.
+        StudentAssignCampus.objects.filter(
+            pk=self.annual.pk,
+        ).update(
+            history_decision=None,
+        )
+
+        StudentAssignCampus.objects.filter(
+            pk=self.source.pk,
+        ).update(
+            history_decision=decision,
+        )
+
+        try:
+            with self.assertRaises(CommandError):
+                call_command(
+                    "check_placement_history",
+                    stdout=StringIO(),
+                )
+
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "inconsistent historical decision references",
+            ):
+                call_command(
+                    "migrate",
+                    "profiles",
+                    "0014",
+                    verbosity=0,
+                )
+
+            # The failed migration must not silently repair or
+            # overwrite the inconsistent historical relationship.
+            self.source.refresh_from_db()
+            self.annual.refresh_from_db()
+
+            self.assertEqual(
+                self.source.history_decision_id,
+                decision.pk,
+            )
+
+            self.assertIsNone(
+                self.annual.history_decision_id,
+            )
+
+        finally:
+            # Restore valid synthetic records so the test schema
+            # can be upgraded during normal test cleanup.
+            StudentAssignCampus.objects.filter(
+                pk=self.source.pk,
+            ).update(
+                history_decision=None,
+            )
+
+            StudentAssignCampus.objects.filter(
+                pk=self.annual.pk,
+            ).update(
+                history_decision=decision,
+            )

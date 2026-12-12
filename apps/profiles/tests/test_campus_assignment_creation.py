@@ -530,7 +530,11 @@ class CampusPlacementCreationTests(TestCase):
             original,
         )
 
-    def test_separate_academic_year_allows_new_placement(self):
+    def test_later_academic_year_does_not_allow_overlapping_placement(self):
+        """
+        A new academic year must not permit a second campus placement
+        while the student's existing placement remains open.
+        """
         original = self.create_existing_placement()
 
         response = self.client.post(
@@ -542,26 +546,32 @@ class CampusPlacementCreationTests(TestCase):
             ),
         )
 
-        self.assertRedirects(
-            response,
-            f"{self.profile_url}#campus-information",
+        # The new academic year does not invalidate the existing
+        # placement or authorize another overlapping placement.
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            response.context["form"].non_field_errors(),
         )
 
         self.assertEqual(
-            self.student.campus_assignments.active().count(),
-            2,
-        )
-
-        # Creating a later placement must not change the current
-        # academic year's placement or academic year selection.
-        self.assertEqual(
-            self.student.current_campus_assignment,
-            original,
+            self.student.campus_assignments.count(),
+            1,
         )
 
         original.refresh_from_db()
 
         self.assertIsNone(original.end_date)
+        self.assertEqual(
+            original.status,
+            StudentAssignCampus.AssignmentStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            self.student.campus_assignments
+            .covering_date(self.later_year.start_date)
+            .get(),
+            original,
+        )
 
     def test_missing_start_date_is_rejected(self):
         response = self.client.post(
@@ -769,6 +779,10 @@ class CampusPlacementCreationTests(TestCase):
         )
 
     def test_creation_updates_current_campus_readiness(self):
+        """
+        Campus placement updates institutional readiness without
+        creating an enrollment or implicitly authorizing a building.
+        """
         response = self.client.post(
             self.create_url,
             self.placement_data(),
@@ -784,10 +798,15 @@ class CampusPlacementCreationTests(TestCase):
             ]["checks"]
         }
 
+        # The student now has an effective campus placement.
         self.assertTrue(checks["campus"])
 
-        # Campus placement does not create an enrollment.
-        self.assertFalse(checks["enrollment"])
+        # Campus placement alone does not authorize a building.
+        self.assertFalse(checks["building"])
+
+        # Academic enrollment is independent of accommodation readiness.
+        self.assertNotIn("enrollment", checks)
+        self.assertFalse(self.student.enrollments.exists())
 
         self.assertEqual(
             response.context["current_campus_assignment"],

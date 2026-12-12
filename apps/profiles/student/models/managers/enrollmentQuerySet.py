@@ -28,10 +28,36 @@ class EnrollmentQuerySet(models.QuerySet):
         return self.active().primary()
 
     def effective_primary(self, day=None):
+        """
+        Return the authoritative primary enrollment effective on a given date.
+
+        Reviewed annual records remain available for historical reporting
+        but no longer represent independent operational enrollments.
+        """
         day = day or timezone.localdate()
-        candidates = self.model.objects.primary_active().filter(annual_review__isnull=True, start_date__lte=day)
-        competing = candidates.filter(student_id=models.OuterRef("student_id")).exclude(pk=models.OuterRef("pk"))
-        return self.filter(pk__in=candidates.values("pk")).filter(~models.Exists(competing))
+
+        candidates = (
+            self.model.objects
+            .primary_active()
+            .filter(
+                history_decision__isnull=True,
+                start_date__lte=day,
+            )
+        )
+
+        competing = candidates.filter(
+            student_id=models.OuterRef("student_id"),
+        ).exclude(
+            pk=models.OuterRef("pk"),
+        )
+
+        # Fail closed when unresolved records make the primary
+        # enrollment ambiguous.
+        return self.filter(
+            pk__in=candidates.values("pk"),
+        ).filter(
+            ~models.Exists(competing),
+        )
 
     def for_student(self, student):
         student_id = getattr(student, "pk", student)

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.utils import timezone
 
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.building_placement_service import assess_building_compatibility
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,6 @@ class AccommodationReadiness:
         default_factory=dict,
     )
 
-
 def assess_student_creation(
     cleaned_data: dict,
     *,
@@ -45,8 +45,9 @@ def assess_student_creation(
     claimable. Existing account state and identity reconciliation
     must be assessed by the import planning service separately.
 
-    This assessment intentionally excludes room availability,
-    building-specific restrictions and open booking periods.
+    This assessment includes basic institutional placement and
+    building compatibility requirements. It does not evaluate
+    room availability, bed commitments or open booking periods.
     """
     blockers = {}
 
@@ -111,10 +112,23 @@ def assess_student_creation(
         )
 
     building = cleaned_data.get("building_id")
+
     if building is None:
-        add_error("building_id", "An explicit building placement is required.")
-    elif campus is None or building.campus_id != campus.pk or not building.is_active:
-        add_error("building_id", "Select an operational building within the assigned campus.")
+        add_error(
+            "building_id",
+            "An explicit building placement is required.",
+        )
+
+    else:
+        compatibility_errors = assess_building_compatibility(
+            building=building,
+            campus=campus,
+            nationality=cleaned_data.get("nationality"),
+            gender=gender,
+        )
+
+        for message in compatibility_errors:
+            add_error("building_id", message)
 
     if placement_start is None:
         add_error(
