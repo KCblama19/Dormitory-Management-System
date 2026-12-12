@@ -41,6 +41,11 @@
         </div>
     </header>
 
+    {% if placement_mismatch %}
+        <p class="alert alert-warning">The student's current building authorization differs from this assignment.
+            {% if show_student_profile %}<a href="{% url 'profiles:student-building-placements' assignment.student_id %}">Review building placement</a>{% else %}Ask a global administrator to review the placement.{% endif %}
+        </p>
+    {% endif %}
     <div class="v8-rails mb-4">
         <section class="dms-panel dms-form-section v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="assignment-ticket">
             <div class="v8-ticket-heading">

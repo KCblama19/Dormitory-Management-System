@@ -49,10 +49,21 @@
                                             <dd>{{ change.before|default_if_none:"-" }} &rarr; {{ change.after|default_if_none:"-" }}</dd>
                                         {% endfor %}
                                         {% if row.plan_data.academic_plan %}
-                                            <dt>Enrollment</dt>
-                                            <dd>{{ row.plan_data.academic_plan.enrollment_action }}</dd>
-                                            <dt>Campus placement</dt>
-                                            <dd>{{ row.plan_data.academic_plan.campus_action }}</dd>
+                                            {% if row.plan_data.academic_plan.enrollment_action %}
+                                                <dt>Enrollment</dt>
+                                                <dd>{{ row.plan_data.academic_plan.enrollment_action|lower|capfirst }}</dd>
+                                            {% endif %}
+                                            {% if row.plan_data.academic_plan.campus_action == "AUTHORIZE_BUILDING" %}
+                                                <dt>Building placement</dt>
+                                                <dd>Authorize building</dd>
+                                            {% elif row.plan_data.academic_plan.campus_action %}
+                                                <dt>Campus placement</dt>
+                                                <dd>{{ row.plan_data.academic_plan.campus_action|lower|capfirst }}</dd>
+                                                {% if row.plan_data.academic_plan.campus_values.building_id and row.plan_data.academic_plan.campus_action == "CREATE" %}
+                                                    <dt>Building placement</dt>
+                                                    <dd>Authorize building</dd>
+                                                {% endif %}
+                                            {% endif %}
                                         {% endif %}
                                         {% for field, value in row.display_values.items %}
                                             <dt>{{ field }}</dt>

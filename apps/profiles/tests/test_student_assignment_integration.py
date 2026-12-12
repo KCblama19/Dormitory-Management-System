@@ -25,6 +25,8 @@ from apps.assignments.models.allocation_request_member import (
     AllocationRequestMember,
 )
 from apps.assignments.models.assignment import Assignment
+from apps.assignments.services.assignment_service import AssignmentService
+from apps.core.exceptions import ConflictError
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
@@ -410,10 +412,11 @@ class StudentAssignmentIntegrationTests(TestCase):
         Register academic records for the student who already
         has an accommodation reservation.
         """
+        today = timezone.localdate()
         academic_year = AcademicYear.objects.create(
             name="2026/2027",
-            start_date=date(2026, 9, 1),
-            end_date=date(2027, 8, 31),
+            start_date=today - timedelta(days=400),
+            end_date=today - timedelta(days=60),
             is_active=True,
             is_current=True,
         )
@@ -501,16 +504,13 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_readiness_checks()
         )
 
-        self.assertTrue(
-            original_readiness["enrollment"],
-        )
+        self.assertNotIn("enrollment", original_readiness)
 
         self.assertTrue(
             original_readiness["campus"],
         )
 
-        # Suspending the primary enrollment removes the current
-        # academic record from the student's readiness checks.
+        # Suspension removes the current enrollment while preserving housing readiness.
         EnrollmentService.suspend_enrollment(
             actor=self.admin,
             enrollment=enrollment,
@@ -526,12 +526,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_readiness_checks()
         )
 
-        expected_readiness = original_readiness.copy()
-        expected_readiness["enrollment"] = False
 
         self.assertEqual(
             suspended_readiness,
-            expected_readiness,
+            original_readiness,
         )
 
         self.assertEqual(
@@ -556,7 +554,7 @@ class StudentAssignmentIntegrationTests(TestCase):
 
         self.assertEqual(
             self.get_student_readiness_checks(),
-            expected_readiness,
+            original_readiness,
         )
 
         # An explicit primary designation restores the student's
@@ -600,7 +598,7 @@ class StudentAssignmentIntegrationTests(TestCase):
 
         self.assertEqual(
             self.get_student_readiness_checks(),
-            expected_readiness,
+            original_readiness,
         )
 
         self.assertEqual(
@@ -701,10 +699,20 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_assignments,
         )
         
+    def assert_reservation_blocks_campus_change(self, operation, **values):
+        existing = self.get_student_accommodation_snapshot()
+        campus = self.student.current_campus_assignment
+        with self.assertRaisesMessage(ConflictError, "Resolve the open housing records"):
+            operation(**values)
+        self.assertEqual(self.get_student_accommodation_snapshot(), existing)
+        self.assertEqual(self.student.current_campus_assignment, campus)
+        AssignmentService.cancel_reservation(
+            actor=self.admin, assignment=self.reservation, reason="Explicit resolution before campus decision",
+        )
+
     def test_academic_campus_transfer_preserves_accommodation(self):
         """
-        Academic campus transfer changes institutional placement,
-        not an existing dormitory reservation or bed assignment.
+        Academic campus transfer preserves housing records after explicit resolution.
         """
         enrollment, source = (
             self.prepare_student_academic_context()
@@ -720,6 +728,14 @@ class StudentAssignmentIntegrationTests(TestCase):
             country="CN",
             timezone="Asia/Shanghai",
         )
+
+        values = dict(
+            actor=self.admin, student=self.student, new_campus=destination_campus,
+            academic_year=source.academic_year, start_date=source.start_date + timedelta(days=30),
+            reason="Academic campus relocation", expected_assignment_id=source.pk,
+            expected_updated_at=source.updated_at,
+        )
+        self.assert_reservation_blocks_campus_change(CampusAssignmentService.transfer_student, **values)
 
         original_assignments = (
             self.get_student_accommodation_snapshot()
@@ -738,16 +754,7 @@ class StudentAssignmentIntegrationTests(TestCase):
             .get()
         )
 
-        destination = CampusAssignmentService.transfer_student(
-            actor=self.admin,
-            student=self.student,
-            new_campus=destination_campus,
-            academic_year=source.academic_year,
-            start_date=source.start_date + timedelta(days=30),
-            reason="Academic campus relocation",
-            expected_assignment_id=source.pk,
-            expected_updated_at=source.updated_at,
-        )
+        destination = CampusAssignmentService.transfer_student(**values)
 
         source.refresh_from_db()
         self.student.refresh_from_db()
@@ -796,10 +803,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_eligibility,
         )
 
-        # The original dormitory reservation and bed remain intact.
+        # The cancelled housing record and its original bed remain intact.
         self.assertEqual(
             self.reservation.status,
-            Assignment.Status.RESERVED,
+            Assignment.Status.CANCELLED,
         )
 
         self.assertEqual(
@@ -825,18 +832,23 @@ class StudentAssignmentIntegrationTests(TestCase):
         readiness = self.get_student_readiness_checks()
 
         self.assertTrue(readiness["campus"])
-        self.assertTrue(readiness["enrollment"])
+        self.assertNotIn("enrollment", readiness)
 
     def test_ending_academic_campus_placement_preserves_accommodation(
         self,
     ):
         """
-        Ending an academic placement removes the current campus
-        readiness record without terminating existing accommodation.
+        Ending a campus placement requires a separate reservation decision.
         """
         enrollment, placement = (
             self.prepare_student_academic_context()
         )
+
+        values = dict(
+            actor=self.admin, assignment=placement, end_date=placement.start_date + timedelta(days=30),
+            expected_updated_at=placement.updated_at,
+        )
+        self.assert_reservation_blocks_campus_change(CampusAssignmentService.end_assignment, **values)
 
         original_assignments = (
             self.get_student_accommodation_snapshot()
@@ -866,14 +878,9 @@ class StudentAssignmentIntegrationTests(TestCase):
         )
 
         self.assertTrue(original_readiness["campus"])
-        self.assertTrue(original_readiness["enrollment"])
+        self.assertNotIn("enrollment", original_readiness)
 
-        CampusAssignmentService.end_assignment(
-            actor=self.admin,
-            assignment=placement,
-            end_date=placement.start_date + timedelta(days=30),
-            expected_updated_at=placement.updated_at,
-        )
+        CampusAssignmentService.end_assignment(**values)
 
         placement.refresh_from_db()
         enrollment.refresh_from_db()
@@ -926,10 +933,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_account_active,
         )
 
-        # Existing accommodation commitments remain untouched.
+        # The campus decision preserves the previously cancelled housing record.
         self.assertEqual(
             self.reservation.status,
-            Assignment.Status.RESERVED,
+            Assignment.Status.CANCELLED,
         )
 
         self.assertEqual(
@@ -1061,29 +1068,23 @@ class StudentAssignmentIntegrationTests(TestCase):
 
     def test_bulk_academic_progression_preserves_accommodation(self):
         """
-        Annual academic onboarding must not modify existing
-        reservations, occupied beds or accommodation history.
+        Record progression on the original enrollment and preserve housing records.
         """
         enrollment, placement = (
             self.prepare_student_academic_context()
         )
 
+        effective_date = timezone.localdate()
         next_year = AcademicYear.objects.create(
             name="2027/2028",
-            start_date=date(2027, 9, 1),
-            end_date=date(2028, 8, 31),
+            start_date=effective_date - timedelta(days=1),
+            end_date=effective_date + timedelta(days=364),
             is_active=True,
             is_current=False,
         )
 
         assignment_snapshot = (
             self.get_student_accommodation_snapshot()
-        )
-
-        previous_enrollment = (
-            StudentEnrollment.objects.values().get(
-                pk=enrollment.pk,
-            )
         )
 
         previous_placement = (
@@ -1100,9 +1101,9 @@ class StudentAssignmentIntegrationTests(TestCase):
                     "student_id": self.student.student_id,
                     "academic_year": next_year.name,
                     "program_code": enrollment.program.code,
-                    "enrollment_start_date": "2027-09-01",
+                    "enrollment_start_date": effective_date.isoformat(),
                     "campus_id": placement.campus_id,
-                    "campus_start_date": "2027-09-01",
+                    "campus_start_date": effective_date.isoformat(),
                 },
             ),
         )
@@ -1112,28 +1113,18 @@ class StudentAssignmentIntegrationTests(TestCase):
             plan=plan,
         )
 
-        self.assertTrue(
-            self.student.enrollments.filter(
-                academic_year=next_year,
-                is_primary=True,
-            ).exists(),
-        )
-
-        self.assertTrue(
-            self.student.campus_assignments.filter(
-                academic_year=next_year,
-                status=(
-                    StudentAssignCampus.AssignmentStatus.ACTIVE
-                ),
-            ).exists(),
-        )
-
-        self.assertEqual(
-            StudentEnrollment.objects.values().get(
-                pk=enrollment.pk,
-            ),
-            previous_enrollment,
-        )
+        self.assertEqual(plan.enrollment_action, "PROGRESS")
+        self.assertEqual(plan.campus_action, "SKIP")
+        self.assertEqual(list(self.student.enrollments.all()), [enrollment])
+        self.assertEqual(list(self.student.campus_assignments.all()), [placement])
+        original_intake, original_start = enrollment.academic_year_id, enrollment.start_date
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.academic_year_id, original_intake)
+        self.assertEqual(enrollment.start_date, original_start)
+        self.assertTrue(enrollment.is_primary)
+        progression = enrollment.progressions.get()
+        self.assertEqual(progression.academic_year, next_year)
+        self.assertEqual(progression.effective_date, effective_date)
 
         self.assertEqual(
             StudentAssignCampus.objects.values().get(
@@ -1146,4 +1137,3 @@ class StudentAssignmentIntegrationTests(TestCase):
             self.get_student_accommodation_snapshot(),
             assignment_snapshot,
         )
-           

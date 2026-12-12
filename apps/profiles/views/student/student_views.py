@@ -180,6 +180,9 @@ class StudentListView(StudentAdminMixin, ListView):
                 include_username=False,
             )
 
+        if filters["placement"]:
+            students = students.filter(directory_building__isnull=filters["placement"] == "missing")
+
         if filters["admission_status"]:
             students = students.filter(
                 admission_status=filters["admission_status"],
@@ -330,8 +333,8 @@ class StudentDetailView(StudentObjectMixin, DetailView):
     def get_profile_readiness(
         self,
         *,
-        current_enrollment,
         current_campus_assignment,
+        current_building_placement,
     ) -> dict:
         """
         Summarize the student's current institutional profile.
@@ -384,21 +387,17 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 ),
             },
             {
-                "key": "enrollment",
-                "label": "Current primary enrollment",
-                "passed": current_enrollment is not None,
-                "description": (
-                    "A primary active enrollment is recorded "
-                    "for the current academic year."
-                ),
+                "key": "building",
+                "label": "Authorized building",
+                "passed": current_building_placement is not None,
+                "description": "A building placement covers the current date.",
             },
             {
                 "key": "campus",
                 "label": "Current campus placement",
                 "passed": current_campus_assignment is not None,
                 "description": (
-                    "An active campus placement is recorded "
-                    "for the current academic year."
+                    "A campus placement covers the current date."
                 ),
             },
         ]
@@ -453,13 +452,18 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 self.object,
             )
         )
-
+        # Load effective institutional relationships once so that
+        # profile rendering and readiness reuse the same records.
         context["current_enrollment"] = (
             self.object.current_enrollment
         )
 
         context["current_campus_assignment"] = (
             self.object.current_campus_assignment
+        )
+
+        context["current_building_placement"] = (
+            self.object.current_building_placement
         )
 
         # Use an independent page parameter because the profile
@@ -555,13 +559,26 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             context["deletion_form"] = DeleteStudentIdentityForm()
         
         readiness = self.get_profile_readiness(
-            current_enrollment=context["current_enrollment"],
-            current_campus_assignment=context["current_campus_assignment"],
+            current_campus_assignment=(
+                context["current_campus_assignment"]
+            ),
+            current_building_placement=(
+                context["current_building_placement"]
+            ),
         )
         review_links = {
-            "account": ("#account-information", "View account information"),
-            "enrollment": ("#academic-information", "View enrollment information"),
-            "campus": ("#campus-information", "View campus placement information"),
+            "account": (
+                "#account-information",
+                "View account information",
+            ),
+            "campus": (
+                "#campus-information",
+                "View campus placement information",
+            ),
+            "building": (
+                "#campus-information",
+                "View building placement information",
+            ),
         }
         if context["can_manage_student"]:
             review_links["account"] = ("#account-management", "Review account status")
@@ -571,10 +588,17 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                 "#eligibility-management",
                 "Review housing eligibility",
             )
-        if context["can_create_enrollment"] and not context["current_enrollment"]:
-            review_links["enrollment"] = (
-                reverse("profiles:student-enrollment-create", args=[self.object.pk]),
-                "Add enrollment",
+        if (
+            context["can_create_campus_assignment"]
+            and context["current_campus_assignment"]
+            and not context["current_building_placement"]
+        ):
+            review_links["building"] = (
+                reverse(
+                    "profiles:student-building-placements",
+                    args=[self.object.pk],
+                ),
+                "Authorize building",
             )
         if (
             context["can_create_campus_assignment"]

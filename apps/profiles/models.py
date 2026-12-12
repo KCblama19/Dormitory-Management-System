@@ -6,6 +6,8 @@ Django imports this module during application initialization.
 The domain models remain organized in their respective packages.
 """
 
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+from apps.profiles.student.models.history_review import AcademicHistoryReview
 from apps.profiles.student.models import (
     AcademicYear,
     Degree,
@@ -29,6 +31,7 @@ from apps.profiles.bulk_import.models import (
 
 __all__ = [
     "AcademicYear",
+    "AcademicHistoryReview",
     "Degree",
     "Department",
     "ImportBatch",
@@ -41,5 +44,6 @@ __all__ = [
     "Staff",
     "Student",
     "StudentAssignCampus",
+    "StudentBuildingPlacement",
     "StudentEnrollment",
 ]

@@ -13,7 +13,7 @@
         <div>
             <p class="booking-eyebrow">Student portal</p>
             <h1 class="dms-page-title">{{ heading }}</h1>
-            <p class="dms-page-description">{% if is_group %}Choose a room that fits everyone, then review the roster before inviting your roommates.{% else %}Choose an eligible room and review your booking before submitting.{% endif %}</p>
+            <p class="dms-page-description">{% if is_group %}Choose a bed for each roommate, then review the selection before sending invitations.{% else %}Choose a bed in an eligible room and review your booking before submitting.{% endif %}</p>
         </div>
         <div class="dms-page-actions">
             <a class="btn btn-outline-secondary" href="{% querystring selection stage='discover' building_id=None %}">Find accommodation</a>
@@ -100,7 +100,7 @@
                     {% endfor %}
                     {% include "includes/pagination.html" %}
                 {% elif discovery_valid %}
-                    {% include "includes/empty_state.html" with title="No compatible rooms" description="Room results require an eligible campus placement, an open booking period and enough compatible beds. Try another check-in date or building." only %}
+                    {% include "includes/empty_state.html" with title="No compatible rooms" description="Room results require effective authorization for a building, an open booking period and enough compatible beds. Try another check-in date or building." only %}
                 {% else %}
                     <p class="text-muted mb-0">Search with a planned check-in date{% if is_group %} and a roommate group{% endif %} to see room options.</p>
                 {% endif %}

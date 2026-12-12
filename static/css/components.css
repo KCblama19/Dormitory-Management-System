@@ -1479,24 +1479,6 @@ html.dms-drawer-open { overflow: hidden; }
     .dms-record-drawer-footer .btn { width: 100%; }
 }
 
-.dms-allocation-entry { position: relative; }
-.dms-allocation-entry summary { list-style: none; }
-.dms-allocation-entry summary::-webkit-details-marker { display: none; }
-.dms-allocation-menu {
-    position: absolute;
-    inset-inline-end: 0;
-    z-index: 5;
-    display: grid;
-    gap: .375rem;
-    padding: .5rem;
-    min-width: 13rem;
-    box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
-}
-
-@media (max-width: 575px) {
-    .dms-allocation-menu { inset-inline: 0 auto; }
-}
-
 select.dms-select-native[hidden] { display: none !important; }
 
 .dms-ticket-action-note {

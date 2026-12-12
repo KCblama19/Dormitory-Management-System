@@ -272,35 +272,17 @@ class EnrollmentLifecycleTests(TestCase):
         self.assertIsNone(enrollment.end_date)
         self.assertFalse(enrollment.is_primary)
         
-    def test_resume_requires_active_academic_year(self):
+    def test_resume_preserves_inactive_original_academic_year(self):
         enrollment = self.create_enrollment()
+        EnrollmentService.suspend_enrollment(actor=self.admin, enrollment=enrollment)
+        AcademicYear.objects.filter(pk=self.academic_year.pk).update(is_active=False)
 
-        EnrollmentService.suspend_enrollment(
-            actor=self.admin,
-            enrollment=enrollment,
-        )
-
-        AcademicYear.objects.filter(
-            pk=self.academic_year.pk,
-        ).update(is_active=False)
-
-        with self.assertRaises(ValidationError) as error:
-            EnrollmentService.activate_enrollment(
-                actor=self.admin,
-                enrollment=enrollment,
-            )
-
-        self.assertIn(
-            "academic_year",
-            error.exception.message,
-        )
+        EnrollmentService.activate_enrollment(actor=self.admin, enrollment=enrollment)
 
         enrollment.refresh_from_db()
-
-        self.assertEqual(
-            enrollment.enrollment_status,
-            StudentEnrollment.EnrollmentStatus.SUSPENDED,
-        )
+        self.assertEqual(enrollment.enrollment_status, StudentEnrollment.EnrollmentStatus.ACTIVE)
+        self.assertEqual(enrollment.academic_year_id, self.academic_year.pk)
+        self.assertFalse(enrollment.is_primary)
 
     def test_resume_requires_available_program(self):
         enrollment = self.create_enrollment()
@@ -994,9 +976,8 @@ class EnrollmentLifecycleTests(TestCase):
             1,
         )
 
-    def test_primary_replacement_does_not_affect_other_years(self):
+    def test_primary_replacement_preserves_one_primary_across_years(self):
         original = self.create_enrollment()
-        replacement = self.create_enrollment(is_primary=False)
 
         later_year = AcademicYear.objects.create(
             name="2027/2028",
@@ -1013,20 +994,21 @@ class EnrollmentLifecycleTests(TestCase):
             academic_year=later_year,
             start_date=date(2027, 9, 1),
             year_of_study=2,
+            is_primary=False,
         )
 
         EnrollmentService.set_primary_enrollment(
             actor=self.admin,
-            enrollment=replacement,
+            enrollment=later_enrollment,
         )
 
         original.refresh_from_db()
-        replacement.refresh_from_db()
         later_enrollment.refresh_from_db()
 
         self.assertFalse(original.is_primary)
-        self.assertTrue(replacement.is_primary)
         self.assertTrue(later_enrollment.is_primary)
+        self.assertEqual(original.academic_year_id, self.academic_year.pk)
+        self.assertEqual(later_enrollment.academic_year_id, later_year.pk)
 
     def test_non_active_enrollment_cannot_become_primary(self):
         enrollment = self.create_enrollment()

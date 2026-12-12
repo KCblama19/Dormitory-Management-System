@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Cast, Now
 
 class StudentAssignCampusQuerySet(models.QuerySet):
     """
@@ -42,14 +43,48 @@ class StudentAssignCampusQuerySet(models.QuerySet):
             academic_year_id=academic_year_id,
         )
 
-    def covering_date(self, day):
-        return self.filter(
-            start_date__lte=day,
-            academic_year__start_date__lte=day,
-            academic_year__end_date__gte=day,
-        ).filter(
-            models.Q(status="ACTIVE", end_date__isnull=True)
-            | models.Q(status__in=("ACTIVE", "ENDED", "TRANSFERRED"), end_date__gt=day)
+    def covering_date(self, day=None):
+        """
+        Return authoritative campus placements covering a calendar date.
+
+        Placement intervals are start-inclusive and end-exclusive.
+        Reviewed annual records are excluded from operational decisions
+        without being removed from institutional history.
+        """
+        if day is None:
+            day = Cast(
+                models.Func(
+                    "campus__timezone",
+                    Now(),
+                    function="timezone",
+                ),
+                models.DateField(),
+            )
+
+        interval = (
+            models.Q(
+                start_date__lte=day,
+                history_decision__isnull=True,
+            )
+            & (
+                models.Q(end_date__isnull=True)
+                | models.Q(end_date__gt=day)
+            )
+        )
+
+        competitors = (
+            self.model.objects
+            .filter(
+                interval,
+                student_id=models.OuterRef("student_id"),
+            )
+            .exclude(pk=models.OuterRef("pk"))
+        )
+
+        # Do not arbitrarily select one placement when overlapping
+        # authoritative records exist.
+        return self.filter(interval).filter(
+            ~models.Exists(competitors),
         )
 
     def current(self):

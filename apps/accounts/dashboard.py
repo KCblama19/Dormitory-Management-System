@@ -1,7 +1,7 @@
 """Read-only overview data for the authorized workspace."""
 
-from django.db.models import Count, Exists, F, OuterRef, Q
-from django.db.models.functions import Lower
+from django.db.models import Count, DateField, Exists, F, Func, OuterRef, Q
+from django.db.models.functions import Cast, Lower, Now
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,6 +22,8 @@ from apps.bookings.models.roommates_models import RoommateGroup
 from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings
 from apps.core.policies.base import BasePolicy
 from apps.core.policies.booking_policy import BookingPolicy
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+from apps.profiles.student.services.building_placement_service import assess_building_compatibility
 from apps.university.models import University
 
 PREVIEW_LIMIT = 5
@@ -68,14 +70,34 @@ def student_context(actor, student):
     else:
         booking_value = "Multiple open" if current_bookings else "None"
     assignments = assignments_visible_to(actor)
-    campus = student.current_campus
+    placement = student.current_building_placement
+    campus = placement.building.campus if placement else student.current_campus
     profile_can_search = (
-        campus is not None
+        placement is not None
         and student.admission_status == student.AdmissionStatus.ACCEPTED
         and student.eligibility_status == student.EligibilityStatus.ELIGIBLE
-        and student.nationality.code
-        and student.gender.code in {"M", "F"}
+        and not assess_building_compatibility(
+            building=placement.building, campus=campus,
+            nationality=student.nationality, gender=student.gender,
+        )
     )
+    if (
+        not profile_can_search
+        and student.admission_status == student.AdmissionStatus.ACCEPTED
+        and student.eligibility_status == student.EligibilityStatus.ELIGIBLE
+    ):
+        future = StudentBuildingPlacement.objects.filter(
+            campus_placement__student=student, campus_placement__campus=F("building__campus"),
+        ).alias(
+            local_today=Cast(Func("building__campus__timezone", Now(), function="timezone"), DateField()),
+        ).filter(start_date__gt=F("local_today")).select_related("building__campus__university")
+        profile_can_search = any(
+            not assess_building_compatibility(
+                building=authorization.building, campus=authorization.building.campus,
+                nationality=student.nationality, gender=student.gender,
+            )
+            for authorization in future
+        )
     placements = list(assignments.filter(
         status__in=(Assignment.Status.CHECKED_IN, Assignment.Status.RESERVED),
     ).order_by("status", "expected_check_in", "pk"))
@@ -211,7 +233,7 @@ def operations_context(actor, *, building=None, administrator=False):
             "url": f"{queue_url}?section=review" if building else queue_url,
         },
         {
-            "label": "Open bookings in the allocation queue",
+            "label": "Legacy bookings awaiting reconciliation",
             "count": allocation_queue.count(),
             "url": f"{queue_url}?section=allocation" if building else queue_url,
         },
@@ -245,8 +267,8 @@ def operations_context(actor, *, building=None, administrator=False):
     preparation_count = preparation.count()
     confirmation_count = confirmations.count()
     booking_stages = [
-        ("Booking allocations pending preparation", preparation_count),
-        ("Booking allocations awaiting confirmation", confirmation_count),
+        ("Legacy held beds awaiting review", preparation_count),
+        ("Legacy reservations awaiting confirmation", confirmation_count),
         ("Past-deadline open bookings in review or allocation", bookings.filter(
             status__in=(BOOKING_QUEUE_STATUSES["review"], BOOKING_QUEUE_STATUSES["allocation"]),
             expires_at__lte=now,

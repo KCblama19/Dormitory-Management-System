@@ -109,7 +109,7 @@ class AssignmentServiceFormView(FormView):
         )
         
 class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
-    """Allocate one student through the building's automatic workflow."""
+    """Allocate one student using system-selected beds."""
 
     form_class = AutomaticAllocationForm
     template_name = "assignments/allocation_prepare.html"
@@ -118,6 +118,9 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
     extra_context = {"title": "Automatic individual allocation", "submit_label": "Reserve bed"}
 
     def form_valid(self, form):
+        if self.has_bed_selection():
+            form.add_error(None, "Automatic allocation selects beds for you.")
+            return self.form_invalid(form)
         data = form.cleaned_data
 
         def show_reservation(assignment):
@@ -225,8 +228,17 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
         is_checked_in = assignment.status == Assignment.Status.CHECKED_IN
         ordinary = is_ordinary_reservation(assignment)
         timely = within_grace(assignment)
+        placement_mismatch = False
+        if (is_checked_in or ordinary) and (
+            AssignmentPolicy.is_global_admin(actor) or AssignmentPolicy.works_in_building(actor, building)
+        ):
+            from apps.profiles.models import StudentBuildingPlacement
+            placement_mismatch = not StudentBuildingPlacement.objects.effective_on(local_date(assignment)).filter(
+                campus_placement__student_id=assignment.student_id, building=building,
+            ).exists()
 
         context.update(
+            placement_mismatch=placement_mismatch,
             campus=building.campus,
             last_check_in_date=_last_check_in_date(assignment),
             can_view_staff_details=AllocationPolicy.can_view_allocation_requests(actor, building),

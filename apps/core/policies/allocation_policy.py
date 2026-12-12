@@ -272,3 +272,12 @@ class AllocationPolicy(BasePolicy):
             actor,
             building,
         )
+
+    @classmethod
+    def can_confirm_selection(cls, actor, building, method):
+        """Authorize the final decision on a human-selected mapping."""
+        check = {
+            "RECOMMENDED": cls.can_confirm_recommended_allocation,
+            "MANUAL": cls.can_confirm_manual_allocation,
+        }.get(method)
+        return check is not None and check(actor, building)

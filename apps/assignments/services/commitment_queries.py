@@ -1,7 +1,36 @@
 from django.db.models import Exists, OuterRef, Q
 
-from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
-from apps.bookings.models.booking_models import BookingHold
+from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment, TransferRequest
+from apps.bookings.models.booking_models import BookingHold, BookingParticipant
+
+
+def student_allocation_commitments(**student_filter):
+    """Return the three commitment queries shared by roster discovery and validation."""
+    return (
+        active_housing_assignments().filter(**student_filter),
+        AllocationRequestMember.objects.unresolved().filter(**student_filter),
+        BookingParticipant.objects.filter(
+            **student_filter,
+            booking__closed_at__isnull=True,
+            consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
+        ),
+    )
+
+
+def placement_commitments(student):
+    """Open housing decisions that must be resolved before ending authorization."""
+    return {
+        "reservations": active_housing_assignments().filter(student=student, status=Assignment.Status.RESERVED),
+        "transfers": TransferRequest.objects.filter(
+            source_assignment__student=student, status__in=TransferRequest.OPEN_STATUSES,
+        ),
+        "allocations": AllocationRequest.objects.unresolved().filter(
+            members__in=AllocationRequestMember.objects.unresolved().filter(student=student),
+        ).distinct(),
+        "bookings": BookingParticipant.objects.filter(
+            student=student, booking__closed_at__isnull=True,
+        ).select_related("booking__room__floor"),
+    }
 
 
 def open_booking_holds():

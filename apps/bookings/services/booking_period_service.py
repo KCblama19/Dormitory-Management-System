@@ -7,6 +7,7 @@ from django.utils import timezone
 # MODELS
 from apps.accommodations.models.building.building_model import Building
 from apps.bookings.models.booking_models import BookingPeriod
+from apps.profiles.student.services.academic_year_service import AcademicYearService
 
 # LOCKING STRATEGY
 from apps.core.db.locking import get_locked_instance
@@ -51,13 +52,16 @@ def require_open_booking_period(*, period_id, building_id, at=None):
     return period
 
 @transaction.atomic
-def create_booking_period(*, actor, building_id, name, opens_at, closes_at):
+def create_booking_period(*, actor, building_id, name, opens_at, closes_at, academic_year):
     """Create an application window for one building."""
     building = _lock_manageable_building(actor=actor, building_id=building_id)
 
+    if academic_year is None:
+        raise ValidationError("Select an academic year for the booking period.")
     return _save_period(
         BookingPeriod(building=building),
         name=name,
+        academic_year=academic_year,
         opens_at=opens_at,
         closes_at=closes_at,
     )
@@ -65,7 +69,7 @@ def create_booking_period(*, actor, building_id, name, opens_at, closes_at):
 
 @transaction.atomic
 def update_booking_period(
-    *, actor, building_id, period_id, name, opens_at, closes_at
+    *, actor, building_id, period_id, name, opens_at, closes_at, academic_year
 ):
     """Update the name and dates of a period in its existing building."""
     building = _lock_manageable_building(actor=actor, building_id=building_id)
@@ -84,6 +88,7 @@ def update_booking_period(
     return _save_period(
         period,
         name=name,
+        academic_year=academic_year,
         opens_at=opens_at,
         closes_at=closes_at,
     )
@@ -104,7 +109,7 @@ def _lock_manageable_building(*, actor, building_id):
     return building
 
 
-def _save_period(period, *, name, opens_at, closes_at):
+def _save_period(period, *, name, opens_at, closes_at, academic_year):
     if not isinstance(name, str):
         raise ValidationError("Enter a name for the booking period.")
 
@@ -115,6 +120,11 @@ def _save_period(period, *, name, opens_at, closes_at):
     if closes_at <= opens_at:
         raise ValidationError("Closing time must be later than opening time.")
 
+    if academic_year is None and period.academic_year_id is not None:
+        raise ValidationError("A classified booking period must have an academic year.")
+    if academic_year is not None:
+        academic_year = AcademicYearService.lock_for_reference(academic_year)
+    period.academic_year = academic_year
     period.name = name.strip()
     period.opens_at = opens_at
     period.closes_at = closes_at

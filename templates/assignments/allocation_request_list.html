@@ -13,22 +13,8 @@
             <h1 class="dms-page-title">Allocations</h1>
             <p class="dms-page-description">Prepare allocations and review unfinished requests.</p>
         </div>
-        {% if strategies %}
-        <details class="dms-allocation-entry">
-            <summary class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> New allocation</summary>
-            <div class="dms-panel dms-allocation-menu">
-            {% if "AUTOMATIC" in strategies %}
-                <a class="btn btn-outline-secondary" href="{% url 'assignments:automatic-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic individual</a>
-                <a class="btn btn-outline-secondary" href="{% url 'assignments:automatic-group-allocation' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Automatic group</a>
-            {% endif %}
-            {% if "RECOMMENDED" in strategies %}
-                <a class="btn btn-outline-secondary" href="{% url 'assignments:recommended-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Recommended allocation</a>
-            {% endif %}
-            {% if "MANUAL" in strategies %}
-                <a class="btn btn-outline-secondary" href="{% url 'assignments:manual-allocation-prepare' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}">Manual allocation</a>
-            {% endif %}
-            </div>
-        </details>
+        {% if can_allocate %}
+            <a class="btn btn-primary" href="{% url 'assignments:allocation-new' %}{% if entry_building %}?building_id={{ entry_building.pk }}{% endif %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New allocation</a>
         {% endif %}
     </header>
     <nav class="nav nav-tabs mb-3" aria-label="Allocation scope">

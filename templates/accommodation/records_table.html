@@ -38,7 +38,7 @@
                             <td>{{ record.timezone|timezone_offset }}</td>
                         {% elif route == "building" %}
                             <td>{% if can_view_campuses %}<a href="{% url 'accommodation:campus-detail' record.campus_id %}">{{ record.campus.name }}</a>{% else %}{{ record.campus.name }}{% endif %}</td>
-                            <td>{{ record.get_gender_policy_display }}<div class="small text-muted">{{ record.get_student_population_display }} · {{ record.get_allocation_strategy_display }}</div></td>
+                            <td>{{ record.get_gender_policy_display }}<div class="small text-muted">{{ record.get_student_population_display }}</div></td>
                             <td class="text-end">{{ record.physical_bed_count }}</td>
                         {% elif route == "floor" %}
                             <td><a href="{% url 'accommodation:building-detail' record.building_id %}">{{ record.building.name }}</a><div class="small text-muted">{{ record.building.campus.name }} · {{ record.building.code }}</div></td>

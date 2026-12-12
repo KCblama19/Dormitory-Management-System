@@ -3,10 +3,11 @@ from datetime import date, datetime
 from apps.core.db.locking import get_locked_instance
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.accommodations.models import Campus
+from apps.accommodations.models import Building, Campus
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
@@ -15,6 +16,7 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 
 class CampusAssignmentService:
@@ -32,6 +34,7 @@ class CampusAssignmentService:
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_campus_timezone: str | None = None,
+        building: Building | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
         if not AcademicPolicy.can_create_campus_assignment(actor):
@@ -58,15 +61,11 @@ class CampusAssignmentService:
                 "Validate the actual arrival information again."
             )
 
-        assignments = (
-            StudentAssignCampus.objects.
-            for_student(student).
-            for_academic_year(academic_year)
-        )
-        if assignments.active().exists():
-            raise ConflictError("This student already has an active campus assignment for this year.")
+        assignments = StudentAssignCampus.objects.for_student(student).filter(history_decision__isnull=True)
+        if assignments.filter(Q(end_date__isnull=True) | Q(end_date__gt=start_date)).exists():
+            raise ConflictError("This student already has a campus assignment covering the requested period.")
 
-        return CampusAssignmentService._save(
+        placement = CampusAssignmentService._save(
             StudentAssignCampus(
                 student=student,
                 campus=campus,
@@ -76,6 +75,11 @@ class CampusAssignmentService:
                 reason=reason.strip(),
             )
         )
+        if building is not None:
+            BuildingPlacementService.authorize(
+                actor=actor, student=student, building=building, start_date=start_date, reason=reason,
+            )
+        return placement
 
     @staticmethod
     @transaction.atomic
@@ -109,20 +113,31 @@ class CampusAssignmentService:
         # Serialize all placement operations for this student.
         CampusAssignmentService._lock_student(student.pk)
 
-        current = (
+        # Lock the authoritative active campus placements.
+        # Never select an arbitrary record when legacy history
+        # contains multiple unresolved placements.
+        candidates = list(
             StudentAssignCampus.objects
             .for_student(student)
-            .for_academic_year(academic_year)
+            .filter(history_decision__isnull=True)
             .active()
-            .select_for_update()
-            .first()
+            .select_for_update(of=("self",))
+            .order_by("pk")[:2]
         )
 
-        if current is None:
+        if not candidates:
             raise ConflictError(
                 "This student no longer has an active "
-                "campus assignment for this year."
+                "campus placement."
             )
+
+        if len(candidates) > 1:
+            raise ConflictError(
+                "The student has conflicting campus placements. "
+                "Resolve the institutional history before transferring."
+            )
+
+        current = candidates[0]
 
         if not AcademicPolicy.can_transfer_campus_assignment(
             actor,
@@ -198,6 +213,7 @@ class CampusAssignmentService:
         )
 
         current.end_date = start_date
+        CampusAssignmentService._check_building_end(current, start_date)
 
         CampusAssignmentService._save(
             current,
@@ -274,6 +290,7 @@ class CampusAssignmentService:
         )
 
         assignment.end_date = end_date
+        CampusAssignmentService._check_building_end(assignment, end_date)
 
         # Retain the original reason unless the caller explicitly
         # supplies a replacement.
@@ -445,13 +462,52 @@ class CampusAssignmentService:
             raise NotFoundError("This student no longer exists.") from exc
 
     @staticmethod
+    def _check_building_end(
+        assignment: StudentAssignCampus,
+        day: date,
+    ) -> None:
+        """
+        Prevent a campus placement from ending while a building
+        authorization extends beyond the proposed termination date.
+
+        The administrator must explicitly resolve the building
+        placement first. This operation never releases a bed or
+        modifies a physical accommodation assignment.
+        """
+        from apps.assignments.services.commitment_queries import placement_commitments
+
+        if any(records.exists() for records in placement_commitments(assignment.student).values()):
+            raise ConflictError(
+                "Resolve the open housing records on the student's building placements page, "
+                "or use a coordinated transfer from the occupied assignment."
+            )
+
+        conflicting_placements = (
+            assignment.building_placements
+            .filter(
+                Q(end_date__isnull=True)
+                | Q(end_date__gt=day)
+            )
+        )
+
+        if conflicting_placements.exists():
+            raise ConflictError(
+                "A building authorization extends beyond the "
+                "proposed campus end date. End or change the "
+                "building placement before continuing."
+            )
+
+    @staticmethod
     def _lock_assignment(assignment: StudentAssignCampus) -> StudentAssignCampus:
         """Lock the student before locking and reloading the campus assignment."""
         CampusAssignmentService._lock_student(assignment.student_id)
         try:
-            return StudentAssignCampus.objects.select_for_update().get(
+            locked = StudentAssignCampus.objects.select_for_update().get(
                 pk=assignment.pk, student_id=assignment.student_id
             )
+            if locked.history_decision_id:
+                raise ConflictError("This annual record has been reviewed. Open its continuous source to make changes.")
+            return locked
         except StudentAssignCampus.DoesNotExist as exc:
             raise NotFoundError("This campus assignment no longer exists.") from exc
 
@@ -459,7 +515,12 @@ class CampusAssignmentService:
     def _save(
         assignment: StudentAssignCampus, fields: tuple[str, ...] = ()
     ) -> StudentAssignCampus:
-        """Validate the assignment and report a concurrent active-placement conflict."""
+        """
+        Validate and persist a campus placement.
+
+        Translate concurrent interval conflicts into a domain error
+        without concealing unrelated database integrity failures.
+        """
         try:
             assignment.full_clean()
             assignment.save(update_fields=(*fields, "updated_at") if fields else None)
@@ -467,12 +528,15 @@ class CampusAssignmentService:
             raise ValidationError(exc.message_dict) from exc
         except IntegrityError as exc:
             diagnostics = getattr(exc.__cause__, "diag", None)
+
             if getattr(diagnostics, "constraint_name", None) == (
-                "one_active_campus_per_student_per_year"
+                "no_overlapping_campus_assignment"
             ):
                 raise ConflictError(
-                    "This student already has an active campus assignment for this year."
+                    "The requested campus placement overlaps "
+                    "an existing institutional placement."
                 ) from exc
+
             raise
 
         return assignment

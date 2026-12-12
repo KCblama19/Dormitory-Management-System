@@ -1,4 +1,3 @@
-
 """Integration tests for the read-only student profile workspace."""
 
 from datetime import date, datetime, timezone as datetime_timezone
@@ -29,6 +28,10 @@ from apps.profiles.student.models.major import Major
 from apps.profiles.student.models.program import Program
 from apps.profiles.views.student.student_views import StudentDetailView
 
+from apps.accommodations.tests import make_hierarchy
+from apps.profiles.student.services.building_placement_service import (
+    BuildingPlacementService,
+)
 from apps.accommodations.models import Campus
 from apps.core.templatetags.workspace_tags import format_campus_arrival
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
@@ -561,8 +564,11 @@ class StudentDetailTests(TestCase):
         self.assertIsNone(program.major_id)
         self.assertIsNone(enrollment.year_of_study)
 
-    def test_previous_active_enrollment_is_not_current(self):
-
+    def test_previous_active_enrollment_remains_current(self):
+        """
+        An active primary enrollment remains effective even when
+        its original academic year is no longer current or active.
+        """
         program, _, _, previous_year = (
             self.create_academic_records()
         )
@@ -577,18 +583,33 @@ class StudentDetailTests(TestCase):
 
         response = self.client.get(self.detail_url)
 
-        self.assertIsNone(
-            response.context["current_enrollment"]
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["current_enrollment"],
+            enrollment,
         )
 
-        self.assertContains(
-            response,
-            "No current primary enrollment",
+        self.assertContains(response, program.name)
+
+        self.assertEqual(
+            list(response.context["enrollment_page"]),
+            [enrollment],
         )
 
-        records = list(response.context["enrollment_page"])
+        enrollment.refresh_from_db()
 
-        self.assertEqual(records, [enrollment])
+        self.assertEqual(
+            enrollment.enrollment_status,
+            StudentEnrollment.EnrollmentStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            enrollment.academic_year,
+            previous_year,
+        )
+
+        self.assertIsNone(enrollment.end_date)
 
     def test_deactivated_program_remains_visible_in_academic_record(self):
 
@@ -997,9 +1018,14 @@ class StudentDetailTests(TestCase):
         self.assertContains(response, "Current campus placement")
 
 
-    def test_previous_active_placement_is_not_current(self):
-
-        _, _, _, previous_year = self.create_academic_records()
+    def test_previous_active_placement_remains_current(self):
+        """
+        An effective campus placement must survive academic-year
+        changes until an authorized operation ends or transfers it.
+        """
+        _, _, _, previous_year = (
+            self.create_academic_records()
+        )
 
         campus, _ = self.create_campuses()
 
@@ -1012,8 +1038,11 @@ class StudentDetailTests(TestCase):
 
         response = self.client.get(self.detail_url)
 
-        self.assertIsNone(
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
             response.context["current_campus_assignment"],
+            placement,
         )
 
         self.assertEqual(
@@ -1021,10 +1050,21 @@ class StudentDetailTests(TestCase):
             [placement],
         )
 
-        self.assertContains(
-            response,
-            "No current campus placement",
+        self.assertContains(response, campus.name)
+
+        placement.refresh_from_db()
+
+        self.assertEqual(
+            placement.status,
+            StudentAssignCampus.AssignmentStatus.ACTIVE,
         )
+
+        self.assertEqual(
+            placement.academic_year,
+            previous_year,
+        )
+
+        self.assertIsNone(placement.end_date)
 
 
     def test_inactive_campus_does_not_erase_existing_placement(self):
@@ -1370,12 +1410,17 @@ class StudentDetailTests(TestCase):
         self.assertNotContains(response, raw_password)
         self.assertNotContains(response, user.password)
 
- 
-    def test_profile_readiness_identifies_missing_academic_records(self):
 
+    def test_profile_readiness_identifies_missing_placements(self):
+        """
+        Missing institutional placements prevent basic housing
+        readiness independently of academic enrollment.
+        """
         self.client.force_login(self.admin)
 
         response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
 
         readiness = response.context["profile_readiness"]
 
@@ -1390,7 +1435,7 @@ class StudentDetailTests(TestCase):
                 "account": True,
                 "admission": True,
                 "eligibility": True,
-                "enrollment": False,
+                "building": False,
                 "campus": False,
             },
         )
@@ -1400,42 +1445,113 @@ class StudentDetailTests(TestCase):
         self.assertEqual(readiness["percentage"], 60)
         self.assertFalse(readiness["all_satisfied"])
 
-    def test_incomplete_profile_offers_authorized_academic_next_steps(self):
-        self.student.admission_status = Student.AdmissionStatus.PENDING
-        self.student.eligibility_status = Student.EligibilityStatus.PENDING
-        self.student.save(update_fields=["admission_status", "eligibility_status"])
-        actions = {
-            "enrollment": reverse(
-                "profiles:student-enrollment-create", args=[self.student.pk]
-            ),
-            "campus": reverse(
-                "profiles:student-campus-assignment-create", args=[self.student.pk]
-            ),
-        }
+    def test_incomplete_profile_offers_authorized_placement_actions(self):
+        """
+        Administrators receive permitted placement actions.
+        Students receive information without administrative access.
+        """
+        self.student.admission_status = (
+            Student.AdmissionStatus.PENDING
+        )
+
+        self.student.eligibility_status = (
+            Student.EligibilityStatus.PENDING
+        )
+
+        self.student.save(
+            update_fields=[
+                "admission_status",
+                "eligibility_status",
+            ],
+        )
+
+        campus_url = reverse(
+            "profiles:student-campus-assignment-create",
+            args=[self.student.pk],
+        )
+
+        building_url = reverse(
+            "profiles:student-building-placements",
+            args=[self.student.pk],
+        )
 
         self.client.force_login(self.admin)
+
         response = self.client.get(self.detail_url)
+
         checks = {
             check["key"]: check
-            for check in response.context["profile_readiness"]["checks"]
+            for check in response.context[
+                "profile_readiness"
+            ]["checks"]
         }
-        self.assertEqual(checks["admission"]["review_url"], "#admission-management")
-        self.assertEqual(checks["eligibility"]["review_url"], "#eligibility-management")
-        for key, url in actions.items():
-            with self.subTest(admin_action=key):
-                self.assertEqual(checks[key]["review_url"], url)
-                self.assertEqual(self.client.get(url).status_code, 200)
+
+        self.assertEqual(
+            checks["admission"]["review_url"],
+            "#admission-management",
+        )
+
+        self.assertEqual(
+            checks["eligibility"]["review_url"],
+            "#eligibility-management",
+        )
+
+        self.assertEqual(
+            checks["campus"]["review_url"],
+            campus_url,
+        )
+
+        # Campus placement must be established before readiness
+        # offers a direct building authorization action.
+        self.assertEqual(
+            checks["building"]["review_url"],
+            "#campus-information",
+        )
+
+        self.assertNotIn("enrollment", checks)
+
+        self.assertEqual(
+            self.client.get(campus_url).status_code,
+            200,
+        )
 
         self.client.force_login(self.student.user)
+
         response = self.client.get(self.detail_url)
-        for anchor in ("academic-information", "campus-information"):
-            self.assertContains(response, f'href="#{anchor}"', count=2)
-            self.assertContains(response, f'id="{anchor}"')
-        self.assertContains(response, "Contact your housing administrator for help.")
-        for key, url in actions.items():
-            with self.subTest(student_action=key):
-                self.assertNotContains(response, f'href="{url}"')
-                self.assertEqual(self.client.get(url).status_code, 403)
+
+        student_checks = {
+            check["key"]: check
+            for check in response.context[
+                "profile_readiness"
+            ]["checks"]
+        }
+
+        self.assertEqual(
+            student_checks["campus"]["review_url"],
+            "#campus-information",
+        )
+
+        self.assertEqual(
+            student_checks["building"]["review_url"],
+            "#campus-information",
+        )
+
+        self.assertContains(
+            response,
+            "Contact your housing administrator for help.",
+        )
+
+        for url in (campus_url, building_url):
+            with self.subTest(url=url):
+                self.assertNotContains(
+                    response,
+                    f'href="{url}"',
+                )
+
+                self.assertEqual(
+                    self.client.get(url).status_code,
+                    403,
+                )
 
     def test_current_enrollment_link_opens_for_admin_and_owner_only(self):
         program, _, year, _ = self.create_academic_records()
@@ -1459,25 +1575,21 @@ class StudentDetailTests(TestCase):
 
 
     def test_profile_readiness_satisfies_all_current_record_checks(self):
+        """
+        Housing readiness requires effective institutional placement,
+        but does not require an academic enrollment.
+        """
+        _, _, year, _ = self.create_academic_records()
 
-        program, _, year, _ = self.create_academic_records()
-
-        campus, _ = self.create_campuses()
-
-        self.create_enrollment(
-            program=program,
-            academic_year=year,
-            year_of_study=4,
-        )
-
-        self.create_placement(
-            campus=campus,
+        placement = self.create_authorized_building_placement(
             academic_year=year,
         )
 
         self.client.force_login(self.admin)
 
         response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
 
         readiness = response.context["profile_readiness"]
 
@@ -1486,10 +1598,23 @@ class StudentDetailTests(TestCase):
         self.assertEqual(readiness["percentage"], 100)
         self.assertTrue(readiness["all_satisfied"])
 
+        self.assertEqual(
+            response.context["current_building_placement"],
+            placement,
+        )
+
+        # Academic enrollment is not a housing prerequisite.
+        self.assertFalse(self.student.enrollments.exists())
+
+        self.assertContains(
+            response,
+            placement.building.name,
+        )
+
         self.assertContains(response, "Checks satisfied")
 
-        # A completed profile must not be presented as
-        # authorization to perform an accommodation operation.
+        # Readiness does not replace authoritative validation
+        # when an actual accommodation operation is attempted.
         self.assertContains(
             response,
             "They do not authorize accommodation",
@@ -1528,53 +1653,51 @@ class StudentDetailTests(TestCase):
 
 
     def test_profile_readiness_does_not_execute_additional_queries(self):
-
-        # Load the profile and its account before measuring queries,
-        # just as StudentObjectMixin does for the actual request.
+        """
+        Readiness calculation must reuse the institutional records
+        loaded by the profile view.
+        """
         student = Student.objects.with_user().get(
             pk=self.student.pk,
         )
 
-        current_enrollment = student.current_enrollment
-
         current_campus_assignment = (
             student.current_campus_assignment
+        )
+
+        current_building_placement = (
+            student.current_building_placement
         )
 
         view = StudentDetailView()
         view.object = student
 
         with self.assertNumQueries(0):
-
             readiness = view.get_profile_readiness(
-                current_enrollment=current_enrollment,
-                current_campus_assignment=current_campus_assignment,
+                current_campus_assignment=(
+                    current_campus_assignment
+                ),
+                current_building_placement=(
+                    current_building_placement
+                ),
             )
 
         self.assertEqual(readiness["passed_count"], 3)
-  
+
     def test_unclaimed_account_does_not_change_profile_readiness(self):
         """
         Account claiming is required for student authentication,
         but is not a universal administrative allocation requirement.
         """
+        _, _, year, _ = self.create_academic_records()
 
-        program, _, year, _ = self.create_academic_records()
-        campus, _ = self.create_campuses()
-
-        self.create_enrollment(
-            program=program,
-            academic_year=year,
-            year_of_study=4,
-        )
-
-        self.create_placement(
-            campus=campus,
+        self.create_authorized_building_placement(
             academic_year=year,
         )
 
         user = self.student.user
         user.is_claimed = False
+
         user.save(update_fields=["is_claimed"])
 
         self.client.force_login(self.admin)
@@ -1598,26 +1721,22 @@ class StudentDetailTests(TestCase):
             "They do not authorize accommodation",
         )
 
-    def test_historical_records_do_not_satisfy_current_profile_checks(self):
+    def test_continuous_records_from_previous_year_satisfy_readiness(self):
         """
-        Active records from a previous academic year must not
-        satisfy the current enrollment and campus profile checks.
+        Effective institutional relationships remain valid even when
+        their original academic year is no longer current.
         """
-
         program, _, _, previous_year = (
             self.create_academic_records()
         )
 
-        campus, _ = self.create_campuses()
-
-        self.create_enrollment(
+        enrollment = self.create_enrollment(
             program=program,
             academic_year=previous_year,
             year_of_study=3,
         )
 
-        self.create_placement(
-            campus=campus,
+        placement = self.create_authorized_building_placement(
             academic_year=previous_year,
         )
 
@@ -1625,16 +1744,30 @@ class StudentDetailTests(TestCase):
 
         response = self.client.get(self.detail_url)
 
+        self.assertEqual(response.status_code, 200)
+
+        readiness = response.context["profile_readiness"]
+
         checks = {
             check["key"]: check["passed"]
-            for check in response.context["profile_readiness"]["checks"]
+            for check in readiness["checks"]
         }
 
-        self.assertFalse(checks["enrollment"])
-        self.assertFalse(checks["campus"])
+        self.assertTrue(checks["campus"])
+        self.assertTrue(checks["building"])
+        self.assertNotIn("enrollment", checks)
+        self.assertTrue(readiness["all_satisfied"])
 
-        # Historical records must still be visible in the
-        # corresponding history sections.
+        self.assertEqual(
+            response.context["current_enrollment"],
+            enrollment,
+        )
+
+        self.assertEqual(
+            response.context["current_building_placement"],
+            placement,
+        )
+
         self.assertEqual(
             response.context["enrollment_page"].paginator.count,
             1,
@@ -1644,7 +1777,6 @@ class StudentDetailTests(TestCase):
             response.context["campus_page"].paginator.count,
             1,
         )
-
 
     # ---------------------------------------------------------
     # PROFILE EDITING AND SELF-SERVICE
@@ -3363,4 +3495,27 @@ class StudentDetailTests(TestCase):
 
         self.assertFalse(
             User.objects.filter(pk=user_pk).exists()
+        )
+
+    def create_authorized_building_placement(self, academic_year):
+        """
+        Create an effective campus and building relationship
+        through the existing institutional placement workflow.
+
+        This fixture does not create an enrollment, booking,
+        reservation, or physical accommodation assignment.
+        """
+        building = make_hierarchy().building
+
+        self.create_placement(
+            campus=building.campus,
+            academic_year=academic_year,
+        )
+
+        return BuildingPlacementService.authorize(
+            actor=self.admin,
+            student=self.student,
+            building=building,
+            start_date=academic_year.start_date,
+            reason="Authorized student housing",
         )

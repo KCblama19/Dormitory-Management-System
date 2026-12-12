@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -8,7 +9,15 @@ from apps.profiles.student.models.program import Program
 
 
 class StudentEnrollment(TimeStampModel):
-    """Record a student's program and academic status for an academic year."""
+    """
+    Record a student's continuous participation in an academic program.
+
+    The academic year identifies the original enrollment cohort rather
+    than determining when the enrollment expires.
+
+    Academic progression is recorded separately. An enrollment remains
+    effective until an authorized lifecycle operation changes its status.
+    """
 
     class EnrollmentStatus(models.TextChoices):
         ACTIVE = "ACTIVE", _("Active")
@@ -58,6 +67,11 @@ class StudentEnrollment(TimeStampModel):
         _("Expected graduation date"), blank=True, null=True
     )
 
+    history_decision = models.OneToOneField(
+        "profiles.AcademicHistoryReview", on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name="+",
+    )
+
     objects = EnrollmentQuerySet.as_manager()
 
     class Meta:
@@ -67,9 +81,9 @@ class StudentEnrollment(TimeStampModel):
         verbose_name_plural = _("Student Enrollments")
         constraints = [
             models.UniqueConstraint(
-                fields=["student", "academic_year"],
-                condition=models.Q(enrollment_status="ACTIVE", is_primary=True),
-                name="one_primary_active_enrollment_per_year",
+                fields=["student"],
+                condition=models.Q(enrollment_status="ACTIVE", is_primary=True, history_decision__isnull=True),
+                name="one_continuous_primary_enrollment",
             ),
             models.CheckConstraint(
                 condition=models.Q(year_of_study__gte=1),
@@ -172,3 +186,28 @@ class StudentEnrollment(TimeStampModel):
 
     def __str__(self) -> str:
         return f"{self.student.student_id} | {self.program.code} | {self.academic_year}"
+
+
+class EnrollmentProgression(models.Model):
+    enrollment = models.ForeignKey(StudentEnrollment, on_delete=models.PROTECT, related_name="progressions")
+    academic_year = models.ForeignKey("profiles.AcademicYear", on_delete=models.PROTECT)
+    effective_date = models.DateField()
+    previous_year_of_study = models.PositiveSmallIntegerField(null=True)
+    year_of_study = models.PositiveSmallIntegerField(null=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "profiles"
+        constraints = [models.UniqueConstraint(fields=["enrollment", "effective_date"], name="unique_progression_date")]
+
+
+class EnrollmentProgramChange(models.Model):
+    enrollment = models.ForeignKey(StudentEnrollment, on_delete=models.PROTECT, related_name="program_changes")
+    previous_program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="+")
+    program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="+")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "profiles"

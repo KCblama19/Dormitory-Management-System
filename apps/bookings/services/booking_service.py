@@ -21,7 +21,7 @@ from apps.assignments.services.allocation_service import (
     AllocationService,
     _lock_allocation_context,
     _require_operational_building,
-    _select_beds,
+    _prepare_manual_beds,
     _validate_members,
 )
 from apps.assignments.services.assignment_service import _campus_local_date
@@ -40,7 +40,6 @@ from apps.core.db.locking import get_locked_instance
 
 # POLICIES
 from apps.core.policies.booking_policy import BookingPolicy
-from apps.assignments.models import AllocationRequest, AllocationRequestMember
 from apps.core.policies.allocation_policy import AllocationPolicy
 
 
@@ -51,7 +50,7 @@ class BookingService:
     
     @staticmethod
     @transaction.atomic
-    def submit_solo(*, actor, room_id, period_id, planned_check_in):
+    def submit_solo(*, actor, room_id, period_id, planned_check_in, bed_id):
         """Submit a one-student booking and hold one bed in the chosen room."""
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
@@ -92,14 +91,9 @@ class BookingService:
             planned_check_in,
             allow_partial=False,
         )
-        selected_beds = _select_beds(
-            building,
-            students_by_gender,
-            group_size=1,
-            allow_partial=False,
-            room_id=room_id,
-        )
-        bed = selected_beds[student.pk]
+        bed = _lock_exact_beds(
+            building, room_id, {student.pk: bed_id}, students_by_gender,
+        )[student.pk]
 
         # Check the campus date and booking cutoff after any lock wait.
         submitted_at = timezone.now()
@@ -124,6 +118,7 @@ class BookingService:
         participant = BookingParticipant.objects.create(
             booking=booking,
             student=student,
+            selected_bed=bed,
         )
         BookingHold.objects.create(
             participant=participant,
@@ -155,6 +150,8 @@ class BookingService:
             raise ConflictError("Use the group allocation workflow for this booking.")
     
         if booking.status == BookingRequest.Status.APPROVED:
+            if booking.closed_at is None:
+                raise ConflictError("This legacy approval requires explicit reconciliation.")
             return booking
     
         if booking.closed_at is not None and booking.status in (
@@ -215,8 +212,9 @@ class BookingService:
         except BookingHold.DoesNotExist as exc:
             raise ConflictError("This booking no longer has an open hold.") from exc
     
+        _require_reviewed_holds(booking, {student.pk: hold.bed_id})
         gender = next(iter(students_by_gender))
-        allocation = AllocationService._start_locked_booking_allocation(
+        AllocationService._fulfill_locked_booking(
             actor=actor,
             booking=booking,
             students=[student],
@@ -236,14 +234,13 @@ class BookingService:
         booking.decision_notes = decision_notes.strip()
         fields = ["status", "decided_by", "decided_at", "decision_notes"]
     
-        if allocation.allocation_strategy == AllocationRequest.AllocationStrategy.AUTOMATIC:
-            hold.closed_at = now
-            hold.closure_reason = BookingHold.ClosureReason.CONSUMED
-            hold.save(update_fields=["closed_at", "closure_reason"])
+        hold.closed_at = now
+        hold.closure_reason = BookingHold.ClosureReason.CONSUMED
+        hold.save(update_fields=["closed_at", "closure_reason"])
     
-            booking.closed_at = now
-            booking.closure_reason = "Reservation created."
-            fields.extend(["closed_at", "closure_reason"])
+        booking.closed_at = now
+        booking.closure_reason = "Reservation created."
+        fields.extend(["closed_at", "closure_reason"])
     
         booking.save(update_fields=fields)
         return booking    
@@ -309,11 +306,26 @@ class BookingService:
     
     @staticmethod
     @transaction.atomic
+    def cancel_legacy_booking(*, actor, booking_id, reason):
+        booking, _, building = _lock_booking_context(booking_id)
+        if not BookingPolicy.can_review_booking(actor, building):
+            raise PermissionDenied("You cannot reconcile bookings for this building.")
+        if booking.participants.filter(selected_bed__isnull=False).exists():
+            raise ConflictError("This booking has a reviewed bed selection.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValidationError("Enter a reason for cancelling the legacy booking.")
+        # Preserve the earlier approval and record the resolution separately.
+        return _close_reviewable_booking(
+            booking, status=BookingRequest.Status.CANCELLED, reason=reason,
+        )
+
+    @staticmethod
+    @transaction.atomic
     def prepare_solo_allocation(*, actor, booking_id, selected_bed_id=None):
         """Prepare the held bed for a Recommended or Manual allocation."""
         booking, student, building = _lock_solo_booking(booking_id)
 
-        if not BookingPolicy.works_in_building(actor, building):
+        if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to prepare allocations for this building."
             )
@@ -329,6 +341,12 @@ class BookingService:
 
         if booking.expires_at <= timezone.now():
             raise ConflictError("The booking hold has expired.")
+
+        if (
+            booking.decided_at is None or booking.decided_by_id is None
+            or booking.participants.filter(selected_bed__isnull=False).exists()
+        ):
+            raise ConflictError("Only unresolved legacy bookings with a recorded approval can be reconciled.")
 
         allocation = _lock_booking_allocation(booking, building)
         strategies = AllocationRequest.AllocationStrategy
@@ -381,6 +399,12 @@ class BookingService:
         
         if booking.status != BookingRequest.Status.APPROVED:
             raise ConflictError("This booking is no longer awaiting allocation.")
+
+        if (
+            booking.decided_at is None or booking.decided_by_id is None
+            or booking.participants.filter(selected_bed__isnull=False).exists()
+        ):
+            raise ConflictError("Only unresolved legacy bookings with a recorded approval can be reconciled.")
 
         allocation = _lock_booking_allocation(booking, building)
         strategies = AllocationRequest.AllocationStrategy
@@ -469,7 +493,7 @@ class BookingService:
     @staticmethod
     @transaction.atomic
     def submit_group(
-        *, actor, group_id, room_id, period_id, planned_check_in, expected_student_ids=None,
+        *, actor, group_id, room_id, period_id, planned_check_in, expected_student_ids, beds_by_student,
     ):
         """Submit a roommate application and snapshot the students who must consent."""
         if not BookingPolicy.is_student_account(actor):
@@ -492,36 +516,19 @@ class BookingService:
         except Room.DoesNotExist as exc:
             raise NotFoundError("The selected room was not found.") from exc
 
+        reviewed_ids = sorted(expected_student_ids)
+        if applicant_id not in reviewed_ids or len(reviewed_ids) < 2:
+            raise ValidationError("Review the complete roommate roster.")
         students, university, campus, building = _lock_allocation_context(
-            [applicant_id],
-            reference.floor.building_id,
+            reviewed_ids, reference.floor.building_id,
         )
-        applicant = students[0]
+        applicant = next(student for student in students if student.pk == applicant_id)
         if applicant.user_id != actor.pk:
             raise PermissionDenied("You can only submit as your own student profile.")
 
         _require_operational_building(university, campus, building)
-        _validate_members(
-            students,
-            campus,
-            building,
-            planned_check_in,
-            allow_partial=False,
-        )
-
-        try:
-            floor = get_locked_instance(Floor, reference.floor_id, mode="shared")
-            room = get_locked_instance(Room, reference.pk, mode="shared")
-        except ObjectDoesNotExist as exc:
-            raise NotFoundError("The selected room was not found.") from exc
-
-        if (
-            floor.building_id != building.pk
-            or room.floor_id != floor.pk
-            or floor.status != Floor.FloorStatus.ACTIVE
-            or floor.is_restricted
-        ):
-            raise ConflictError("The selected room is no longer open for booking.")
+        genders = _validate_members(students, campus, building, planned_check_in, allow_partial=False)
+        selected_beds = _lock_exact_beds(building, room_id, beds_by_student, genders)
 
         # Roster writers must lock this row before changing memberships.
         try:
@@ -543,7 +550,7 @@ class BookingService:
                 "student_id", flat=True
             )
         )
-        if expected_student_ids is not None and student_ids != sorted(expected_student_ids):
+        if student_ids != reviewed_ids:
             raise ConflictError("The roommate roster changed. Review the current roster and try again.")
         if applicant.pk not in student_ids or len(student_ids) < 2:
             raise ValidationError(
@@ -563,7 +570,7 @@ class BookingService:
         booking = BookingRequest.objects.create(
             applicant=applicant,
             roommate_group=group,
-            room=room,
+            room_id=room_id,
             period=period,
             planned_check_in=planned_check_in,
             status=BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
@@ -577,6 +584,7 @@ class BookingService:
                 BookingParticipant(
                     booking=booking,
                     student_id=student_id,
+                    selected_bed=selected_beds[student_id],
                     consent_status=(
                         consent.ACCEPTED if student_id == applicant.pk else consent.PENDING
                     ),
@@ -662,7 +670,10 @@ class BookingService:
         )
 
         selected_beds = {}
+        selection_error = None
         if accept and booking.expires_at > timezone.now():
+            if any(other.selected_bed_id is None for other in participants.values()):
+                raise ConflictError("This legacy invitation needs a new booking with a reviewed bed for each roommate.")
             _require_operational_building(university, campus, building)
 
             # Each acceptance checks the responder's commitments. The final
@@ -678,13 +689,15 @@ class BookingService:
             )
 
             if final_acceptance:
-                selected_beds = _select_beds(
-                    building,
-                    genders,
-                    group_size=len(students),
-                    allow_partial=False,
-                    room_id=booking.room_id,
-                )
+                try:
+                    selected_beds = _lock_exact_beds(
+                        building, booking.room_id,
+                        {pk: other.selected_bed_id for pk, other in participants.items()},
+                        genders,
+                    )
+                except (ValidationError, ConflictError) as exc:
+                    selection_error = exc.message
+                    booking, _, _ = _lock_booking_context(booking.pk)
 
         # Take the workflow row lock after any room and bed locks.
         booking = get_locked_instance(BookingRequest, booking.pk, mode="exclusive")
@@ -695,6 +708,13 @@ class BookingService:
                 booking,
                 status=status.EXPIRED,
                 reason="The roommate confirmation deadline passed.",
+                now=responded_at,
+            )
+
+        if selection_error:
+            return _release_booking(
+                booking, status=status.INVALIDATED,
+                reason=f"{selection_error} Submit a new booking for another bed selection.",
                 now=responded_at,
             )
 
@@ -726,6 +746,7 @@ class BookingService:
                     BookingHold(
                         participant=participants[student_id],
                         bed=bed,
+                        acquired_at=responded_at,
                     )
                     for student_id, bed in selected_beds.items()
                 ]
@@ -760,6 +781,8 @@ class BookingService:
 
         status = BookingRequest.Status
         if booking.status == status.APPROVED:
+            if booking.closed_at is None:
+                raise ConflictError("This legacy approval requires explicit reconciliation.")
             return booking
         
         if booking.closed_at is not None and booking.status in (
@@ -834,7 +857,10 @@ class BookingService:
         if len(holds) != len(students) or beds_by_student.keys() != student_ids:
             raise ConflictError("The group no longer has one open hold per roommate.")
 
-        allocation = AllocationService._start_locked_booking_allocation(
+        _require_reviewed_holds(
+            booking, {student_id: bed.pk for student_id, bed in beds_by_student.items()},
+        )
+        AllocationService._fulfill_locked_booking(
             actor=actor,
             booking=booking,
             students=students,
@@ -848,21 +874,19 @@ class BookingService:
             grace_period_days=grace_period_days,
         )
 
-        # Deferred strategies keep every hold until the proposal is confirmed.
         booking.status = status.APPROVED
         booking.decided_by = actor
         booking.decided_at = now
         booking.decision_notes = decision_notes.strip()
         fields = ["status", "decided_by", "decided_at", "decision_notes"]
 
-        if allocation.allocation_strategy == AllocationRequest.AllocationStrategy.AUTOMATIC:
-            open_holds.update(
-                closed_at=now,
-                closure_reason=BookingHold.ClosureReason.CONSUMED,
-            )
-            booking.closed_at = now
-            booking.closure_reason = "Group reservations created."
-            fields.extend(["closed_at", "closure_reason"])
+        open_holds.update(
+            closed_at=now,
+            closure_reason=BookingHold.ClosureReason.CONSUMED,
+        )
+        booking.closed_at = now
+        booking.closure_reason = "Group reservations created."
+        fields.extend(["closed_at", "closure_reason"])
 
         booking.save(update_fields=fields)
         return booking
@@ -891,6 +915,12 @@ class BookingService:
 
         if booking.status != status.APPROVED:
             raise ConflictError("This group booking is no longer awaiting allocation.")
+
+        if (
+            booking.decided_at is None or booking.decided_by_id is None
+            or booking.participants.filter(selected_bed__isnull=False).exists()
+        ):
+            raise ConflictError("Only unresolved legacy bookings with a recorded approval can be reconciled.")
 
         allocation = _lock_booking_allocation(booking, building)
         strategies = AllocationRequest.AllocationStrategy
@@ -998,6 +1028,26 @@ class BookingService:
         booking.save(update_fields=["closed_at", "closure_reason"])
         return booking   
     
+def _lock_exact_beds(building, room_id, selection, genders):
+    # Roll back failed inventory locks before a caller closes the booking.
+    with transaction.atomic():
+        beds = _prepare_manual_beds(building, selection, genders, allow_partial=False)
+        if any(bed.room_id != room_id for bed in beds.values()):
+            raise ValidationError("Every selected bed must belong to the selected room.")
+        return beds
+
+
+def _require_reviewed_holds(booking, held_ids):
+    participants = booking.participants.all()
+    reviewed = dict(participants.values_list("student_id", "selected_bed_id"))
+    if not reviewed or None in reviewed.values():
+        raise ConflictError("This legacy booking requires a new bed selection or explicit rejection.")
+    if participants.exclude(consent_status=BookingParticipant.ConsentStatus.ACCEPTED).exists():
+        raise ConflictError("Every participant must accept the selected bed before approval.")
+    if reviewed != held_ids:
+        raise ConflictError("The open holds do not match the reviewed bed selection.")
+
+
 def _lock_booking_context(booking_id):
     """Lock the applicant, accommodation path, held beds, and booking."""
     try:

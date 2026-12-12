@@ -5,6 +5,7 @@ from django.utils import timezone
 
 # MODELS
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.academic_year import AcademicYear
 from apps.accommodations.models import Bed, Room
 from apps.bookings.models.booking_models import (
     BookingPeriod,
@@ -14,6 +15,11 @@ from apps.bookings.models.booking_models import (
 # FORMS
 from apps.core.forms import OperationForm
 
+
+
+class BedChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, bed):
+        return f"Bed {bed.position}"
 
 
 class SoloBookingForm(OperationForm):
@@ -32,10 +38,23 @@ class SoloBookingForm(OperationForm):
         widget=forms.DateInput(attrs={"type": "date"}),
     )
 
-    def __init__(self, *args, rooms, periods, **kwargs):
+    def __init__(self, *args, rooms, periods, beds, roster, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["room_id"].queryset = rooms
         self.fields["period_id"].queryset = periods
+        self.bed_fields = {}
+        for student in roster:
+            name = f"bed_{student.pk}"
+            label = f"Bed for {student.full_name}" if len(roster) > 1 else "Your bed"
+            self.fields[name] = BedChoiceField(
+                queryset=beds, label=label, empty_label="Choose a bed",
+                widget=forms.Select(attrs={"class": "form-select"}),
+            )
+            self.bed_fields[student.pk] = name
+
+    @property
+    def bed_choices(self):
+        return [self[name] for name in self.bed_fields.values()]
 
     def clean(self):
         cleaned_data = super().clean()
@@ -52,6 +71,13 @@ class SoloBookingForm(OperationForm):
                 "Select a booking period for the room's building.",
             )
 
+        selections = {
+            student_id: cleaned_data[name].pk
+            for student_id, name in self.bed_fields.items() if name in cleaned_data
+        }
+        if len(set(selections.values())) != len(selections):
+            raise forms.ValidationError("Choose a distinct bed for each roommate.")
+        cleaned_data["beds_by_student"] = selections
         return cleaned_data
 
 
@@ -120,6 +146,9 @@ class BookingAllocationConfirmationForm(OperationForm):
 class BookingPeriodForm(OperationForm):
     """Collect booking window dates in the building's campus timezone."""
 
+    academic_year = forms.ModelChoiceField(
+        label="Academic year", queryset=AcademicYear.objects.order_by("-start_date"),
+    )
     name = forms.CharField(
         label="Period name",
         max_length=BookingPeriod._meta.get_field("name").max_length,
@@ -137,9 +166,10 @@ class BookingPeriodForm(OperationForm):
         ),
     )
 
-    def __init__(self, *args, campus_zone, **kwargs):
+    def __init__(self, *args, campus_zone, classification_required=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.campus_zone = campus_zone
+        self.fields["academic_year"].required = classification_required
 
     def full_clean(self):
         # DateTimeField interprets a datetime-local value during field cleaning.
@@ -231,6 +261,8 @@ class GroupBookingForm(SoloBookingForm):
 
         if roster["group"] != group.pk:
             raise forms.ValidationError("Review the roommate roster and try again.")
+        if roster["students"] != sorted(self.bed_fields):
+            raise forms.ValidationError("The roommate roster changed. Review the current roster again.")
         data["expected_student_ids"] = roster["students"]
         return data
 

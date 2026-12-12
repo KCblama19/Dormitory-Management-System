@@ -114,6 +114,7 @@ class StudentImportRowForm(IdentityRowForm):
     expected_graduation_date = forms.DateField(required=False, input_formats=("%Y-%m-%d",))
 
     campus_id = forms.ModelChoiceField(queryset=Campus.objects.active(), required=False)
+    building_id = forms.ModelChoiceField(queryset=Building.objects.active(), required=False)
     campus_start_date = forms.DateField(required=False, input_formats=("%Y-%m-%d",))
     campus_arrival_date = CampusImportArrivalField(
         required=False,
@@ -128,6 +129,9 @@ class StudentImportRowForm(IdentityRowForm):
 
         program = data.get("program_code")
         campus = data.get("campus_id")
+        building = data.get("building_id")
+        if building and (campus is None or building.campus_id != campus.pk):
+            self.add_error("building_id", "The authorized building must belong to the selected campus.")
         academic_year = data.get("academic_year")
 
         if (program or campus) and not academic_year:
@@ -257,6 +261,7 @@ class StudentAcademicImportRowForm(forms.Form):
         required=False,
     )
 
+    building_id = forms.ModelChoiceField(queryset=Building.objects.active(), required=False)
     campus_start_date = forms.DateField(
         required=False,
         input_formats=("%Y-%m-%d",),
@@ -278,6 +283,9 @@ class StudentAcademicImportRowForm(forms.Form):
 
         program = data.get("program_code")
         campus = data.get("campus_id")
+        building = data.get("building_id")
+        if building and (campus is None or building.campus_id != campus.pk):
+            self.add_error("building_id", "The authorized building must belong to the selected campus.")
         academic_year = data.get("academic_year")
 
         if not program and not campus:

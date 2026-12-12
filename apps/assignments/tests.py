@@ -6,7 +6,8 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core.management import call_command
-from django.db import connection, connections
+from django.db import connection, connections, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,7 @@ def make_year(building):
     )
 
 
-def make_student(identifier, campus, year, *, start_date=None):
+def make_student(identifier, campus, year, *, start_date=None, building=None, actor=None):
     gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
     user = User.objects.create_student(date_of_birth=date(2003, 1, 1))
     user.is_claimed = True
@@ -55,6 +56,10 @@ def make_student(identifier, campus, year, *, start_date=None):
     StudentAssignCampus.objects.create(
         student=student, campus=campus, academic_year=year, start_date=start_date or year.start_date,
     )
+    if building is not None:
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+        BuildingPlacementService.authorize(actor=actor, student=student, building=building,
+                                          start_date=start_date or year.start_date, reason="Fixture housing placement")
     return student
 
 
@@ -81,8 +86,8 @@ class AllocationWorkflowTests(TestCase):
         cls.beds = list(cls.room.beds.order_by("position"))
         cls.year = make_year(cls.building)
         cls.day = cls.year.start_date + timedelta(days=9)
-        cls.first = make_student("TEST101", cls.campus, cls.year, start_date=cls.day)
-        cls.second = make_student("TEST102", cls.campus, cls.year)
+        cls.first = make_student("TEST101", cls.campus, cls.year, start_date=cls.day, building=cls.building, actor=cls.admin)
+        cls.second = make_student("TEST102", cls.campus, cls.year, building=cls.building, actor=cls.admin)
         other_campus = Campus.objects.create(
             university=cls.campus.university, name="Other campus", code="OTHER",
             country="LR", timezone="Africa/Monrovia",
@@ -122,11 +127,115 @@ class AllocationWorkflowTests(TestCase):
         )
         return token
 
-    def test_directory_filters_keep_member_counts_and_role_scope(self):
+    def recommendation(self, *, route="allocation-new", **extra):
+        url = allocation_url(route)
+        data = self.schedule(method="RECOMMENDED", students=[self.first.pk], **extra)
+        preview = self.client.post(url, data)
+        self.assertEqual(preview.status_code, 200)
+        return url, data, preview.context["review"]["page"]
+
+    def test_workspace_uses_all_three_methods_in_one_building(self):
+        self.client.force_login(self.staff)
+        url, data, rooms = self.recommendation()
+        token = rooms[0].options[1]["token"]
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertEqual(self.client.post(url, {**data, "action": "reserve", "recommendation": token}).status_code, 403)
+        self.assertEqual(self.client.post(url, {**data, "action": "save", "recommendation": token}).status_code, 302)
+        proposal = AllocationRequest.objects.get()
+        self.assertEqual(proposal.members.get().assigned_bed, self.beds[1])
+        self.assertFalse(Assignment.objects.exists())
+        self.approve("recommended-allocation-confirm", proposal)
+        self.assertEqual(Assignment.objects.get(student=self.first).bed, self.beds[1])
+
+        manual = self.schedule(method="MANUAL", students=[self.second.pk])
+        self.client.force_login(self.manager)
+        choose = self.client.post(url, {**manual, "choose_room": self.room.pk})
+        self.assertContains(choose, "Reserve beds")
+        self.assertEqual(self.client.post(url, {
+            **manual, "action": "reserve", "selected_room": self.room.pk,
+            f"bed_{self.second.pk}": self.beds[0].pk,
+        }).status_code, 302)
+        self.assertEqual(Assignment.objects.get(student=self.second).bed, self.beds[0])
+        self.assertEqual(AllocationRequest.objects.get(allocation_strategy="MANUAL").status, "COMPLETED")
+
+        another = make_student("TEST103", self.campus, self.year, building=self.building, actor=self.admin)
+        automatic_room = RoomService.create_room(actor=self.admin, floor=self.floor)
+        self.client.force_login(self.staff)
+        automatic = self.schedule(method="AUTOMATIC", students=[another.pk], action="reserve")
+        forged = self.client.post(url, {**automatic, "bed_id": self.beds[0].pk})
+        self.assertContains(forged, "Automatic allocation selects beds for you.")
+        self.assertFalse(Assignment.objects.filter(student=another).exists())
+        self.assertEqual(self.client.post(url, automatic).status_code, 302)
+        assignment = Assignment.objects.get(student=another)
+        self.assertEqual(assignment.bed.room, automatic_room)
+        self.assertEqual(assignment.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
+
+    def test_ranked_recommendation_does_not_substitute_a_stale_bed(self):
+        upper = Floor.objects.create(building=self.building, floor_number=2, max_rooms_per_floor=2)
+        upper_room = RoomService.create_room(actor=self.admin, floor=upper)
         self.client.force_login(self.admin)
+        url, data, rooms = self.recommendation(floor_preference="higher", preferred_capacity=2)
+        self.assertEqual([room.pk for room in rooms], [upper_room.pk, self.room.pk])
+        choice = rooms[0].options[0]
+        bed = choice["mapping"][0][1]
+        self.assertFalse(AllocationRequest.objects.exists())
+        Bed.objects.filter(pk=bed.pk).update(status=Bed.Status.MAINTENANCE)
+        stale = self.client.post(url, {**data, "action": "reserve", "recommendation": choice["token"]})
+        self.assertContains(stale, "no longer suitable or available")
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+        fresh = stale.context["review"]["page"][0].options[0]
+        self.assertEqual(self.client.post(url, {
+            **data, "action": "reserve", "recommendation": fresh["token"],
+        }).status_code, 302)
+        self.assertEqual(Assignment.objects.get().bed, fresh["mapping"][0][1])
+
+    def test_roster_pagination_and_exact_institutional_ids(self):
+        last = None
+        for index in range(102):
+            last = make_student(
+                f"{index:08d}", self.campus, self.year, building=self.building, actor=self.admin,
+            )
+        self.client.force_login(self.staff)
+        url = allocation_url("allocation-new")
+        context = {"building_id": self.building.pk, "expected_check_in": self.day}
+        first = self.client.get(url, context)
+        self.assertNotContains(first, last.student_id)
+        self.assertContains(self.client.get(url, {**context, "candidate_page": 3}), last.student_id)
+        exact = self.client.get(url, {**context, "q": last.student_id})
+        self.assertEqual([student.pk for student in exact.context["candidate_page"]], [last.pk])
+        self.assertNotContains(self.client.get(url, {**context, "q": self.outsider.student_id}), self.outsider.full_name)
+        self.assertNotContains(self.client.get(url, {**context, "expected_check_in": self.day - timedelta(days=1)}), self.first.student_id)
+        preview = self.client.post(url, self.schedule(method="AUTOMATIC", students=[last.pk]))
+        self.assertEqual(preview.context["review"]["students"], [last])
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_failed_second_reservation_rolls_back_group_and_request(self):
+        save = Assignment.save
+
+        def fail_second_reservation(record, *args, **kwargs):
+            if record.student_id == self.second.pk:
+                raise ConflictError("Could not reserve the second bed.")
+            return save(record, *args, **kwargs)
+
+        with patch.object(Assignment, "save", fail_second_reservation):
+            with self.assertRaises(ConflictError):
+                AllocationService.execute_automatic_group_allocation(
+                    actor=self.staff, building=self.building, students=[self.first, self.second],
+                    expected_check_in=self.day, check_in_deadline=self.day,
+                )
+        self.assertFalse(AllocationRequest.objects.exists())
+        self.assertFalse(AllocationRequestMember.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_directory_filters_keep_member_counts_and_role_scope(self):
+        self.client.force_login(self.staff)
         url = allocation_url("recommended-allocation-prepare")
-        self.client.post(url, self.schedule(students=[self.first.pk, self.second.pk]))
+        data = self.schedule(method="RECOMMENDED", students=[self.first.pk, self.second.pk])
+        page = self.client.post(url, data).context["review"]["page"]
+        self.client.post(url, {**data, "action": "save", "recommendation": page[0].options[0]["token"]})
         allocation = AllocationRequest.objects.get()
+        self.client.force_login(self.admin)
         directory = allocation_url("allocation-request-list")
         self.building.campus.refresh_from_db()
         other = Campus.objects.get(code="OTHER")
@@ -148,7 +257,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
         self.client.force_login(self.staff)
         url = allocation_url("automatic-allocation")
-        page = self.client.get(url, {"building_id": self.building.pk, "expected_check_in": self.day})
+        page = self.client.get(url, {"building_id": self.building.pk, "expected_check_in": self.day}, follow=True)
         self.assertContains(page, self.first.student_id)
         self.assertNotContains(page, self.outsider.student_id)
         forged = self.client.post(url, self.schedule(student_id=self.outsider.pk))
@@ -212,18 +321,19 @@ class AllocationWorkflowTests(TestCase):
 
     def test_recommended_refresh_and_approval_survive_building_strategy_change(self):
         self.client.force_login(self.staff)
-        response = self.client.post(
-            allocation_url("recommended-allocation-prepare"), self.schedule(students=[self.first.pk]),
-        )
+        url, data, rooms = self.recommendation(route="recommended-allocation-prepare")
+        response = self.client.post(url, {**data, "action": "save", "recommendation": rooms[0].options[0]["token"]})
         request = AllocationRequest.objects.get()
         self.assertRedirects(response, allocation_url("allocation-request-detail", request.pk))
         self.assertFalse(Assignment.objects.exists())
         self.assertEqual(self.client.get(allocation_url("recommended-allocation-confirm", request.pk)).status_code, 403)
         self.assertRedirects(self.client.post(allocation_url("recommended-allocation-refresh", request.pk)), response.url)
-        self.assertEqual(self.configure("MANUAL", self.manager).status_code, 302)
-        self.assertEqual(self.configure(None, self.manager).status_code, 302)
+        Building.objects.filter(pk=self.building.pk).update(allocation_strategy="MANUAL")
+        self.assertEqual(self.configure("AUTOMATIC", self.manager).status_code, 302)
         self.building.refresh_from_db()
         self.assertEqual(self.building.allocation_strategy, "MANUAL")
+        building_form = self.client.get(reverse("accommodation:building-update", args=[self.building.pk]))
+        self.assertNotContains(building_form, 'name="allocation_strategy"')
 
         self.client.force_login(self.manager)
         confirm = allocation_url("recommended-allocation-confirm", request.pk)
@@ -242,7 +352,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(self.configure("MANUAL").status_code, 302)
         self.client.force_login(self.staff)
         prepare = allocation_url("manual-allocation-prepare")
-        self.assertContains(self.client.get(prepare), "selections-0-student")
+        self.assertContains(self.client.get(prepare, follow=True), "New allocation")
         payload = self.schedule(**{
             "selections-TOTAL_FORMS": 2, "selections-INITIAL_FORMS": 0,
             "selections-0-student": self.first.pk, "selections-0-bed": self.beds[0].pk,
@@ -323,11 +433,15 @@ class AllocationWorkflowTests(TestCase):
         )
         participant = BookingParticipant.objects.create(booking=booking, student=self.second)
         BookingHold.objects.create(participant=participant, bed=self.beds[0])
-        BookingService.approve_solo(
-            actor=self.manager, booking_id=booking.pk, check_in_deadline=self.day,
+        BookingRequest.objects.filter(pk=booking.pk).update(
+            status=BookingRequest.Status.APPROVED, decided_by=self.manager, decided_at=now,
         )
-        allocation = AllocationRequest.objects.get(booking_request=booking)
-        self.assertEqual(allocation.allocation_strategy, "MANUAL")
+        allocation = AllocationRequest.objects.create(
+            request_type="INDIVIDUAL", source=AllocationRequest.Source.BOOKING,
+            booking_request=booking, allocation_strategy="MANUAL", building=self.building,
+            expected_check_in=self.day, check_in_deadline=self.day, requested_by=self.manager,
+        )
+        allocation.members.create(student=self.second)
         self.client.force_login(self.manager)
         page = self.client.get(allocation_url("allocation-request-detail", allocation.pk))
         self.assertContains(page, "managed through the booking workflow")
@@ -342,7 +456,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertIn("bed", response.context["selection_formset"].forms[0].errors)
         self.assertFalse(Assignment.objects.exists())
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
-        BookingService.prepare_solo_allocation(actor=self.staff, booking_id=booking.pk, selected_bed_id=self.beds[0].pk)
+        BookingService.prepare_solo_allocation(actor=self.manager, booking_id=booking.pk, selected_bed_id=self.beds[0].pk)
         BookingService.confirm_solo_allocation(actor=self.manager, booking_id=booking.pk, expected_bed_id=self.beds[0].pk)
         self.assertEqual(Assignment.objects.get().bed, self.beds[0])
         allocation.refresh_from_db()
@@ -383,13 +497,19 @@ class AllocationWorkflowTests(TestCase):
         self.first.eligibility_status = Student.EligibilityStatus.INELIGIBLE
         self.first.save(update_fields=["eligibility_status"])
         ineligible = self.client.post(url, self.schedule(student_id=self.first.pk))
-        self.assertIn("ineligible", str(ineligible.context["form"].non_field_errors()))
+        self.assertIn("student_id", ineligible.context["form"].errors)
         self.assertFalse(AllocationRequest.objects.exists())
         self.assertFalse(Assignment.objects.exists())
 
 
 class AllocationContentionTests(TransactionTestCase):
     def test_competing_automatic_allocations_cannot_reserve_the_same_bed(self):
+        self.assert_one_reservation(same_student=False)
+
+    def test_competing_automatic_allocations_cannot_reserve_twice_for_one_student(self):
+        self.assert_one_reservation(same_student=True)
+
+    def assert_one_reservation(self, *, same_student):
         self.assertEqual(connection.vendor, "postgresql")
         actor = User.objects.create_superuser(email="allocator-concurrency@example.test", password="OnlyTestFixtures!")
         floor = make_hierarchy()
@@ -397,9 +517,12 @@ class AllocationContentionTests(TransactionTestCase):
         building.allocation_strategy = Building.AllocationStrategy.AUTOMATIC
         building.save(update_fields=["allocation_strategy"])
         room = RoomService.create_room(actor=actor, floor=floor)
-        room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
+        if not same_student:
+            room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
         year = make_year(building)
-        students = [make_student(code, building.campus, year) for code in ("RACE101", "RACE102")]
+        students = [make_student(code, building.campus, year, building=building, actor=actor) for code in ("RACE101", "RACE102")]
+        if same_student:
+            students = [students[0], students[0]]
         day = year.start_date + timedelta(days=9)
         start = Barrier(2, timeout=5)
 
@@ -441,7 +564,7 @@ class LifecycleFixtures:
         cls.year = make_year(cls.building)
         cls.year.is_current = True
         cls.year.save(update_fields=["is_current"])
-        cls.student = make_student("LIFECYCLE", cls.building.campus, cls.year)
+        cls.student = make_student("LIFECYCLE", cls.building.campus, cls.year, building=cls.building, actor=cls.admin)
         cls.manager = make_staff("LIFEMGR", cls.building, Staff.Role.BUILDING_MANAGER)
         cls.staff = make_staff("LIFEWORK", cls.building, Staff.Role.BUILDING_STAFF)
         cls.day = timezone.localdate(timezone=ZoneInfo(cls.building.campus.timezone))
@@ -451,6 +574,28 @@ class LifecycleFixtures:
         return AllocationService.execute_automatic_allocation(
             actor=self.admin, student=student or self.student, building=building or self.building,
             expected_check_in=arrival, check_in_deadline=arrival, grace_period_days=grace,
+        )
+
+    def transfer_target(self, *, cross_campus=False, timezone_name=None):
+        campus = self.building.campus
+        if cross_campus:
+            campus = Campus.objects.create(
+                university=campus.university, name="Move Campus", code="MOVECAMP", country="CN",
+                timezone=timezone_name or campus.timezone,
+            )
+        building = Building.objects.create(
+            campus=campus, name="Move Hall", code="MOVEHALL", building_number="19", max_floors=4,
+            default_bed_configuration=self.building.default_bed_configuration,
+            gender_policy=self.building.gender_policy, student_population=self.building.student_population,
+        )
+        floor = Floor.objects.create(building=building, floor_number=1, max_rooms_per_floor=2)
+        return RoomService.create_room(actor=self.admin, floor=floor).beds.get(position=1)
+
+    def coordinated(self, source, destination):
+        return TransferService.request_transfer(
+            actor=self.admin, source_assignment=source, destination_bed=destination,
+            reason="Verified move and institutional authorization", requested_move_date=self.day,
+            authorize_placement=True, placement_academic_year=self.year,
         )
 
     def occupied(self):
@@ -513,6 +658,25 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertContains(response, complete)
         self.assertNotContains(response, review)
 
+    def test_calendar_changes_preserve_reservation_occupancy_and_institutional_placement(self):
+        from apps.profiles.student.services.academic_year_service import AcademicYearService
+        next_year = AcademicYear.objects.create(
+            name="Next reporting year", start_date=self.year.end_date + timedelta(days=1),
+            end_date=self.year.end_date + timedelta(days=365),
+        )
+        placement = self.student.current_building_placement
+        reservation = self.reserve()
+        original_bed = reservation.bed_id
+        AcademicYearService.set_current(actor=self.admin, academic_year=next_year)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        self.assertEqual(self.student.current_building_placement, placement)
+        AssignmentService.check_in(actor=self.staff, assignment=reservation)
+        AcademicYearService.set_current(actor=self.admin, academic_year=self.year)
+        reservation.refresh_from_db()
+        self.assertEqual((reservation.status, reservation.bed_id), (Assignment.Status.CHECKED_IN, original_bed))
+        self.assertEqual(self.student.current_campus_assignment.pk, placement.campus_placement_id)
+
     def test_normal_check_in_scope_csrf_and_repeat(self):
         assignment = self.reserve()
         url = allocation_url("assignment-check-in", assignment.pk)
@@ -569,6 +733,101 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         assignment.refresh_from_db()
         self.assertEqual(assignment.early_check_in_approved_by, self.manager)
         self.assertIsNotNone(assignment.actual_check_in)
+
+    def test_actual_arrival_rechecks_dated_authorization_and_keeps_reservation(self):
+        from apps.profiles.models import StudentBuildingPlacement
+
+        reservation = self.reserve(days=1)
+        placement = self.student.current_building_placement
+        StudentBuildingPlacement.objects.filter(pk=placement.pk).update(start_date=self.day + timedelta(days=1))
+        with self.assertRaisesMessage(ConflictError, "arrival date"):
+            AssignmentService.check_in(actor=self.manager, assignment=reservation, approve_early=True)
+
+        StudentBuildingPlacement.objects.filter(pk=placement.pk).update(
+            start_date=self.day - timedelta(days=2), end_date=self.day,
+        )
+        with self.assertRaisesMessage(ConflictError, "arrival date"):
+            AssignmentService.check_in(actor=self.manager, assignment=reservation, approve_early=True)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        self.assertIsNone(reservation.actual_check_in)
+
+    def test_awaiting_group_consent_blocks_placement_and_links_booking(self):
+        from apps.bookings.services.roommate_group_service import save_roommate_group
+
+        invitee = make_student("LIFEGROUP", self.building.campus, self.year, building=self.building, actor=self.admin)
+        group = save_roommate_group(actor=self.student.user, name="Fixture group", roommate_numbers={invitee.student_id})
+        now = timezone.now()
+        period = BookingPeriod.objects.create(
+            building=self.building, academic_year=self.year, name="Lifecycle intake",
+            opens_at=now - timedelta(hours=1), closes_at=now + timedelta(hours=1),
+        )
+        student_ids = [self.student.pk, invitee.pk]
+        booking = BookingService.submit_group(
+            actor=self.student.user, group_id=group.pk, expected_student_ids=student_ids,
+            room_id=self.room.pk, period_id=period.pk, planned_check_in=self.day,
+            beds_by_student=dict(zip(student_ids, self.room.beds.order_by("position").values_list("pk", flat=True))),
+        )
+        self.assertFalse(BookingHold.objects.filter(participant__booking=booking).exists())
+        placement = invitee.current_building_placement
+        url = reverse("profiles:student-building-placements", args=[invitee.pk])
+        self.client.force_login(self.admin)
+        data = {"action": "end", "placement": placement.pk, "effective_date": self.day, "reason": "Verified change"}
+        blocked = self.client.post(url, data)
+        self.assertContains(blocked, reverse("bookings:staff_booking_detail", args=[self.building.pk, booking.pk]))
+        self.assertContains(blocked, "Resolve the open housing records")
+        BookingService.respond_to_group_invitation(actor=invitee.user, booking_id=booking.pk, accept=False)
+        self.assertRedirects(self.client.post(url, data), url)
+
+    def test_occupied_mismatch_remains_visible_and_allows_verified_departure(self):
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+
+        source = self.occupied()
+        placement = self.student.current_building_placement
+        BuildingPlacementService.end(
+            actor=self.admin, student=self.student, placement_id=placement.pk,
+            end_date=self.day, reason="Separately verified placement end",
+        )
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(allocation_url("assignment-detail", source.pk)), "current building authorization differs")
+        checkout = AssignmentService.request_checkout(
+            actor=self.student.user, assignment=source, requested_checkout_date=self.day,
+        )
+        AssignmentService.resolve_checkout_request(
+            actor=self.manager, checkout_request=checkout, approve=True, departure_confirmed=True,
+        )
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_OUT)
+
+    def test_check_in_rechecks_position_and_population(self):
+        reservation = self.reserve()
+        Bed.objects.filter(pk=reservation.bed_id).update(position=3)
+        with self.assertRaisesMessage(ConflictError, "configured capacity"):
+            AssignmentService.check_in(actor=self.staff, assignment=reservation)
+        Bed.objects.filter(pk=reservation.bed_id).update(position=1)
+        Building.objects.filter(pk=self.building.pk).update(student_population=Building.StudentPopulation.CHINESE)
+        with self.assertRaisesMessage(ConflictError, "population policy"):
+            AssignmentService.check_in(actor=self.staff, assignment=reservation)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+
+    def test_placement_conflict_links_reservation_and_explicit_resolution(self):
+        reservation = self.reserve()
+        placement = self.student.current_building_placement
+        url = reverse("profiles:student-building-placements", args=[self.student.pk])
+        data = {"action": "end", "placement": placement.pk, "effective_date": self.day, "reason": "Verified end"}
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        blocked = self.client.post(url, data)
+        self.assertContains(blocked, allocation_url("assignment-detail", reservation.pk))
+        self.assertContains(blocked, "Resolve the open housing records")
+        AssignmentService.cancel_reservation(actor=self.admin, assignment=reservation, reason="Verified cancellation")
+        self.assertRedirects(self.client.post(url, data), url)
+        placement.refresh_from_db()
+        self.assertEqual(placement.end_date, self.day)
 
     def test_extension_cancellation_and_closed_request_rejection(self):
         assignment = self.reserve()
@@ -748,7 +1007,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
             actor=self.student.user, transfer_request=transfer, reason="Plans changed before expiry",
         )
         RoomService.create_room(actor=self.admin, floor=self.floor)
-        student = make_student("NOSHOW", self.building.campus, self.year)
+        student = make_student("NOSHOW", self.building.campus, self.year, building=self.building, actor=self.admin)
         ordinary = self.reserve(student)
         west = Campus.objects.create(
             university=self.building.campus.university, name="West Campus", code="WEST",
@@ -765,7 +1024,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
             building=west_building, floor_number=1, max_rooms_per_floor=2,
         )
         RoomService.create_room(actor=self.admin, floor=west_floor)
-        west_student = make_student("WESTSHOW", west, self.year)
+        west_student = make_student("WESTSHOW", west, self.year, building=west_building, actor=self.admin)
         west_reservation = self.reserve(west_student, building=west_building)
         tz = ZoneInfo(self.building.campus.timezone)
         midnight = datetime.combine(self.day + timedelta(days=3), time.min, tz)
@@ -793,7 +1052,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     def test_transfer_discovery_excludes_held_beds_and_forged_selections(self):
         source = self.occupied()
         destination = self.destination(source)
-        other = make_student("HOLDOWNER", self.building.campus, self.year)
+        other = make_student("HOLDOWNER", self.building.campus, self.year, building=self.building, actor=self.admin)
         now = timezone.now()
         period = BookingPeriod.objects.create(
             building=self.building, name="Test window",
@@ -851,7 +1110,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         Bed.objects.filter(pk=self.destination(source).pk).update(
             status=Bed.Status.MAINTENANCE,
         )
-        other = make_student("STALEBED", self.building.campus, self.year)
+        other = make_student("STALEBED", self.building.campus, self.year, building=self.building, actor=self.admin)
         competing = self.reserve(other)
         self.assertEqual(competing.bed_id, destination.pk)
         with self.assertRaisesMessage(ConflictError, "already has an active assignment"):
@@ -885,13 +1144,21 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         for actor in (self.student.user, self.staff):
             with self.assertRaises(PermissionDenied):
                 TransferService.request_transfer(actor=actor, **options)
-        with self.assertRaisesMessage(ValidationError, "active academic assignment"):
+        with self.assertRaisesMessage(ValidationError, "Confirm institutional authorization"):
             TransferService.request_transfer(actor=self.admin, **options)
 
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+        BuildingPlacementService.end(actor=self.admin, student=self.student,
+                                    placement_id=self.student.current_building_placement.pk,
+                                    end_date=move_day, reason="Authorize campus change")
         placement = CampusAssignmentService.transfer_student(
             actor=self.admin, student=self.student, new_campus=campus,
             academic_year=self.year, start_date=move_day,
         )
+        BuildingPlacementService.authorize(actor=self.admin, student=self.student, building=building,
+                                          start_date=move_day, reason="Destination housing approved")
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
         transfer = TransferService.request_transfer(actor=self.admin, **options)
         TransferService.approve_transfer(
             actor=self.admin, transfer_request=transfer, approved_move_date=move_day,
@@ -922,6 +1189,146 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(placement.campus, campus)
         transfer.refresh_from_db()
         self.assertEqual(transfer.status, TransferRequest.Status.COMPLETED)
+
+    def test_coordinated_same_campus_move_changes_placement_only_at_completion(self):
+        source = self.occupied()
+        initial = self.student.current_building_placement
+        destination = self.transfer_target()
+        url = allocation_url("transfer-request", source.pk)
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(url), "Move Hall")
+        self.assertContains(self.client.post(url, {
+            "destination_bed": destination.pk, "reason": "Foreign move", "requested_move_date": self.day,
+            "authorize_placement": "on", "placement_academic_year": self.year.pk,
+        }), "still available and compatible")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), "Move Hall")
+        response = self.client.post(url, {
+            "destination_bed": destination.pk, "reason": "Move authorized", "requested_move_date": self.day,
+            "authorize_placement": "on",
+        })
+        self.assertEqual(response.status_code, 302)
+        transfer = source.transfer_requests.get()
+        self.assertIsNone(transfer.placement_academic_year_id)
+        approvable = allocation_url("transfer-decide", source.pk, transfer.pk)
+        self.assertContains(self.client.get(approvable), "Institutional authorization will change")
+        approved = self.client.post(approvable, {"approve": "approve", "approved_move_date": self.day})
+        self.assertEqual(approved.status_code, 302)
+        reservation = Assignment.objects.get(transfer_request=transfer)
+        self.assertEqual(reservation.bed_id, destination.pk)
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(self.student.current_building_placement.pk, initial.pk)
+        self.assertEqual(self.client.post(
+            allocation_url("transfer-complete", source.pk, transfer.pk), {"move_confirmed": "yes"},
+        ).status_code, 302)
+        source.refresh_from_db()
+        reservation.refresh_from_db()
+        initial.refresh_from_db()
+        target = self.student.current_building_placement
+        self.assertEqual(source.status, Assignment.Status.CHECKED_OUT)
+        self.assertEqual(reservation.status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(source.actual_check_out, reservation.actual_check_in)
+        self.assertEqual(target.campus_placement_id, initial.campus_placement_id)
+        self.assertEqual(target.building_id, destination.room.floor.building_id)
+        self.assertEqual(target.start_date, initial.end_date)
+        self.assertEqual(target.start_date, self.day)
+
+    def test_cross_campus_move_preserves_history_and_rolls_back_failed_arrival(self):
+        source = self.occupied()
+        old = self.student.current_building_placement
+        campus_placement = old.campus_placement
+        destination = self.transfer_target(cross_campus=True)
+        transfer = self.coordinated(source, destination)
+        TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.day)
+        reservation = Assignment.objects.get(transfer_request=transfer)
+        save = AssignmentService._save_assignment
+
+        def fail_destination(assignment, *, fields):
+            if assignment.pk == reservation.pk:
+                raise ConflictError("Synthetic arrival failure")
+            return save(assignment, fields=fields)
+
+        with patch.object(AssignmentService, "_save_assignment", side_effect=fail_destination):
+            with self.assertRaisesMessage(ConflictError, "Synthetic arrival failure"):
+                TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        source.refresh_from_db()
+        reservation.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        self.assertEqual(self.student.current_building_placement.pk, old.pk)
+        self.assertEqual(self.student.campus_assignments.count(), 1)
+
+        TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        campus_placement.refresh_from_db()
+        old.refresh_from_db()
+        target = self.student.current_building_placement
+        self.assertEqual(campus_placement.status, StudentAssignCampus.AssignmentStatus.TRANSFERRED)
+        self.assertEqual(campus_placement.end_date, old.end_date)
+        self.assertEqual(target.start_date, old.end_date)
+        self.assertEqual(target.campus_placement.start_date, target.start_date)
+        self.assertEqual(target.campus_placement.academic_year, self.year)
+        self.assertEqual(target.building_id, destination.room.floor.building_id)
+        self.assertIsNone(target.campus_placement.campus_arrival_date)
+
+    def test_coordinated_cancel_after_stale_placement_preserves_source(self):
+        source = self.occupied()
+        placement = self.student.current_building_placement
+        transfer = self.coordinated(source, self.transfer_target())
+        TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.day)
+        placement.reason = "Institutional evidence corrected"
+        placement.save(update_fields=["reason", "updated_at"])
+        with self.assertRaisesMessage(ConflictError, "reviewed placement or destination changed"):
+            TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        TransferService.cancel_transfer(actor=self.admin, transfer_request=transfer, reason="Review current records")
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(self.student.current_building_placement.reason, "Institutional evidence corrected")
+        self.assertEqual(Assignment.objects.get(transfer_request=transfer).status, Assignment.Status.CANCELLED)
+
+    def test_coordinated_expiry_releases_only_destination_and_repeats_safely(self):
+        source = self.occupied()
+        old = self.student.current_building_placement
+        transfer = self.coordinated(source, self.transfer_target(cross_campus=True))
+        TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.day)
+        end = datetime.combine(self.day + timedelta(days=3), time.min, ZoneInfo(self.building.campus.timezone))
+        with patch("django.utils.timezone.now", return_value=end):
+            self.assertEqual(TransferService.process_transfer_deadline(transfer_id=transfer.pk), "expired")
+            self.assertIsNone(TransferService.process_transfer_deadline(transfer_id=transfer.pk))
+        self.assertEqual(Assignment.objects.get(transfer_request=transfer).status, Assignment.Status.EXPIRED)
+        self.assertEqual(Assignment.objects.get(pk=source.pk).status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(self.student.current_building_placement.pk, old.pk)
+        self.assertEqual(self.student.campus_assignments.count(), 1)
+
+    def test_same_day_source_interval_cannot_be_rewritten_for_a_move(self):
+        source = self.occupied()
+        placement = self.student.current_building_placement
+        placement.start_date = self.day
+        placement.save(update_fields=["start_date", "updated_at"])
+        with self.assertRaisesMessage(ConflictError, "cannot end on its start date"):
+            self.coordinated(source, self.transfer_target())
+        self.assertFalse(source.transfer_requests.exists())
+        self.assertEqual(placement.pk, self.student.current_building_placement.pk)
+
+    def test_coordinated_cross_campus_waits_when_local_dates_differ(self):
+        source = self.occupied()
+        original = self.student.current_building_placement
+        destination = self.transfer_target(cross_campus=True, timezone_name="America/Los_Angeles")
+        instant = datetime.combine(self.day, time(17, 0), ZoneInfo("UTC"))
+        move_day = instant.astimezone(ZoneInfo("America/Los_Angeles")).date()
+        with patch("django.utils.timezone.now", return_value=instant):
+            transfer = TransferService.request_transfer(
+                actor=self.admin, source_assignment=source, destination_bed=destination,
+                reason="Move verified", requested_move_date=move_day, authorize_placement=True,
+                placement_academic_year=self.year,
+            )
+            TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=move_day)
+            with self.assertRaisesMessage(ConflictError, "different calendar dates"):
+                TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        self.assertEqual(self.student.current_building_placement.pk, original.pk)
+        self.assertEqual(Assignment.objects.get(pk=source.pk).status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(Assignment.objects.get(transfer_request=transfer).status, Assignment.Status.RESERVED)
 
     def test_profile_change_flags_review_and_termination_preserves_history(self):
         assignment = self.occupied()
@@ -982,7 +1389,7 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
     def test_transfer_approval_and_allocation_contend_for_exact_destination(self):
         source = self.occupied()
         transfer = self.transfer(source)
-        other = make_student("LIFERACE", self.building.campus, self.year)
+        other = make_student("LIFERACE", self.building.campus, self.year, building=self.building, actor=self.admin)
         transfers, allocation = self.race(
             lambda: TransferService.approve_transfer(
                 actor=self.manager, transfer_request=transfer, approved_move_date=self.day,
@@ -999,6 +1406,35 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
             self.assertEqual(active.transfer_request, transfer)
         source.refresh_from_db()
         self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+
+    def test_coordinated_completion_and_cancellation_serialize_with_placement_change(self):
+        from apps.profiles.student.services.building_placement_service import BuildingPlacementService
+
+        source = self.occupied()
+        placement = self.student.current_building_placement
+        transfer = self.coordinated(source, self.transfer_target(cross_campus=True))
+        TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.day)
+        complete, cancel, end = self.race(
+            lambda: TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True),
+            lambda: TransferService.cancel_transfer(actor=self.admin, transfer_request=transfer, reason="Move cancelled"),
+            lambda: BuildingPlacementService.end(
+                actor=self.admin, student=self.student, placement_id=placement.pk,
+                end_date=self.day, reason="Independent institutional decision",
+            ),
+        )
+        transfer.refresh_from_db()
+        source.refresh_from_db()
+        reservation = Assignment.objects.get(transfer_request=transfer)
+        if complete == "conflict":
+            self.assertNotEqual(cancel, "conflict")
+            self.assertEqual(reservation.status, Assignment.Status.CANCELLED)
+            self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+            self.assertFalse(self.student.campus_assignments.exclude(campus=self.building.campus).exists())
+        else:
+            self.assertEqual((cancel, end), ("conflict", "conflict"))
+            self.assertEqual(reservation.status, Assignment.Status.CHECKED_IN)
+            self.assertEqual(source.status, Assignment.Status.CHECKED_OUT)
+            self.assertEqual(self.student.campus_assignments.count(), 2)
 
     def test_check_in_and_expiration_serialize_at_the_campus_cutoff(self):
         reservation = self.reserve(grace=0)
@@ -1026,3 +1462,103 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
             self.assertIsNone(deadline)
             self.assertEqual(reservation.status, Assignment.Status.CHECKED_IN)
             self.assertIsNone(reservation.expired_at)
+
+
+class CoordinatedTransferMigrationTests(LifecycleFixtures, TransactionTestCase):
+    def test_profiles_rollback_keeps_transfer_schema_and_legacy_transfer_replays(self):
+        self.make_lifecycle_fixtures()
+        transfer = self.transfer(self.occupied())
+        old = ("assignments", "0003_allow_transfer_cancellation_request_reason")
+        current = ("assignments", "0004_coordinated_transfer_placement")
+        executor = MigrationExecutor(connection)
+        rollback = executor.migration_plan([("profiles", "0013_link_historical_decisions")])
+        self.assertNotIn(current, {(entry.app_label, entry.name) for entry, _ in rollback})
+
+        with transaction.atomic():
+            MigrationExecutor(connection).migrate([old])
+            MigrationExecutor(connection).migrate([current])
+            transfer.refresh_from_db()
+            self.assertEqual(transfer.placement_plan, {})
+            self.assertIsNone(transfer.placement_academic_year_id)
+            self.assertEqual(transfer.transfer_reason, "A quieter location")
+            self.assertEqual(transfer.status, TransferRequest.Status.PENDING)
+            self.assertFalse(Assignment.objects.filter(transfer_request=transfer).exists())
+            transaction.set_rollback(True)
+
+class FreshHousingLifecycleTests(TestCase):
+    def test_provision_claim_book_arrive_and_checkout_without_enrollment(self):
+        from apps.bookings.services.booking_period_service import create_booking_period
+        from apps.profiles.provisioning.service import IdentityProvisioningService
+
+        admin = User.objects.create_superuser(email="fresh-housing@example.test", password="FixturesOnly-Admin!")
+        floor = make_hierarchy()
+        building = floor.building
+        campus = building.campus
+        room = RoomService.create_room(actor=admin, floor=floor)
+        bed = room.beds.get(position=2)
+        year = make_year(building)
+        day = timezone.localdate(timezone=ZoneInfo(campus.timezone))
+        dob = date(2003, 4, 8)
+        provisioned = IdentityProvisioningService.provision_student(
+            actor=admin, student_id="0000000119", first_name="Fictional", last_name="Arrival",
+            gender=Gender.objects.get(code="M"), nationality="LR", date_of_birth=dob,
+        )
+        student = provisioned.profile
+        StudentService.set_eligibility(actor=admin, student=student, eligibility_status=Student.EligibilityStatus.ELIGIBLE)
+        placement = CampusAssignmentService.assign_student(
+            actor=admin, student=student, campus=campus, academic_year=year,
+            start_date=day, building=building, reason="Verified housing authorization",
+        )
+        self.assertFalse(Assignment.objects.exists())
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertFalse(provisioned.account.is_claimed)
+        password = "Self-Set-Housing-Password-712!"
+        steps = (
+            ("verify-credentials", {"identifier": student.student_id, "temp_password": provisioned.temporary_password}, "verify-dob"),
+            ("verify-dob", {"date_of_birth": dob.isoformat()}, "update-password"),
+            ("update-password", {"new_password": password, "confirm_password": password}, "login"),
+            ("login", {"identifier": student.student_id, "password": password}, "dashboard"),
+        )
+        for step, payload, next_step in steps:
+            response = self.client.post(reverse(f"accounts:{step}"), payload)
+            self.assertRedirects(response, reverse(f"accounts:{next_step}"), fetch_redirect_response=False)
+
+        now = timezone.now()
+        period = create_booking_period(
+            actor=admin, building_id=building.pk, name="First housing intake", academic_year=year,
+            opens_at=now - timedelta(hours=1), closes_at=now + timedelta(hours=1),
+        )
+        create = reverse("bookings:student_booking_create")
+        response = self.client.post(create, {
+            "room_id": room.pk, "period_id": period.pk, "planned_check_in": day,
+            f"bed_{student.pk}": bed.pk,
+        })
+        self.assertEqual(response.status_code, 302)
+        booking = BookingRequest.objects.get()
+        self.assertEqual(BookingHold.objects.get(participant__booking=booking).bed_id, bed.pk)
+
+        manager = make_staff("FRESHMGR", building, Staff.Role.BUILDING_MANAGER)
+        staff = make_staff("FRESHWORK", building, Staff.Role.BUILDING_STAFF)
+        BookingService.approve_solo(actor=manager, booking_id=booking.pk, check_in_deadline=day)
+        reservation = Assignment.objects.get()
+        self.assertEqual(reservation.bed_id, bed.pk)
+        self.assertEqual(reservation.allocation_member.allocation_request.booking_request_id, booking.pk)
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        self.assertFalse(BookingHold.objects.filter(closed_at__isnull=True).exists())
+        staff_client = Client()
+        staff_client.force_login(staff)
+        detail = allocation_url("assignment-detail", reservation.pk)
+        self.assertRedirects(staff_client.post(allocation_url("assignment-check-in", reservation.pk)), detail)
+        self.assertRedirects(self.client.post(allocation_url("checkout-request", reservation.pk), {
+            "requested_checkout_date": day, "reason": "Departure",
+        }), detail)
+        checkout = reservation.checkout_requests.get()
+        manager_client = Client()
+        manager_client.force_login(manager)
+        self.assertRedirects(manager_client.post(allocation_url("checkout-decide", reservation.pk, checkout.pk), {
+            "approve": "approve", "departure_confirmed": "yes",
+        }), detail)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.CHECKED_OUT)
+        self.assertTrue(room.available_beds.filter(pk=bed.pk).exists())
+        self.assertEqual(student.current_building_placement.campus_placement_id, placement.pk)

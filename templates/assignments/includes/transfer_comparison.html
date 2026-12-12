@@ -28,6 +28,13 @@
                 {% if workflow_request.approved_move_date %}{% include "includes/detail_field.html" with label="Approved move (destination campus)" value=workflow_request.approved_move_date only %}{% endif %}
                 {% if destination_assignment.status == 'RESERVED' %}{% include "includes/detail_field.html" with label="Last move day (campus-local end of day)" value=destination_last_day only %}{% endif %}
             </dl>
+            {% if workflow_request.placement_plan.change %}
+                <p class="small">Institutional authorization will change to the destination when the physical move is confirmed.
+                    {% if workflow_request.placement_academic_year %}Destination campus year {{ workflow_request.placement_academic_year }}.{% endif %}
+                </p>
+            {% elif workflow_request.placement_plan %}
+                <p class="small">The destination already has institutional authorization for the reviewed date.</p>
+            {% endif %}
             {% if workflow_request.cancellation_requested_at %}
                 <p class="text-warning-emphasis small mb-0">Cancellation requested.</p>
             {% endif %}

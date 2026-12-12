@@ -36,6 +36,9 @@ from apps.profiles.student.models.campus_assignment import (
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.building_placement import (
+    StudentBuildingPlacement,
+)
 from apps.university.models import University
 
 
@@ -125,6 +128,7 @@ class ProfileImportPreparationTests(TestCase):
         )
 
     def student_values(self, **overrides):
+        """Return an explicitly prepared student import row."""
         values = {
             "student_id": "0000000001",
             "first_name": "Amara",
@@ -132,6 +136,7 @@ class ProfileImportPreparationTests(TestCase):
             "date_of_birth": "2003-04-08",
             "gender": "Male",
             "nationality": "Liberia",
+            "building_id": self.building.pk,
         }
 
         values.update(overrides)
@@ -264,9 +269,29 @@ class ProfileImportPreparationTests(TestCase):
             )
 
     def test_explicit_campus_overrides_default_campus(self):
+        """
+        An explicitly supplied campus takes precedence over the
+        batch default, with a matching building authorization.
+        """
+        other_building = Building.objects.create(
+            campus=self.other_campus,
+            building_number="2",
+            name="North Residence",
+            code="NORTH-RES",
+            student_population=(
+                self.building.student_population
+            ),
+            gender_policy=self.building.gender_policy,
+            max_floors=1,
+            default_bed_configuration=(
+                self.building.default_bed_configuration
+            ),
+        )
+
         prepared = self.prepare(
             values=self.student_values(
                 campus_code="NORTH",
+                building_id=other_building.pk,
             ),
         )
 
@@ -279,6 +304,13 @@ class ProfileImportPreparationTests(TestCase):
             prepared.cleaned_data["campus_id"],
             self.other_campus,
         )
+
+        self.assertEqual(
+            prepared.cleaned_data["building_id"],
+            other_building,
+        )
+
+        self.assertTrue(prepared.readiness.ready)
 
     def test_invalid_explicit_campus_does_not_use_default(self):
         prepared = self.prepare(
@@ -407,7 +439,9 @@ class ProfileImportPreparationTests(TestCase):
         )
 
     def test_missing_campus_blocks_ready_onboarding(self):
+        """Accommodation-ready imports require a campus placement."""
         prepared = self.prepare(
+            values=self.student_values(building_id=""),
             defaults={
                 "admission_status": "ACCEPTED",
                 "eligibility_status": "ELIGIBLE",
@@ -416,23 +450,35 @@ class ProfileImportPreparationTests(TestCase):
 
         self.assertFalse(prepared.is_valid)
 
-        self.assertIn(
-            "campus_id",
-            prepared.errors,
-        )
+        self.assertIn("campus_id", prepared.errors)
+        self.assertIn("building_id", prepared.errors)
 
-    def test_check_in_must_fall_inside_academic_year(self):
+    def test_check_in_can_occur_after_original_academic_year(self):
+        """
+        Institutional placements continue beyond the original
+        academic year until explicitly ended.
+        """
         prepared = self.prepare(
             expected_check_in=(
                 self.year.end_date + timedelta(days=1)
             ),
         )
 
-        self.assertFalse(prepared.is_valid)
-
-        self.assertIn(
-            "academic_year",
+        self.assertTrue(
+            prepared.is_valid,
             prepared.errors,
+        )
+
+        self.assertTrue(prepared.readiness.ready)
+
+        self.assertEqual(
+            prepared.cleaned_data["academic_year"],
+            self.year,
+        )
+
+        self.assertEqual(
+            prepared.cleaned_data["building_id"],
+            self.building,
         )
 
     def test_placement_must_start_before_or_on_check_in(self):
@@ -489,7 +535,12 @@ class ProfileImportPreparationTests(TestCase):
     def test_identity_only_mode_permits_missing_housing_requirements(
         self,
     ):
+        """
+        Identity provisioning may proceed without institutional
+        housing authorization or approved housing eligibility.
+        """
         prepared = self.prepare(
+            values=self.student_values(building_id=""),
             defaults={},
             purpose=ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
             expected_check_in=None,
@@ -509,12 +560,25 @@ class ProfileImportPreparationTests(TestCase):
 
         self.assertEqual(
             prepared.cleaned_data["admission_status"],
-            Student.AdmissionStatus.PENDING,
+            Student.AdmissionStatus.ACCEPTED,
         )
 
         self.assertEqual(
             prepared.cleaned_data["eligibility_status"],
             Student.EligibilityStatus.PENDING,
+        )
+
+        self.assertIsNone(
+            prepared.cleaned_data["campus_id"],
+        )
+
+        self.assertIsNone(
+            prepared.cleaned_data["building_id"],
+        )
+
+        self.assertIn(
+            "building_id",
+            prepared.readiness.blockers,
         )
 
     def test_complete_data_without_target_date_is_not_fully_assessed(
@@ -698,6 +762,7 @@ class ProfileImportPreparationTests(TestCase):
             Staff,
             StudentEnrollment,
             StudentAssignCampus,
+            StudentBuildingPlacement,
         )
 
         before = {
@@ -774,3 +839,123 @@ class ProfileImportPreparationTests(TestCase):
                     confirmed_at=timezone.now(),
                     confirmed_revision=None,
                 )
+
+    def test_missing_building_blocks_ready_onboarding(self):
+        """
+        An effective campus placement must not implicitly
+        authorize a building.
+        """
+        prepared = self.prepare(
+            values=self.student_values(building_id=""),
+        )
+
+        self.assertFalse(prepared.is_valid)
+
+        self.assertIn(
+            "building_id",
+            prepared.errors,
+        )
+
+        self.assertNotIn(
+            "campus_id",
+            prepared.errors,
+        )
+
+        self.assertFalse(prepared.readiness.ready)
+
+    def test_incompatible_building_population_blocks_preparation(self):
+        """
+        Import preview must reject a building whose population
+        policy does not match the student's nationality.
+        """
+        self.building.student_population = (
+            Building.StudentPopulation.CHINESE
+        )
+
+        self.building.save(
+            update_fields=[
+                "student_population",
+                "updated_at",
+            ],
+        )
+
+        prepared = self.prepare()
+
+        self.assertFalse(prepared.is_valid)
+
+        self.assertIn(
+            "building_id",
+            prepared.errors,
+        )
+
+        self.assertIn(
+            "The student does not match the "
+            "building's population policy.",
+            prepared.errors["building_id"],
+        )
+
+
+    def test_incompatible_building_gender_blocks_preparation(self):
+        """
+        Building gender restrictions must be evaluated before
+        an administrator confirms the import.
+        """
+        self.building.gender_policy = (
+            Building.GenderPolicy.FEMALE_ONLY
+        )
+
+        self.building.save(
+            update_fields=[
+                "gender_policy",
+                "updated_at",
+            ],
+        )
+
+        prepared = self.prepare()
+
+        self.assertFalse(prepared.is_valid)
+
+        self.assertIn(
+            "building_id",
+            prepared.errors,
+        )
+
+        self.assertIn(
+            "The student does not match the "
+            "building's gender policy.",
+            prepared.errors["building_id"],
+        )
+
+    def test_identity_only_import_rejects_invalid_building(self):
+        """
+        Identity-only onboarding may omit a building, but it
+        cannot persist an explicitly incompatible authorization.
+        """
+        self.building.gender_policy = (
+            Building.GenderPolicy.FEMALE_ONLY
+        )
+
+        self.building.save(
+            update_fields=[
+                "gender_policy",
+                "updated_at",
+            ],
+        )
+
+        prepared = self.prepare(
+            purpose=ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+            expected_check_in=None,
+        )
+
+        self.assertFalse(prepared.is_valid)
+
+        self.assertIn(
+            "building_id",
+            prepared.errors,
+        )
+
+        self.assertIn(
+            "The student does not match the "
+            "building's gender policy.",
+            prepared.errors["building_id"],
+        )

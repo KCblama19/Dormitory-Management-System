@@ -66,7 +66,7 @@ class IdentityProvisioningService:
         middle_name: str = "",
         email: str | None = None,
         bio: str = "",
-        admission_status: str = Student.AdmissionStatus.PENDING,
+        admission_status: str = Student.AdmissionStatus.ACCEPTED,
         eligibility_status: str = Student.EligibilityStatus.PENDING,
         temporary_password: str | None = None,
     ) -> ProvisioningResult[Student]:

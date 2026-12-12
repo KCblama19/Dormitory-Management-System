@@ -32,9 +32,10 @@ from apps.profiles.bulk_import.models import (
 )
 from apps.profiles.bulk_import.retention import cleanup_imports
 from apps.profiles.bulk_import.tabular import read_import_content
-from apps.profiles.models import AcademicYear, Program, Staff, Student, StudentAssignCampus, StudentEnrollment
+from apps.profiles.models import AcademicYear, Program, Staff, Student, StudentAssignCampus, StudentBuildingPlacement, StudentEnrollment
 from apps.profiles.provisioning.credential_service import CredentialReissueService
 from apps.profiles.provisioning.service import IdentityProvisioningService
+from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
 from apps.university.models import University
 
 
@@ -333,9 +334,9 @@ class ProfileImportWorkflowTests(TestCase):
     def test_ready_creation_writes_dated_academic_placement(self):
         source = (
             "student_id,first_name,last_name,date_of_birth,gender,nationality,"
-            "admission_status,eligibility_status,academic_year,campus_id,campus_start_date\n"
+            "admission_status,eligibility_status,academic_year,campus_id,campus_start_date,building_id\n"
             f"0000000042,Ready,Student,2004-01-01,M,GH,ACCEPTED,ELIGIBLE,"
-            f"{self.year.name},{self.campus.pk},{self.today}\n"
+            f"{self.year.name},{self.campus.pk},{self.today},{self.building.pk}\n"
         ).encode()
         batch = stage(
             self.admin, source, purpose=ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
@@ -351,6 +352,67 @@ class ProfileImportWorkflowTests(TestCase):
         self.assertTrue(StudentAssignCampus.objects.filter(
             student__student_id="0000000042", campus=self.campus, academic_year=self.year,
         ).exists())
+        self.assertTrue(StudentBuildingPlacement.objects.filter(
+            campus_placement__student__student_id="0000000042", building=self.building, start_date=self.today,
+        ).exists())
+
+    def test_existing_building_policy_change_rejects_reviewed_row(self):
+        account = User.objects.create_student(date_of_birth=date(2004, 1, 1), password="FictionalPassword!")
+        student = Student.objects.create(
+            user=account, student_id="0000000042", first_name="Test", last_name="Student",
+            gender=self.gender, nationality="GH", admission_status=Student.AdmissionStatus.ACCEPTED,
+            eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+        )
+        placement = CampusAssignmentService.assign_student(
+            actor=self.admin, student=student, campus=self.campus,
+            academic_year=self.year, start_date=self.today, building=self.building, reason="Initial authorization",
+        )
+        source = b"student_id,first_name\n0000000042,Changed\n"
+        batch = stage(
+            self.admin, source, mode=ImportBatch.OperationMode.UPDATE_ONLY,
+            purpose=ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
+            expected_check_in=self.today + timedelta(days=1),
+        )
+        self.assertEqual(batch.rows.get().planned_action, "UPDATE")
+        confirm(self.admin, batch)
+        Building.objects.filter(pk=self.building.pk).update(gender_policy=Building.GenderPolicy.FEMALE_ONLY)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        student.refresh_from_db()
+        self.assertEqual(student.first_name, "Test")
+        self.assertEqual(batch.rows.get().status, ImportBatchRow.Status.FAILED)
+        self.assertTrue(StudentBuildingPlacement.objects.filter(campus_placement=placement).exists())
+
+    def test_authorization_uses_corrected_nationality_in_same_row(self):
+        account = User.objects.create_student(date_of_birth=date(2004, 1, 1), password="FictionalPassword!")
+        student = Student.objects.create(
+            user=account, student_id="0000000042", first_name="Test", last_name="Student",
+            gender=self.gender, nationality="CN", admission_status=Student.AdmissionStatus.ACCEPTED,
+            eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+        )
+        campus_placement = CampusAssignmentService.assign_student(
+            actor=self.admin, student=student, campus=self.campus,
+            academic_year=self.year, start_date=self.today,
+        )
+        source = (
+            "student_id,nationality,academic_year,campus_id,campus_start_date,building_id\n"
+            f"0000000042,GH,{self.year.name},{self.campus.pk},{self.today},{self.building.pk}\n"
+        ).encode()
+        batch = stage(
+            self.admin, source, mode=ImportBatch.OperationMode.UPDATE_ONLY,
+            purpose=ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
+            expected_check_in=self.today + timedelta(days=1),
+        )
+        row = batch.rows.get()
+        self.assertEqual(row.planned_action, "UPDATE", row.validation_errors)
+        response = self.client.get(reverse("profiles:import-detail", args=[batch.pk]))
+        self.assertContains(response, "Authorize building")
+        confirm(self.admin, batch)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        row.refresh_from_db()
+        self.assertEqual(row.status, ImportBatchRow.Status.UPDATED, row.result_message)
+        student.refresh_from_db()
+        self.assertEqual(student.nationality.code, "GH")
+        self.assertEqual(campus_placement.building_placements.get().building, self.building)
 
     def test_revocation_and_stale_identity_leave_no_unreviewed_changes(self):
         batch = stage(self.admin)

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.utils import timezone
 
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.building_placement_service import assess_building_compatibility
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,6 @@ class AccommodationReadiness:
         default_factory=dict,
     )
 
-
 def assess_student_creation(
     cleaned_data: dict,
     *,
@@ -45,8 +45,9 @@ def assess_student_creation(
     claimable. Existing account state and identity reconciliation
     must be assessed by the import planning service separately.
 
-    This assessment intentionally excludes room availability,
-    building-specific restrictions and open booking periods.
+    This assessment includes basic institutional placement and
+    building compatibility requirements. It does not evaluate
+    room availability, bed commitments or open booking periods.
     """
     blockers = {}
 
@@ -93,7 +94,6 @@ def assess_student_creation(
         )
 
     campus = cleaned_data.get("campus_id")
-    academic_year = cleaned_data.get("academic_year")
     placement_start = cleaned_data.get("campus_start_date")
 
     if campus is None:
@@ -111,17 +111,24 @@ def assess_student_creation(
             "The campus and its university must be operational.",
         )
 
-    if academic_year is None:
+    building = cleaned_data.get("building_id")
+
+    if building is None:
         add_error(
-            "academic_year",
-            "An academic year is required.",
+            "building_id",
+            "An explicit building placement is required.",
         )
 
-    elif not academic_year.is_active:
-        add_error(
-            "academic_year",
-            "Select an active academic year.",
+    else:
+        compatibility_errors = assess_building_compatibility(
+            building=building,
+            campus=campus,
+            nationality=cleaned_data.get("nationality"),
+            gender=gender,
         )
+
+        for message in compatibility_errors:
+            add_error("building_id", message)
 
     if placement_start is None:
         add_error(
@@ -170,20 +177,6 @@ def assess_student_creation(
                     "Expected check-in cannot be in the "
                     "past in the selected campus timezone.",
                 )
-
-    if (
-        academic_year is not None
-        and not (
-            academic_year.start_date
-            <= expected_check_in
-            <= academic_year.end_date
-        )
-    ):
-        add_error(
-            "academic_year",
-            "The academic year does not cover the expected "
-            "check-in date.",
-        )
 
     if (
         placement_start is not None

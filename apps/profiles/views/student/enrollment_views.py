@@ -291,16 +291,13 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
                 status.SUSPENDED,
                 status.DEFERRED,
             }:
-                if (
-                    enrollment.academic_year.is_active
-                    and context["program_available"]
-                ):
+                if context["program_available"]:
                     action_keys.append("activate")
 
                 else:
                     context["resume_blocked_reason"] = (
                         "This enrollment cannot be resumed while "
-                        "its academic year or program is unavailable."
+                        "its program is unavailable."
                     )
 
                 action_keys.append("withdraw")
@@ -328,7 +325,7 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
             current_primary = (
                 StudentEnrollment.objects
                 .for_student(enrollment.student_id)
-                .for_academic_year(enrollment.academic_year_id)
+                .filter(annual_review__isnull=True)
                 .primary_active()
                 .select_related("program")
                 .first()
@@ -513,7 +510,7 @@ class EnrollmentProgressionView(EnrollmentCreateView):
     form_class = EnrollmentProgressionForm
 
     extra_context = {
-        "title": "Add next academic enrollment",
+        "title": "Record academic progression",
     }
 
     @cached_property

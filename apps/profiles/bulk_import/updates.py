@@ -71,6 +71,7 @@ STUDENT_ACADEMIC_FIELDS = frozenset({
     "university_code",
     "campus_code",
     "campus_id",
+    "building_id",
     "campus_start_date",
     "campus_arrival_date",
 })

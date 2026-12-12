@@ -17,6 +17,10 @@ class BookingPeriod(models.Model):
         on_delete=models.PROTECT,
         related_name="booking_periods",
     )
+    academic_year = models.ForeignKey(
+        "profiles.AcademicYear", on_delete=models.PROTECT,
+        related_name="booking_periods", null=True, blank=True,
+    )
     name = models.CharField(max_length=120)
     opens_at = models.DateTimeField()
     closes_at = models.DateTimeField()
@@ -92,7 +96,7 @@ class BookingRequest(models.Model):
     decided_at = models.DateTimeField(null=True, blank=True)
     decision_notes = models.TextField(blank=True)
 
-    # Approved requests stay open until Assignment creates the reservation.
+    # Historical approvals may still be open for explicit reconciliation.
     closed_at = models.DateTimeField(null=True, blank=True)
     closure_reason = models.TextField(blank=True)
 
@@ -146,8 +150,17 @@ class BookingParticipant(models.Model):
         related_name="booking_participations",
     )
 
+    selected_bed = models.ForeignKey(
+        Bed, on_delete=models.PROTECT, related_name="+", null=True, blank=True,
+        editable=False,
+    )
+
     class Meta:
         constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "selected_bed"],
+                name="booking_unique_selected_bed",
+            ),
             models.UniqueConstraint(
                 fields=["booking", "student"],
                 name="booking_unique_participant",

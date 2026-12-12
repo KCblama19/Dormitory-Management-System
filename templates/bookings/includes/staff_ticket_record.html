@@ -4,7 +4,7 @@
         <section class="dms-panel dms-form-section" aria-labelledby="booking-review-record">
             <h2 class="h5" id="booking-review-record">Review record</h2>
             <dl class="dms-form-grid">
-                {% if booking.allocation_request %}
+                {% if booking.allocation_request and not reservations %}
                     {% include "includes/detail_field.html" with label="Saved strategy" value=booking.allocation_request.get_allocation_strategy_display only %}
                 {% endif %}
                 {% if booking.decision_notes %}
@@ -14,11 +14,12 @@
                     {% include "includes/detail_field.html" with label="Closure reason" value=booking.closure_reason only %}
                 {% endif %}
             </dl>
-            {% if booking.allocation_request %}
+            {% if booking.allocation_request and not reservations %}
                 <p><a href="{% url 'assignments:allocation-request-detail' booking.allocation_request.pk %}">View linked allocation</a></p>
             {% endif %}
             {% if reservations %}
                 <h3 class="h6">Resulting assignments</h3>
+                <p>Reserved students can be checked in from their assignment records.</p>
                 <ul class="mb-0">
                     {% for assignment in reservations %}
                         <li>

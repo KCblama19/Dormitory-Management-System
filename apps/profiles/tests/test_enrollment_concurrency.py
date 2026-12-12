@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Barrier
 from unittest import skipUnless
+from unittest.mock import patch
 
 from django.db import connection, connections, transaction
 from django.db.utils import OperationalError
@@ -542,7 +543,8 @@ class EnrollmentConcurrencyTests(TransactionTestCase):
     # PROGRESSION AND ORDINARY CREATION
     # ---------------------------------------------------------
 
-    def test_progression_and_creation_preserve_primary_uniqueness(self):
+    @patch("apps.profiles.student.services.enrollment_service.timezone.localdate", return_value=date(2027, 9, 1))
+    def test_progression_and_creation_preserve_primary_uniqueness(self, localdate):
         source = self.create_enrollment()
 
         source_version = source.updated_at
@@ -579,26 +581,13 @@ class EnrollmentConcurrencyTests(TransactionTestCase):
             results,
         )
 
-        self.assertEqual(
-            self.primary_enrollments(
-                academic_year=later_year,
-            ).get().pk,
-            winner["pk"],
-        )
-
+        self.assertEqual(source.pk, winner["pk"])
         source.refresh_from_db()
-
-        # Neither operation may rewrite the earlier academic record.
-        self.assertEqual(source.updated_at, source_version)
-        self.assertEqual(source.year_of_study, 1)
+        self.assertNotEqual(source.updated_at, source_version)
+        self.assertEqual(source.year_of_study, 2)
         self.assertTrue(source.is_primary)
-
-        self.assertEqual(
-            StudentEnrollment.objects
-            .for_student(self.student)
-            .count(),
-            2,
-        )
+        self.assertEqual(source.progressions.get().previous_year_of_study, 1)
+        self.assertEqual(self.student.enrollments.count(), 1)
 
     # ---------------------------------------------------------
     # ACADEMIC REFERENCE AVAILABILITY

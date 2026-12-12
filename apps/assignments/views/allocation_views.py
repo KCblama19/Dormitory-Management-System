@@ -2,12 +2,16 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import messages
+from django.core import signing
+from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 
 
 from apps.accommodations.models import Building
 from apps.assignments.forms import (
+    AdministrativeAllocationForm,
+    AllocationBedMappingForm,
     AllocationStudentsForm,
     AutomaticGroupAllocationForm,
     GroupAllocationOptionsForm,
@@ -17,7 +21,9 @@ from apps.assignments.forms import (
     AllocationResolutionForm,
 )
 from apps.assignments.services.allocation_service import AllocationService
-from apps.assignments.views.allocation_choices import AllocationChoicesMixin, available_beds
+from apps.assignments.views.allocation_choices import (
+    AllocationChoicesMixin, available_beds, compatible_allocation_rooms, rank_recommendations,
+)
 from apps.assignments.views.views import AssignmentServiceFormView
 
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -41,7 +47,7 @@ class AllocationFilters(StyledFormMixin, forms.Form):
     )
     source = forms.ChoiceField(required=False, choices=[("", "All sources"), *AllocationRequest.Source.choices])
     allocation_strategy = forms.ChoiceField(
-        label="Strategy", required=False, choices=[("", "All strategies"), *AllocationRequest.AllocationStrategy.choices],
+        label="Method", required=False, choices=[("", "All methods"), *AllocationRequest.AllocationStrategy.choices],
     )
     status = forms.ChoiceField(required=False, choices=[("", "All statuses"), *AllocationRequest.Status.choices])
 
@@ -149,7 +155,7 @@ class AllocationRequestListView(
         if entry_building:
             eligible = eligible.filter(pk=entry_building.pk)
         context["entry_building"] = entry_building
-        context["strategies"] = set(eligible.order_by().values_list("allocation_strategy", flat=True))
+        context["can_allocate"] = eligible.exists()
         return context
 
 
@@ -248,6 +254,12 @@ class AutomaticGroupAllocationView(AllocationPreparationView):
         AllocationService.execute_automatic_group_allocation
     )
 
+    def form_valid(self, form):
+        if self.has_bed_selection():
+            form.add_error(None, "Automatic allocation selects beds for you.")
+            return self.form_invalid(form)
+        return super().form_valid(form)
+
     def redirect_to_allocation_request(self, reservations):
         # A successful automatic group allocation returns at least one
         # reservation. Every reservation points to the same group request.
@@ -255,16 +267,175 @@ class AutomaticGroupAllocationView(AllocationPreparationView):
         return super().redirect_to_allocation_request(allocation_request)
 
 
-class RecommendedAllocationPreparationView(AllocationPreparationView):
-    """Generate recommendations for an individual student or a group."""
+class AdministrativeAllocationView(AllocationPreparationView):
+    """Review a common roster and schedule, then execute the chosen method."""
 
+    form_class = AdministrativeAllocationForm
     template_name = "assignments/allocation_prepare.html"
-    extra_context = {"title": "Prepare recommended allocation", "submit_label": "Generate proposal"}
+    extra_context = {"title": "New allocation", "submit_label": "Review allocation", "workspace": True}
+    preparation_policy = staticmethod(AllocationPolicy.can_initiate_allocation)
+    signing_salt = "assignments.administrative-recommendation"
+    review = None
+
+    def get_initial(self):
+        return {
+            **super().get_initial(),
+            "method": self.request.GET.get("method") or self.strategy or AllocationRequest.AllocationStrategy.AUTOMATIC,
+        }
+
+    def form_valid(self, form):
+        values = form.cleaned_data
+        method = values["method"]
+        students = list(values["students"])
+        preferences = {
+            field: values[field] for field in ("floor_preference", "preferred_floor", "preferred_capacity")
+        }
+        data = {
+            key: value for key, value in values.items()
+            if key not in preferences and key not in ("method", "building_id", "students")
+        }
+        data.update(actor=self.request.user, building=values["building_id"], students=students)
+        action = "choose_room" if "choose_room" in self.request.POST else self.request.POST.get("action", "review")
+        if action == "edit":
+            return self.render_to_response(self.get_context_data(form=form))
+        if method == AllocationRequest.AllocationStrategy.AUTOMATIC and self.has_bed_selection():
+            form.add_error(None, "Automatic allocation selects beds for you.")
+            return self.form_invalid(form)
+
+        return self.run_service(
+            AllocationService.review_roster, form,
+            on_success=lambda roster: self.review_method(form, data, method, preferences, roster, action),
+            **{key: value for key, value in data.items() if key != "notes"},
+        )
+
+    def review_method(self, form, data, method, preferences, roster, action):
+        methods = AllocationRequest.AllocationStrategy
+        building = data["building"]
+        actor = data["actor"]
+        students = data["students"]
+        can_finalize = AllocationPolicy.can_confirm_selection(actor, building, method)
+        self.review = {"method": methods(method), "students": students, "can_finalize": can_finalize}
+
+        if method == methods.AUTOMATIC:
+            if action == "reserve":
+                return self.run_service(
+                    AllocationService.execute_automatic, form,
+                    on_success=lambda reservations: self.redirect_to_allocation_request(
+                        reservations[0].allocation_member.allocation_request,
+                    ),
+                    **data,
+                )
+        elif method == methods.RECOMMENDED:
+            rooms = rank_recommendations(
+                compatible_allocation_rooms(building, roster, data["allow_partial"]), **preferences,
+            )
+            self.load_recommendations(rooms, roster, data, preferences)
+            if action in ("save", "reserve"):
+                return self.submit_recommendation(form, data, action)
+        else:
+            self.load_manual_inventory(data, roster, action)
+            if action in ("save", "reserve"):
+                mapping = self.review.get("mapping_form")
+                if mapping is None:
+                    form.add_error(None, "Select an available room for this roster.")
+                elif mapping.is_valid():
+                    return self.submit_mapping(form, data, method, mapping.selection(students), action)
+
+        return self.render_to_response(self.get_context_data(form=form, review=self.review))
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault("review", self.review)
+        return super().get_context_data(**kwargs)
+
+    def inventory_page(self, rooms):
+        return Paginator(rooms, 8).get_page(self.request.POST.get("inventory_page", 1))
+
+    def recommendation_context(self, data):
+        return [
+            str(data["actor"].pk), str(data["building"].pk),
+            [student.pk for student in data["students"]], data["allow_partial"],
+            *(str(data[key]) for key in (
+                "expected_check_in", "expected_check_out", "check_in_deadline", "grace_period_days",
+            )),
+        ]
+
+    def load_recommendations(self, rooms, roster, data, preferences):
+        page = self.inventory_page(rooms)
+        context = self.recommendation_context(data)
+        students = {student.pk: student for student in data["students"]}
+        for room in page:
+            members = roster[room.matching_gender][:room.offered_count]
+            room.options = []
+            # Offer a second exact combination when the same room has spare beds.
+            # Read the page's prefetched beds in inventory order.
+            beds = room.allocation_beds
+            if len(beds) < len(members):
+                continue
+            starts = [0]
+            if len(beds) > len(members):
+                starts.append(len(beds) - len(members))
+            for start in starts:
+                chosen = beds[start:start + len(members)]
+                mapping = [[pk, str(bed.pk)] for pk, bed in zip(members, chosen, strict=True)]
+                room.options.append({
+                    "mapping": [(students[pk], bed) for pk, bed in zip(members, chosen, strict=True)],
+                    "token": signing.dumps([context, mapping], salt=self.signing_salt),
+                })
+        self.review.update(page=page, preferences=preferences)
+
+    def submit_recommendation(self, form, data, action):
+        try:
+            context, mapping = signing.loads(
+                self.request.POST.get("recommendation", ""), salt=self.signing_salt, max_age=3600,
+            )
+            if context != self.recommendation_context(data):
+                raise signing.BadSignature
+        except signing.BadSignature:
+            form.add_error(None, "Choose a recommendation for the current roster and schedule.")
+            return self.form_invalid(form)
+        return self.submit_mapping(
+            form, data, AllocationRequest.AllocationStrategy.RECOMMENDED, dict(mapping), action,
+        )
+
+    def load_manual_inventory(self, data, roster, action):
+        rooms = compatible_allocation_rooms(data["building"], roster, data["allow_partial"]).order_by(
+            "floor__floor_number", "position", "pk",
+        )
+        values = self.request.POST
+        floor = values.get("inventory_floor", "")[:8]
+        room_position = values.get("inventory_position", "")[:8]
+        for value, lookup in ((floor, "floor__floor_number"), (room_position, "position")):
+            if value.isascii() and value.isdecimal():
+                rooms = rooms.filter(**{lookup: int(value)})
+
+        raw_id = values.get("choose_room") or values.get("selected_room", "")
+        room = None
+        if raw_id.isascii() and raw_id.isdecimal() and len(raw_id) <= 18 and action != "filter":
+            room = rooms.filter(pk=int(raw_id)).first()
+        if room is not None:
+            self.review["room"] = room
+            self.review["mapping_form"] = AllocationBedMappingForm(
+                values if action in ("save", "reserve") else None,
+                students=data["students"], beds=available_beds(data["building"]).for_room(room),
+                allow_partial=data["allow_partial"],
+            )
+        self.review.update(page=self.inventory_page(rooms), floor=floor, room_position=room_position)
+
+    def submit_mapping(self, form, data, method, mapping, action):
+        operation = (
+            AllocationService.finalize_selected_allocation if action == "reserve"
+            else AllocationService.save_selected_proposal
+        )
+        return self.run_service(
+            operation, form, on_success=self.redirect_to_allocation_request,
+            strategy=method, selected_beds_by_student=mapping, **data,
+        )
+
+
+class RecommendedAllocationPreparationView(AdministrativeAllocationView):
+    """Retain the recommendation entry URL with its method preselected."""
+
     strategy = AllocationRequest.AllocationStrategy.RECOMMENDED
-    preparation_policy = staticmethod(
-        AllocationPolicy.can_prepare_recommended_allocation
-    )
-    operation = staticmethod(AllocationService.generate_recommendations)
 
 
 class ManualAllocationPreparationView(AllocationPreparationView):

@@ -41,6 +41,7 @@ from apps.bookings.views import (
     StaffBookingEntryView,
     StaffBookingQueueView,
     StaffBookingRejectView,
+    StaffBookingLegacyCancelView,
     StaffBookingConfirmView,
     StaffBookingPrepareView,
     StaffGroupBookingConfirmView,
@@ -170,9 +171,13 @@ urlpatterns = [
     # BOOKING ALLOCATION
     # =========================================================
 
-    # I keep allocation preparation separate from confirmation
-    # so that the existing services can enforce the requirements
-    # of each allocation strategy.
+    # Preserve existing bookmarks for explicit legacy reconciliation.
+
+    path(
+        "staff/buildings/<str:building_pk>/<str:pk>/cancel-legacy/",
+        StaffBookingLegacyCancelView.as_view(),
+        name="staff_booking_cancel_legacy",
+    ),
 
     path(
         "staff/buildings/<str:building_pk>/<str:pk>/prepare/",

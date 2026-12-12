@@ -120,8 +120,7 @@ class StudentDirectoryTests(TestCase):
             start_date=date(2026, 9, 1),
         )
 
-        # Active records from previous academic years must not
-        # appear as current information in the directory.
+        # Continuing relationships retain the original academic year.
         StudentEnrollment.objects.create(
             student=cls.other_student,
             program=cls.program,
@@ -272,7 +271,7 @@ class StudentDirectoryTests(TestCase):
         self.assertContains(response, self.program.name)
         self.assertContains(response, self.campus.name)
 
-    def test_historical_records_are_not_displayed_as_current(self):
+    def test_continuing_records_from_previous_year_are_displayed(self):
 
         self.client.force_login(self.admin)
 
@@ -281,18 +280,10 @@ class StudentDirectoryTests(TestCase):
             [self.other_student],
         )
 
-        self.assertContains(
-            response,
-            "No current enrollment",
-        )
-
-        self.assertContains(
-            response,
-            "No current campus placement",
-        )
-
-        self.assertNotContains(response, self.program.name)
-        self.assertNotContains(response, self.campus.name)
+        self.assertContains(response, self.program.name)
+        self.assertContains(response, self.campus.name)
+        self.assertNotContains(response, "No current enrollment")
+        self.assertNotContains(response, "No current campus placement")
 
     def test_summary_metrics_are_independent_of_filters(self):
 

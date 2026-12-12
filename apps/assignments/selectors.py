@@ -31,14 +31,12 @@ def operational_bed_positions(beds):
     ).filter(position__lte=F("configured_capacity"))
 
 
-def transfer_destination_beds(actor, source):
+def transfer_destination_beds(actor, source, day=None):
     """Return advisory inventory choices; the transfer service rechecks under locks."""
     student = source.student
-    if not student.nationality.code:
+    if not student.nationality.code or student.gender.code not in ('M', 'F'):
         return Bed.objects.none()
-    campus_ids = student.campus_assignments.filter(
-        academic_year__is_current=True, status="ACTIVE",
-    ).values("campus_id")
+    from apps.profiles.student.models.building_placement import StudentBuildingPlacement
     population = (
         Building.StudentPopulation.CHINESE
         if student.nationality.code == "CN"
@@ -46,7 +44,6 @@ def transfer_destination_beds(actor, source):
     )
     beds = operational_bed_positions(Bed.objects.with_hierarchy()).filter(
         room__floor__building__student_population=population,
-        room__floor__building__campus_id__in=campus_ids,
     )
 
     mixed = Q(room__floor__building__gender_policy=Building.GenderPolicy.MIXED)
@@ -77,8 +74,14 @@ def transfer_destination_beds(actor, source):
         room_id__in=open_booking_holds().exclude(participant__student__gender__code=gender)
         .values("bed__room_id"),
     )
-    if not TransferPolicy.is_global_admin(actor):
-        beds = beds.for_building(source.bed.room.floor.building_id)
+    source_building_id = source.bed.room.floor.building_id
+    admin = TransferPolicy.is_global_admin(actor)
+    if not StudentBuildingPlacement.objects.effective_on(day).filter(
+        campus_placement__student=student, building_id=source_building_id,
+    ).exists():
+        beds = beds.exclude(room__floor__building_id=source_building_id) if admin else Bed.objects.none()
+    elif not admin:
+        beds = beds.for_building(source_building_id)
     return beds.order_by(
         "room__floor__building__campus__name", "room__floor__building__name",
         "room__floor__floor_number", "room__position", "position",

@@ -1,0 +1,29 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}Review annual records{% endblock %}
+{% block content %}
+<header class="dms-page-header"><h1 class="dms-page-title">Review annual records</h1></header>
+<form method="get" class="dms-panel p-3">
+    {{ form.as_p }}
+    <button class="btn btn-primary">Compare records</button>
+</form>
+{% if evidence %}
+<section class="dms-panel p-3">
+    <h2>Continuity decision</h2>
+    <p>The first record will be identified as the continuous source for the second. Both original records remain in history.</p>
+    {% for row in evidence %}
+        <h3>{% if forloop.first %}Continuous source{% else %}Annual record{% endif %} #{{ row.id }}</h3>
+        <p>Student #{{ row.student_id }} · Academic year #{{ row.academic_year_id }} ·
+           {% if row.campus_id %}Campus #{{ row.campus_id }} · {{ row.status }}{% else %}Program #{{ row.program_id }} · {{ row.enrollment_status }} · Year of study {{ row.year_of_study|default:"unspecified" }}{% endif %}</p>
+        <p>{{ row.start_date }} to {{ row.end_date|default:"open" }}</p>
+    {% endfor %}
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}{{ field.as_hidden }}{% endfor %}
+        <input type="hidden" name="review" value="{{ review }}">
+        <label for="reason">Evidence supporting continuity</label>
+        <textarea class="form-control mb-3" name="reason" id="reason" required maxlength="255"></textarea>
+        <button class="btn btn-primary">Confirm continuity</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}

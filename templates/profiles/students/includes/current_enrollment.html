@@ -22,7 +22,7 @@
             </h2>
 
             <p class="dms-panel-description">
-                Primary active enrollment for the current academic year.
+                Effective primary academic enrollment.
             </p>
 
         </div>
@@ -194,7 +194,7 @@
 
         {% else %}
 
-            {% include "includes/empty_state.html" with title="No current primary enrollment" description="The student does not have a primary active enrollment for the current academic year. Other academic records may still exist below." icon="bi-mortarboard" only %}
+        {% include "includes/empty_state.html" with title="No current primary enrollment" description="The student does not have an effective primary enrollment. Previous academic records may still exist below." icon="bi-mortarboard" only %}
 
         {% endif %}
 

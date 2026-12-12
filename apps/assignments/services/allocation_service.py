@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -12,8 +13,9 @@ from apps.accommodations.models import Bed, Building, Floor, Room
 from apps.accommodations.models.campus.campus_model import Campus
 from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.university.models import University
-from apps.bookings.models.booking_models import BookingParticipant
+from apps.assignments.selectors import operational_bed_positions
 
 # SERVICES AND HELPERS
 from apps.assignments.services.assignment_service import (
@@ -24,6 +26,7 @@ from apps.assignments.services.commitment_queries import (
     beds_with_housing_commitments,
     exclude_committed_beds,
     open_booking_holds,
+    student_allocation_commitments,
 )
 
 # LOCKING STRATEGY
@@ -137,15 +140,11 @@ def _validate_student(student, campus, building, start_date):
     ):
         raise ValidationError("The student is ineligible for accommodation allocation.")
 
-    # A campus transfer ends the old record on the day the new one starts.
-    # An open-ended record still expires with the academic year.
-    covers_start = (
-        student.campus_assignments.for_campus(campus).covering_date(start_date)
-        .exists()
-    )
-    if not covers_start:
+    if not StudentBuildingPlacement.objects.effective_on(start_date).filter(
+        campus_placement__student=student, campus_placement__campus=campus, building=building,
+    ).exists():
         raise ValidationError(
-            "The student must be assigned to this campus on the expected check-in date."
+            "The student needs an effective placement in this building on the expected check-in date."
         )
 
     nationality = student.nationality.code
@@ -193,10 +192,8 @@ def _validate_members(
         )
 
     student_ids = [student.pk for student in students]
-    if Assignment.objects.filter(
-        student_id__in=student_ids,
-        status__in=ACTIVE_ASSIGNMENT_STATUSES,
-    ).exists():
+    assignments, unresolved, live_bookings = student_allocation_commitments(student_id__in=student_ids)
+    if assignments.exists():
         message = (
             "The student already has an active assignment."
             if len(students) == 1
@@ -204,7 +201,6 @@ def _validate_members(
         )
         raise ConflictError(message)
 
-    unresolved = AllocationRequestMember.objects.unresolved().filter(student_id__in=student_ids)
     if request_id is not None:
         unresolved = unresolved.exclude(allocation_request_id=request_id)
     if unresolved.exists():
@@ -215,11 +211,6 @@ def _validate_members(
         )
         raise ConflictError(message)
 
-    live_bookings = BookingParticipant.objects.filter(
-        student_id__in=student_ids,
-        booking__closed_at__isnull=True,
-        consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
-    )
     if booking_request_id is not None:
         live_bookings = live_bookings.exclude(booking_id=booking_request_id)
     if live_bookings.exists():
@@ -281,7 +272,7 @@ def _lock_beds(room, bed_ids):
         pk: get_locked_instance(Bed, pk, mode="exclusive")
         for pk in sorted(bed_ids)
     }
-    if any(bed.room_id != room.pk or bed.status != Bed.Status.AVAILABLE for bed in beds.values()):
+    if operational_bed_positions(Bed.objects.filter(pk__in=beds, room=room)).count() != len(beds):
         raise _RoomUnavailable
     if beds_with_housing_commitments(bed_ids=beds):
         raise _RoomUnavailable
@@ -302,7 +293,7 @@ def _select_beds(
     if room_id is not None:
         eligible_beds = eligible_beds.filter(room_id=room_id)
 
-    available_beds = exclude_committed_beds(eligible_beds)
+    available_beds = exclude_committed_beds(operational_bed_positions(eligible_beds))
     
     candidates = list(
         available_beds.values("room__floor_id", "room_id")
@@ -345,10 +336,7 @@ def _select_beds(
                     # Read the available bed IDs again with the room locked.
                     bed_ids = list(
                         exclude_committed_beds(
-                            Bed.objects.filter(
-                                room_id=room.pk,
-                                status=Bed.Status.AVAILABLE,
-                            )
+                            operational_bed_positions(Bed.objects.filter(room_id=room.pk))
                         )
                         .order_by("pk")
                         .values_list("pk", flat=True)[:required_beds]
@@ -636,7 +624,7 @@ def _local_write_time(campus, expected_check_in):
 
 def _validate_locked_solo_booking_bed(booking, building, bed, gender):
         """Recheck the held bed and room under the caller's inventory locks."""
-        if bed.room_id != booking.room_id or bed.status != Bed.Status.AVAILABLE:
+        if not operational_bed_positions(Bed.objects.filter(pk=bed.pk, room_id=booking.room_id)).exists():
             raise ConflictError("The held bed is no longer suitable for reservation.")
 
         room = bed.room
@@ -657,7 +645,7 @@ class AllocationService:
     """Prepare and finalize administrative accommodation allocations."""
 
     @staticmethod
-    def _start_locked_booking_allocation(
+    def _fulfill_locked_booking(
         *,
         actor,
         booking,
@@ -671,17 +659,7 @@ class AllocationService:
         expected_check_out=None,
         grace_period_days=0,
     ) -> AllocationRequest:
-        """Start a booking allocation under the caller's transaction and locks."""
-        strategies = AllocationRequest.AllocationStrategy
-        strategy = building.allocation_strategy
-
-        if strategy not in (
-            strategies.AUTOMATIC,
-            strategies.RECOMMENDED,
-            strategies.MANUAL,
-        ):
-            raise ConflictError("This building has no supported allocation strategy.")
-
+        """Create exact reservations and record booking-origin provenance."""
         schedule = {
             "expected_check_in": booking.planned_check_in,
             "expected_check_out": expected_check_out,
@@ -714,7 +692,7 @@ class AllocationService:
                 request_type=request_type,
                 source=AllocationRequest.Source.BOOKING,
                 booking_request=booking,
-                allocation_strategy=strategy,
+                allocation_strategy=AllocationRequest.AllocationStrategy.AUTOMATIC,
                 allow_partial=False,
                 building=building,
                 requested_by=actor,
@@ -732,12 +710,7 @@ class AllocationService:
             for student in students
         ]
 
-        if strategy == strategies.AUTOMATIC:
-            _finalize(request, members, beds_by_student, schedule, actor, now)
-        elif booking.roommate_group_id is not None:
-            # Group holds already identify the exact bed for each student.
-            return _write_proposals(request, members, beds_by_student)
-
+        _finalize(request, members, beds_by_student, schedule, actor, now)
         return request
 
     @staticmethod
@@ -802,35 +775,10 @@ class AllocationService:
         )
 
     @staticmethod
-    def generate_recommendations(
-        *,
-        actor,
-        students,
-        building,
-        expected_check_in,
-        check_in_deadline,
-        expected_check_out=None,
-        grace_period_days=0,
-        notes="",
-        allow_partial=False,
-    ) -> AllocationRequest:
-        """Save a proposed set of beds for a manager to review.
-
-        Pass one student for an individual request or several for a group.
-        The recommendation records the planned dates and student-to-bed
-        selections. Other workflows can still reserve the suggested beds.
-        """
+    def execute_automatic(**context) -> list[Assignment]:
+        """Reserve system-selected beds for a reviewed individual or group."""
         return AllocationService._start_allocation(
-            actor=actor,
-            students=tuple(students),
-            building=building,
-            strategy=AllocationRequest.AllocationStrategy.RECOMMENDED,
-            allow_partial=allow_partial,
-            notes=notes,
-            expected_check_in=expected_check_in,
-            expected_check_out=expected_check_out,
-            check_in_deadline=check_in_deadline,
-            grace_period_days=grace_period_days,
+            strategy=AllocationRequest.AllocationStrategy.AUTOMATIC, **context,
         )
 
     @staticmethod
@@ -868,10 +816,39 @@ class AllocationService:
         )
 
     @staticmethod
+    def review_roster(*, actor, building, students, allow_partial, **schedule):
+        """Validate advisory context before showing a review or compatible inventory."""
+        if not AllocationPolicy.can_initiate_allocation(actor, building):
+            raise PermissionDenied("You do not have permission to start this allocation.")
+        campus = building.campus
+        _require_operational_building(campus.university, campus, building)
+        _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
+        return _validate_members(
+            students, campus, building, schedule["expected_check_in"], allow_partial,
+        )
+
+    @staticmethod
+    def save_selected_proposal(*, strategy, selected_beds_by_student, **context):
+        """Save an exact Recommended or Manual mapping for scoped approval."""
+        if strategy not in (AllocationRequest.AllocationStrategy.RECOMMENDED, AllocationRequest.AllocationStrategy.MANUAL):
+            raise ValidationError("Select a human-selected allocation method.")
+        return AllocationService._start_allocation(
+            strategy=strategy, selected_beds_by_student=selected_beds_by_student, **context,
+        )
+
+    @staticmethod
+    def finalize_selected_allocation(*, strategy, selected_beds_by_student, **context):
+        """Record a scoped final decision and reserve the exact mapping atomically."""
+        return AllocationService._start_allocation(
+            strategy=strategy, selected_beds_by_student=selected_beds_by_student,
+            finalize_selection=True, **context,
+        )
+
+    @staticmethod
     @transaction.atomic
     def _start_allocation(
         *, actor, students, building, strategy, allow_partial, notes,
-        selected_beds_by_student=None, **schedule,
+        selected_beds_by_student=None, finalize_selection=False, **schedule,
     ):
         """Validate a new request and either save its proposal or reserve beds."""
         student_ids = _student_ids(students)
@@ -883,6 +860,9 @@ class AllocationService:
             raise ValidationError("Allocation notes must be text.")
 
         students, university, campus, building = _lock_allocation_context(student_ids, building.pk)
+        actor = get_user_model().objects.filter(pk=actor.pk).first()
+        if actor is None:
+            raise PermissionDenied("You do not have permission to start this allocation.")
         strategies = AllocationRequest.AllocationStrategy
         can_process = {
             strategies.AUTOMATIC: AllocationPolicy.can_execute_automatic_allocation,
@@ -896,16 +876,17 @@ class AllocationService:
 
         _require_operational_building(university, campus, building)
 
-        if building.allocation_strategy != strategy:
-            label = AllocationRequest.AllocationStrategy(strategy).label
-            raise ValidationError(f"This building does not use {str(label).lower()} allocation.")
+        if finalize_selection and not AllocationPolicy.can_confirm_selection(actor, building, strategy):
+            raise PermissionDenied("You do not have permission to finalize this selection.")
+        if strategy == strategies.AUTOMATIC and selected_beds_by_student is not None:
+            raise ValidationError("Automatic allocation selects beds for you.")
 
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
         students_by_gender = _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial
         )
 
-        if strategy == strategies.MANUAL:
+        if strategy != strategies.AUTOMATIC:
             beds = _prepare_manual_beds(
                 building, selected_beds_by_student, students_by_gender, allow_partial
             )
@@ -922,7 +903,7 @@ class AllocationService:
             AllocationRequest(
                 request_type=request_type,
                 source=AllocationRequest.Source.ADMINISTRATIVE,
-                allocation_strategy=building.allocation_strategy,
+                allocation_strategy=strategy,
                 allow_partial=allow_partial,
                 building=building,
                 requested_by=actor,
@@ -938,10 +919,11 @@ class AllocationService:
             for student in students
         ]
 
-        if strategy != strategies.AUTOMATIC:
+        if strategy != strategies.AUTOMATIC and not finalize_selection:
             return _write_proposals(request, members, beds)
 
-        return _finalize(request, members, beds, schedule, actor, now)
+        reservations = _finalize(request, members, beds, schedule, actor, now)
+        return reservations if strategy == strategies.AUTOMATIC else request
 
     @staticmethod
     def refresh_recommendation(*, actor, allocation_request) -> AllocationRequest:
@@ -1060,12 +1042,8 @@ class AllocationService:
         request, members, students, university, campus, building, schedule = (
             _request_context(allocation_request.pk)
         )
-        can_confirm = (
-            AllocationPolicy.can_confirm_manual_allocation
-            if strategy == AllocationRequest.AllocationStrategy.MANUAL
-            else AllocationPolicy.can_confirm_recommended_allocation
-        )
-        if not can_confirm(actor, building):
+        actor = get_user_model().objects.filter(pk=actor.pk).first()
+        if actor is None or not AllocationPolicy.can_confirm_selection(actor, building, strategy):
             raise PermissionDenied("You do not have permission to approve this proposal.")
 
         _require_open_proposal(request, strategy)

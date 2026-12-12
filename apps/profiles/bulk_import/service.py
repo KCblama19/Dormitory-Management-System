@@ -424,6 +424,8 @@ class ProfilesImportService:
             CampusAssignmentService.assign_student(
                 actor=actor,
                 student=student,
+                building=data.get("building_id"),
+                reason="Explicit building mapping in student import" if data.get("building_id") else "",
                 campus=data["campus_id"],
                 academic_year=data["academic_year"],
                 start_date=data["campus_start_date"],

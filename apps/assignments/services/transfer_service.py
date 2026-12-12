@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -11,7 +12,7 @@ from django.core.exceptions import (
 )
 
 # MODELS AND hELPERS
-from apps.accommodations.models import Bed, Building, Floor
+from apps.accommodations.models import Bed
 from apps.assignments.models import Assignment, TransferRequest
 from apps.assignments.services.assignment_service import (
     AssignmentService,
@@ -20,7 +21,13 @@ from apps.assignments.services.assignment_service import (
 )
 
 # SERVICES
-from apps.assignments.services.commitment_queries import open_booking_holds
+from apps.assignments.services.commitment_queries import active_housing_assignments
+from apps.assignments.services.housing_validation import (
+    require_building_authorization, validate_housing_bed, validate_housing_student,
+)
+from apps.assignments.services.transfer_placement import (
+    apply_transfer_placement, prepare_transfer_placement, revalidate_transfer_placement,
+)
 
 # APPLICATION DB LOCKING 
 from apps.core.db.locking import get_locked_instance, lock_rows
@@ -36,12 +43,6 @@ from apps.core.exceptions import (
 # APPLICATION POLICIES
 from apps.core.policies.transfer_policy import TransferPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
-
-
-ACTIVE_ASSIGNMENT_STATUSES = (
-    Assignment.Status.RESERVED,
-    Assignment.Status.CHECKED_IN,
-)
 
 
 def _bed_path(bed):
@@ -146,102 +147,26 @@ def _get_locked_destination_reservation(transfer, source, destination):
     return reservation
 
 def _validate_destination(source, destination, *, destination_reservation=None):
-    """Validate the destination against the locked housing and student state."""
+    """Validate the exact locked bed and permitted housing commitments."""
     if source.status != Assignment.Status.CHECKED_IN:
         raise ConflictError("A transfer requires a checked-in source assignment.")
-    
-    active_assignments = Assignment.objects.filter(
-        status__in=ACTIVE_ASSIGNMENT_STATUSES,
-    )
-
-    if destination_reservation is not None:
-        active_assignments = active_assignments.exclude(
-            pk=destination_reservation.pk,
-        )
-        
     if source.bed_id == destination.pk:
         raise ValidationError("Choose a destination other than the current bed.")
 
-    university, campus, building, floor, room, _ = _bed_path(destination)
-    student = source.student
-
-    if (
-        not university.is_active
-        or not campus.is_active
-        or not building.is_active
-        or floor.status != Floor.FloorStatus.ACTIVE
-        or floor.is_restricted
-        or destination.status != Bed.Status.AVAILABLE
-    ):
-        raise ConflictError("The destination bed is unavailable for transfer.")
-
-    configuration = room.effective_bed_configuration
-    if configuration is None or destination.position > configuration.bed_count:
-        raise ConflictError("The destination bed exceeds the room's configured capacity.")
-
-    if (
-        student.admission_status != student.AdmissionStatus.ACCEPTED
-        or student.eligibility_status != student.EligibilityStatus.ELIGIBLE
-        or source.review_status in {
-            Assignment.ReviewStatus.PENDING,
-            Assignment.ReviewStatus.REJECTED,
-        }
-    ):
-        raise ConflictError("The student is ineligible for transfer.")
-
-    if not student.campus_assignments.filter(
-        campus_id=campus.pk,
-        academic_year__is_current=True,
-        status="ACTIVE",
-    ).exists():
-        raise ValidationError(
-            "The student must have an active academic assignment at the destination campus."
-        )
-
-    nationality = student.nationality.code
-    if not nationality or (
-        (nationality == "CN")
-        != (building.student_population == Building.StudentPopulation.CHINESE)
-    ):
-        raise ValidationError("The student does not match the building's population policy.")
-
-    gender_code = student.gender.code
-    required_gender = {
-        Building.GenderPolicy.MALE_ONLY: "M",
-        Building.GenderPolicy.FEMALE_ONLY: "F",
-    }.get(building.gender_policy)
-
-    if required_gender is None:
-        required_gender = {
-            Floor.GenderConfiguration.MALE: "M",
-            Floor.GenderConfiguration.FEMALE: "F",
-        }.get(floor.gender_configuration)
-
-    if required_gender is not None and gender_code != required_gender:
-        raise ValidationError("The student does not match the destination's gender policy.")
-
-    if active_assignments.filter(bed_id=destination.pk).exists():
-        raise ConflictError("The destination bed already has an active assignment.")
-
-    if active_assignments.filter(student_id=student.pk).exclude(pk=source.pk).exists():
+    validate_housing_student(source.student, source)
+    assignments = active_housing_assignments().filter(student_id=source.student_id).exclude(pk=source.pk)
+    if destination_reservation is not None:
+        assignments = assignments.exclude(pk=destination_reservation.pk)
+    if assignments.exists():
         raise ConflictError("The student already has another active assignment.")
+    validate_housing_bed(source.student, destination, reservation=destination_reservation)
 
-    if active_assignments.filter(bed__room_id=room.pk).exclude(
-        student__gender__code=gender_code,
-    ).exists():
-        raise ConflictError("The destination room has incompatible active assignments.")
-    
-    room_holds = open_booking_holds().filter(bed__room_id=room.pk)
 
-    if room_holds.filter(bed_id=destination.pk).exists():
-        raise ConflictError("The destination bed is held for a booking request.")
-
-    if room_holds.exclude(
-        participant__student__gender__code=gender_code,
-    ).exists():
-        raise ConflictError(
-            "The destination room has incompatible booking participants."
-        )
+def _fresh_actor(actor):
+    actor = get_user_model().objects.filter(pk=actor.pk).first()
+    if actor is None:
+        raise PermissionDenied("The transfer operator's account is unavailable.")
+    return actor
 
 
 def _validate_move_date(move_date, *, local_date):
@@ -262,6 +187,8 @@ class TransferService:
         destination_bed,
         reason,
         requested_move_date=None,
+        authorize_placement=False,
+        placement_academic_year=None,
     ):
         source, destination = _lock_transfer_context(
             source_id=source_assignment.pk,
@@ -269,6 +196,7 @@ class TransferService:
         )
         _, campus, building, _, _, _ = _bed_path(destination)
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_request_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -284,11 +212,11 @@ class TransferService:
         if not isinstance(reason, str) or not reason.strip():
             raise ValidationError("A transfer reason is required.")
 
-        if requested_move_date is not None or TransferPolicy.is_student_account(actor):
-            _validate_move_date(
-                requested_move_date,
-                local_date=_campus_local_date(campus, timezone.now()),
-            )
+        now = timezone.now()
+        local_today = _campus_local_date(campus, now)
+        cross_building = building.pk != source.bed.room.floor.building_id
+        if requested_move_date is not None or cross_building or TransferPolicy.is_student_account(actor):
+            _validate_move_date(requested_move_date, local_date=local_today)
 
         if TransferRequest.objects.filter(status__in=TransferRequest.OPEN_STATUSES).filter(
             Q(source_assignment_id=source.pk) | Q(destination_bed_id=destination.pk)
@@ -296,6 +224,16 @@ class TransferService:
             raise ConflictError("The source or destination already has an open transfer.")
 
         _validate_destination(source, destination)
+        plan = {}
+        year = None
+        if cross_building:
+            plan, year = prepare_transfer_placement(
+                source, destination, requested_move_date,
+                source_today=_campus_local_date(source_campus, now),
+                confirmed=authorize_placement is True, year=placement_academic_year, reason=reason.strip(),
+            )
+        else:
+            require_building_authorization(source.student, building, requested_move_date or local_today)
 
         return AssignmentService._save_workflow_request(
             TransferRequest(
@@ -304,32 +242,18 @@ class TransferService:
                 initiated_by=actor,
                 transfer_reason=reason.strip(),
                 requested_move_date=requested_move_date,
+                placement_plan=plan,
+                placement_academic_year=year,
             )
         )
 
     @staticmethod
     @transaction.atomic
     def approve_transfer(*, actor, transfer_request, approved_move_date):
-        try:
-            reference = TransferRequest.objects.get(pk=transfer_request.pk)
-            source, destination = _lock_transfer_context(
-                source_id=reference.source_assignment_id,
-                destination_bed_id=reference.destination_bed_id,
-            )
-            transfer = get_locked_instance(
-                TransferRequest, reference.pk, mode="exclusive",
-            )
-        except TransferRequest.DoesNotExist as exc:
-            raise NotFoundError("The transfer request could not be found.") from exc
-
-        if (
-            transfer.source_assignment_id != source.pk
-            or transfer.destination_bed_id != destination.pk
-        ):
-            raise ConflictError("The transfer's source or destination changed. Please retry.")
-
+        transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_approve_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -351,6 +275,10 @@ class TransferService:
             raise ValidationError("The move date must be before the planned checkout date.")
 
         _validate_destination(source, destination)
+        if transfer.placement_plan:
+            revalidate_transfer_placement(transfer, source, destination, approved_move_date)
+        else:
+            require_building_authorization(source.student, building, approved_move_date)
 
         transfer.status = TransferRequest.Status.APPROVED
         transfer.approved_move_date = approved_move_date
@@ -398,6 +326,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_complete_transfer(
             actor,
             source=source,
@@ -419,37 +348,10 @@ class TransferService:
                 "moved into the destination."
             )
 
-        try:
-            destination_assignment = Assignment.objects.select_for_update(
-                of=("self",),
-            ).get(transfer_request_id=transfer.pk)
-        except Assignment.DoesNotExist as exc:
-            raise ConflictError(
-                "The approved transfer has no destination reservation."
-            ) from exc
-
-        if (
-            destination_assignment.student_id != source.student_id
-            or destination_assignment.bed_id != destination.pk
-            or destination_assignment.status != Assignment.Status.RESERVED
-        ):
-            raise ConflictError(
-                "The destination reservation no longer matches this transfer."
-            )
-
-        if destination_assignment.review_status in {
-            Assignment.ReviewStatus.PENDING,
-            Assignment.ReviewStatus.REJECTED,
-        }:
-            raise ConflictError(
-                "Resolve the destination's eligibility review before completing the move."
-            )
-
-        _validate_destination(
-            source,
-            destination,
-            destination_reservation=destination_assignment,
-        )
+        destination_assignment = _get_locked_destination_reservation(transfer, source, destination)
+        if destination_assignment.expected_check_in != transfer.approved_move_date:
+            raise ConflictError("The destination arrival date no longer matches the approved transfer. Review the reservation.")
+        validate_housing_student(source.student, destination_assignment)
 
         # Use a fresh timestamp after acquiring the locks. The grace
         # period includes the entire final day in the configured timezone.
@@ -471,6 +373,24 @@ class TransferService:
                 destination_assignment,
             ):
                 raise PermissionDenied("You do not have permission to approve an early move.")
+
+        _validate_destination(source, destination, destination_reservation=destination_assignment)
+        if transfer.placement_plan:
+            source_campus = source.bed.room.floor.building.campus
+            if (
+                transfer.placement_plan["change"] and source_campus.pk != campus.pk
+                and _campus_local_date(source_campus, now) != local_date
+            ):
+                raise ConflictError(
+                    "The campuses are on different calendar dates. Complete this placement change "
+                    "when the local dates agree, within the approved arrival window."
+                )
+            reviewed = revalidate_transfer_placement(
+                transfer, source, destination, local_date, reservation=destination_assignment,
+            )
+            apply_transfer_placement(transfer, destination, reviewed, actor, local_date)
+        else:
+            require_building_authorization(source.student, building, local_date)
 
         # Close the source first so the student never has two checked-in
         # assignments. A failure later in the transaction restores it.
@@ -504,6 +424,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_approve_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -531,6 +452,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_request_transfer_cancellation(
             actor, source=source, destination_building=building,
         ):
@@ -567,6 +489,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
+        actor = _fresh_actor(actor)
         if not TransferPolicy.can_cancel_transfer(
             actor, source=source, destination_building=building,
         ):

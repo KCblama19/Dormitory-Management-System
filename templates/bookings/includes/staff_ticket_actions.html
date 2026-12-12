@@ -2,11 +2,14 @@
     <a href="{% url 'bookings:staff_booking_approve' building.pk booking.pk %}" class="btn btn-primary">Approve booking</a>
     <a href="{% url 'bookings:staff_booking_reject' building.pk booking.pk %}" class="btn btn-outline-danger">Reject booking</a>
 {% elif can_prepare %}
-    <a href="{% url 'bookings:staff_booking_prepare' building.pk booking.pk %}" class="btn btn-primary">Prepare allocation</a>
+    <a href="{% url 'bookings:staff_booking_prepare' building.pk booking.pk %}" class="btn btn-primary">Review legacy held bed</a>
 {% elif can_confirm %}
     {% if booking.roommate_group_id %}
-        <a href="{% url 'bookings:staff_booking_confirm_group' building.pk booking.pk %}" class="btn btn-primary">Review and confirm group</a>
+        <a href="{% url 'bookings:staff_booking_confirm_group' building.pk booking.pk %}" class="btn btn-primary">Confirm legacy group reservations</a>
     {% else %}
-        <a href="{% url 'bookings:staff_booking_confirm' building.pk booking.pk %}" class="btn btn-primary">Review and confirm reservation</a>
+        <a href="{% url 'bookings:staff_booking_confirm' building.pk booking.pk %}" class="btn btn-primary">Confirm legacy reservation</a>
     {% endif %}
+{% endif %}
+{% if can_cancel_legacy %}
+    <a href="{% url 'bookings:staff_booking_cancel_legacy' building.pk booking.pk %}" class="btn btn-outline-danger">Cancel legacy booking</a>
 {% endif %}

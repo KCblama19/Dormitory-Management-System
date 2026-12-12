@@ -198,7 +198,6 @@ class RecordDetailView(HierarchyView):
             ("Code", building.code), ("Building number", building.building_number),
             ("Student population", building.get_student_population_display()),
             ("Gender policy", building.get_gender_policy_display()),
-            ("Allocation strategy", building.get_allocation_strategy_display()),
             ("Default bed configuration", building.default_bed_configuration),
             ("Maximum floors", building.max_floors),
             ("Rooms", Room.objects.filter(floor__building=building).count()),

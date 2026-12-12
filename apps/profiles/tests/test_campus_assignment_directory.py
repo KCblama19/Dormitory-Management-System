@@ -567,15 +567,14 @@ class CampusPlacementDirectoryTests(TestCase):
     # ---------------------------------------------------------
 
     def test_pagination_preserves_filters_and_record_order(self):
-        # Additional closed records avoid violating the one-active
-        # placement per student and academic year constraint.
+        # Place the additional one-day records in the gap between existing placements.
         StudentAssignCampus.objects.bulk_create([
             StudentAssignCampus(
                 student=self.student,
                 campus=self.old_campus,
                 academic_year=self.previous_year,
-                start_date=date(2025, 10, 1) + timedelta(days=index),
-                end_date=date(2025, 10, 2) + timedelta(days=index),
+                start_date=date(2026, 7, 1) + timedelta(days=index),
+                end_date=date(2026, 7, 2) + timedelta(days=index),
                 status=StudentAssignCampus.AssignmentStatus.ENDED,
             )
             for index in range(26)

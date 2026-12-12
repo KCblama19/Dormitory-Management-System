@@ -16,7 +16,7 @@
     </header>
     <div class="booking-layout">
         <div>
-            <p>Accept to join the application. The final acceptance checks that the room can hold the whole group. Declining closes the group application.</p>
+            <p>Accept to join the application. The final acceptance checks whether all selected beds are still available. Declining closes the group application.</p>
             {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Submit response" button_style="primary" %}
         </div>
         <section class="dms-panel dms-form-section align-self-start" aria-labelledby="invitation-room">
@@ -24,6 +24,7 @@
             {% with building=booking.room.floor.building %}
                 <p class="text-muted">{{ building.name }} · {{ building.campus.name }}</p>
                 <dl class="booking-summary-facts">
+                    <dt>Your requested bed</dt><dd>{% if invited_participant.selected_bed %}Bed {{ invited_participant.selected_bed.position }}{% else %}Legacy invitation · No bed was selected{% endif %}</dd>
                     <dt>Planned check-in</dt><dd>{{ booking.planned_check_in }}</dd>
                     <dt>Response deadline</dt><dd>{% format_campus_arrival booking.expires_at building.campus %}</dd>
                 </dl>

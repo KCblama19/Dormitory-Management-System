@@ -25,6 +25,7 @@
                 <thead>
                     <tr>
                         <th scope="col">Period</th>
+                        <th scope="col">Academic year</th>
                         <th scope="col">Status</th>
                         <th scope="col">Opens</th>
                         <th scope="col">Closes</th>
@@ -40,6 +41,7 @@
                                     {{ period.name }}
                                 {% endif %}
                             </th>
+                            <td>{{ period.academic_year|default:"Unclassified" }}</td>
                             <td>
                                 {% if now < period.opens_at %}<span class="dms-status" data-tone="info">Upcoming</span>
                                 {% elif now < period.closes_at %}<span class="dms-status" data-tone="success">Open</span>

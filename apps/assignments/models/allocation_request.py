@@ -27,12 +27,13 @@ class AllocationRequest(TimeStampModel):
             Allocate and reserve suitable beds immediately.
 
         RECOMMENDED:
-            Generate recommended bed selections without reserving them.
-            Staff must confirm the selections before assignments are created.
+            Review compatible alternatives and choose an exact mapping.
 
         MANUAL:
-            Allow authorized staff to select beds manually.
-            Assignments are created only after confirmation and revalidation.
+            Browse compatible inventory and choose an exact mapping.
+
+        Managers and global admins can finalize a human-selected mapping.
+        Building staff save the selection for approval.
 
     Request origins:
         ADMINISTRATIVE:
@@ -53,9 +54,8 @@ class AllocationRequest(TimeStampModel):
                 implemented yet.).
 
     Important:
-        The selected allocation strategy is stored on this record.
-        It must not change when the Building's allocation configuration
-        changes later.
+        The method chosen for the operation is stored on this record.
+        Saved proposals and historical bookings retain their recorded method.
 
     Request/member status consistency is enforced transactionally
     by the allocation services because it depends on multiple records.

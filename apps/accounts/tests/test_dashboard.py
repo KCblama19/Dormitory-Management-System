@@ -20,6 +20,7 @@ from apps.bookings.services.booking_service import BookingService
 from apps.bookings.services.roommate_group_service import save_roommate_group
 from apps.bookings.tests import BookingFixtures
 from apps.profiles.staff.models.staff_models import Staff
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 
 class DashboardTests(BookingFixtures, TestCase):
@@ -192,15 +193,18 @@ class DashboardTests(BookingFixtures, TestCase):
 
     def test_student_primary_action_tracks_readiness_and_current_request(self):
         actor = self.competitor.user
+        campus_placement = self.competitor.campus_assignments.get()
+        campus_placement.building_placements.all().delete()
         response = self.overview(actor)
         self.assertEqual(response.context["past_stay_count"], 0)
         self.assertEqual(response.context["transfer_count"], 0)
-        self.assertContains(response, "No current academic campus")
+        self.assertEqual(response.context["academic_campus"], self.campus)
         self.assertEqual(response.context["primary_action"][1], response.context["readiness_url"])
 
-        year = self.competitor.campus_assignments.first().academic_year
-        year.is_current = True
-        year.save(update_fields=["is_current"])
+        BuildingPlacementService.authorize(
+            actor=self.admin, student=self.competitor, building=self.building,
+            start_date=self.day, reason="Reviewed future building authorization",
+        )
         response = self.overview(actor)
         self.assertEqual(response.context["primary_action"][1], reverse("bookings:student_booking_create"))
         booking = self.submit(student=self.competitor)
@@ -255,13 +259,11 @@ class DashboardTests(BookingFixtures, TestCase):
             self.student_url("detail", booking),
         )
 
-    def test_booking_confirmation_is_separate_from_administrative_proposals(self):
+    def test_legacy_reconciliation_is_separate_from_administrative_proposals(self):
         self.set_strategy(AllocationRequest.AllocationStrategy.MANUAL)
         booking = self.submit(group=True)
         self.accept(booking)
-        BookingService.approve_group(
-            actor=self.manager, booking_id=booking.pk, check_in_deadline=self.day,
-        )
+        self.legacy_approval(booking, AllocationRequest.AllocationStrategy.MANUAL)
         overview = self.overview(self.manager)
         self.assertEqual(overview.context["booking_stages"][1][1], 1)
         self.assertEqual(overview.context["decision_queues"][3]["count"], 0)

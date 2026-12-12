@@ -1,6 +1,7 @@
 """Integration tests for administrative enrollment creation."""
 
 from datetime import date
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
@@ -739,58 +740,24 @@ class EnrollmentCreationTests(TestCase):
 
         self.assertContains(response, "Previous enrollment")
 
-    def test_progression_creates_separate_enrollment(self):
+    @patch("apps.profiles.student.services.enrollment_service.timezone.localdate", return_value=date(2027, 9, 1))
+    def test_progression_preserves_enrollment_and_records_academic_history(self, localdate):
         source = self.create_progression_source()
         later_year = self.create_later_academic_year()
-
-        original_version = source.updated_at
-
-        response = self.client.post(
-            self.progression_url(source),
-            self.progression_data(later_year),
-        )
-
+        response = self.client.post(self.progression_url(source), self.progression_data(later_year))
         self.assertEqual(response.status_code, 302)
-
-        new_enrollment = StudentEnrollment.objects.get(
-            student=self.student,
-            academic_year=later_year,
-        )
-
         source.refresh_from_db()
+        self.assertEqual(StudentEnrollment.objects.filter(student=self.student).count(), 1)
+        self.assertEqual(source.academic_year, self.academic_year)
+        self.assertEqual(source.start_date, date(2026, 9, 1))
+        self.assertEqual(source.year_of_study, 2)
+        change = source.progressions.get()
+        self.assertEqual((change.previous_year_of_study, change.year_of_study), (1, 2))
+        self.assertEqual(change.academic_year, later_year)
+        self.assertEqual(change.recorded_by, self.admin)
 
-        self.assertNotEqual(
-            new_enrollment.pk,
-            source.pk,
-        )
-
-        self.assertEqual(
-            source.academic_year,
-            self.academic_year,
-        )
-
-        self.assertEqual(source.year_of_study, 1)
-        self.assertEqual(new_enrollment.year_of_study, 2)
-
-        self.assertEqual(
-            source.updated_at,
-            original_version,
-        )
-
-        self.assertTrue(source.is_primary)
-        self.assertTrue(new_enrollment.is_primary)
-
-        self.assertEqual(
-            source.enrollment_status,
-            StudentEnrollment.EnrollmentStatus.ACTIVE,
-        )
-
-        self.assertEqual(
-            new_enrollment.enrollment_status,
-            StudentEnrollment.EnrollmentStatus.ACTIVE,
-        )
-
-    def test_progression_does_not_change_current_academic_year(self):
+    @patch("apps.profiles.student.services.enrollment_service.timezone.localdate", return_value=date(2027, 9, 1))
+    def test_progression_does_not_change_current_academic_year(self, localdate):
         source = self.create_progression_source()
         later_year = self.create_later_academic_year()
 
@@ -859,7 +826,8 @@ class EnrollmentCreationTests(TestCase):
             error.exception.message,
         )
 
-    def test_progression_cannot_override_student_ownership(self):
+    @patch("apps.profiles.student.services.enrollment_service.timezone.localdate", return_value=date(2027, 9, 1))
+    def test_progression_cannot_override_student_ownership(self, localdate):
         source = self.create_progression_source()
         later_year = self.create_later_academic_year()
 
@@ -876,18 +844,19 @@ class EnrollmentCreationTests(TestCase):
         self.assertTrue(
             StudentEnrollment.objects.filter(
                 student=self.student,
-                academic_year=later_year,
+                progressions__academic_year=later_year,
             ).exists(),
         )
 
         self.assertFalse(
             StudentEnrollment.objects.filter(
                 student=self.other_student,
-                academic_year=later_year,
+                progressions__academic_year=later_year,
             ).exists(),
         )
 
-    def test_student_can_repeat_year_without_automatic_increment(self):
+    @patch("apps.profiles.student.services.enrollment_service.timezone.localdate", return_value=date(2027, 9, 1))
+    def test_student_can_repeat_year_without_automatic_increment(self, localdate):
         source = self.create_progression_source()
         later_year = self.create_later_academic_year()
 
@@ -903,7 +872,7 @@ class EnrollmentCreationTests(TestCase):
 
         enrollment = StudentEnrollment.objects.get(
             student=self.student,
-            academic_year=later_year,
+            progressions__academic_year=later_year,
         )
 
         self.assertEqual(enrollment.year_of_study, 1)
