@@ -54,7 +54,7 @@ class BuildingPlacementTests(TestCase):
 class BuildingPlacementUpgradeTests(TransactionTestCase):
     def test_upgrade_preserves_ambiguous_campus_history(self):
         call_command("migrate", "profiles", "0008", verbosity=0)
-        self.addCleanup(call_command, "migrate", "profiles", "0009", verbosity=0)
+        self.addCleanup(call_command, "migrate", "profiles", verbosity=0)
         building = make_hierarchy().building
         year = make_year(building)
         student = make_student("LEGACY01", building.campus, year)
