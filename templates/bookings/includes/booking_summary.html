@@ -6,16 +6,24 @@
         <a class="btn btn-outline-secondary" href="{% if is_group %}#application{% else %}{{ group_url }}{% querystring mode_filters %}{% endif %}"{% if is_group %} aria-current="page"{% endif %}><i class="bi bi-people" aria-hidden="true"></i> Group</a>
     </nav>
     <dl class="booking-summary-facts">
-        <dt>Campus</dt><dd>{{ context_building.campus.name|default:"—" }}</dd>
-        <dt>Building</dt><dd>{{ context_building.name|default:"—" }}</dd>
-        <dt>Room</dt><dd>{{ selected_room.full_code|default:"—" }}</dd>
-        <dt>Planned check-in</dt><dd>{{ discovery.cleaned_data.planned_check_in|date:"j M Y"|default:"—" }}</dd>
+        <dt>Campus</dt><dd>{{ context_building.campus.name|default:"â€”" }}</dd>
+        <dt>Building</dt><dd>{{ context_building.name|default:"â€”" }}</dd>
+        <dt>Room</dt><dd>{{ selected_room.full_code|default:"â€”" }}</dd>
+        <dt>Planned check-in</dt><dd>{{ discovery.cleaned_data.planned_check_in|date:"j M Y"|default:"â€”" }}</dd>
         <dt>Mode</dt><dd>{% if is_group %}Group{% else %}Individual{% endif %}</dd>
-        <dt>Party size</dt><dd>{{ party_size|default:"—" }}</dd>
+        <dt>Party size</dt><dd>{{ party_size|default:"â€”" }}</dd>
     </dl>
 
     {% include "includes/form_errors.html" with form=form only %}
     {% if selected_room %}
+        <details class="mb-3">
+            <summary>Bed availability in this room</summary>
+            <ul class="list-unstyled mt-2 mb-0">
+                {% for position, state in selected_room_inventory %}
+                    <li>Bed {{ position }} · <span class="dms-status" data-tone="{{ state.1 }}">{{ state.0 }}</span></li>
+                {% endfor %}
+            </ul>
+        </details>
         <form method="post" action="#application">
             {% csrf_token %}
             {% for hidden in form.hidden_fields %}
@@ -23,11 +31,14 @@
             {% endfor %}
             <input type="hidden" name="building" value="{{ discovery.building.value|default_if_none:'' }}">
             <input type="hidden" name="building_id" value="{{ selected_building.pk|default_if_none:'' }}">
-            <div data-enhanced-select>{% include "includes/form_field.html" with field=form.period_id only %}</div>
+            {% include "includes/form_field.html" with field=form.period_id only %}
+            {% for field in form.bed_choices %}
+                {% include "includes/form_field.html" with field=field only %}
+            {% endfor %}
             {% if form.fields.period_id.queryset %}
                 <ul class="booking-period-windows">
                     {% for period in form.fields.period_id.queryset %}
-                        <li><strong>{{ period.name }}</strong><br>{% format_campus_arrival period.opens_at context_building.campus %} – {% format_campus_arrival period.closes_at context_building.campus %}</li>
+                        <li><strong>{{ period.name }} Â· {{ period.academic_year|default:"Unclassified" }}</strong><br>{% format_campus_arrival period.opens_at context_building.campus %} â€“ {% format_campus_arrival period.closes_at context_building.campus %}</li>
                     {% endfor %}
                 </ul>
             {% endif %}
@@ -36,18 +47,32 @@
                     <h3 class="h6">Roster for this application</h3>
                     {% include "bookings/includes/review_roster.html" %}
                 </div>
-                <p class="small text-muted">Beds are held only after every roommate accepts and the full group still fits.</p>
+                <p class="small text-muted">Your selected beds are held once every roommate accepts and all selected beds are still available.</p>
             {% else %}
                 <div class="booking-summary-roster">
                     <h3 class="h6">Booking for</h3>
-                    <p class="mb-0">{{ request.user.student.full_name }} · {{ request.user.student.student_id }}</p>
+                    <p class="mb-0">{{ request.user.student.full_name }} Â· {{ request.user.student.student_id }}</p>
                 </div>
-                <p class="small text-muted">A compatible bed is held while your request is reviewed.</p>
+                <p class="small text-muted">Your selected bed is held while your request is reviewed.</p>
             {% endif %}
             {% if review_required %}
                 <a class="btn btn-primary w-100" href="{% querystring selection room_id=selected_room.pk period_id=form.cleaned_data.period_id.pk page=page_obj.number %}#application">Review current roster again</a>
+            {% elif selection_token %}
+                <section aria-labelledby="review-exact-beds">
+                    <h3 class="h6" id="review-exact-beds">Review selected beds</h3>
+                    <ul>
+                        {% for student, bed in selection_review %}
+                            <li>{{ student.full_name }} Â· Bed {{ bed.position }}</li>
+                        {% endfor %}
+                    </ul>
+                </section>
+                <input type="hidden" name="selection_token" value="{{ selection_token }}">
+                <button type="submit" class="btn btn-outline-secondary w-100 mb-2" name="review_selection" value="1">Review changes</button>
+                <button type="submit" class="btn btn-primary w-100">Confirm and invite roommates</button>
+            {% elif is_group %}
+                <button type="submit" class="btn btn-primary w-100" name="review_selection" value="1">Review selected beds</button>
             {% else %}
-                <button type="submit" class="btn btn-primary w-100">{% if is_group %}Submit and invite roommates{% else %}Submit booking{% endif %}</button>
+                <button type="submit" class="btn btn-primary w-100">Submit booking</button>
             {% endif %}
         </form>
     {% else %}

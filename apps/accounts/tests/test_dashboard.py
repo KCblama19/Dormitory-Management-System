@@ -203,7 +203,7 @@ class DashboardTests(BookingFixtures, TestCase):
 
         BuildingPlacementService.authorize(
             actor=self.admin, student=self.competitor, building=self.building,
-            start_date=campus_placement.start_date, reason="Reviewed building authorization",
+            start_date=self.day, reason="Reviewed future building authorization",
         )
         response = self.overview(actor)
         self.assertEqual(response.context["primary_action"][1], reverse("bookings:student_booking_create"))
@@ -259,13 +259,11 @@ class DashboardTests(BookingFixtures, TestCase):
             self.student_url("detail", booking),
         )
 
-    def test_booking_confirmation_is_separate_from_administrative_proposals(self):
+    def test_legacy_reconciliation_is_separate_from_administrative_proposals(self):
         self.set_strategy(AllocationRequest.AllocationStrategy.MANUAL)
         booking = self.submit(group=True)
         self.accept(booking)
-        BookingService.approve_group(
-            actor=self.manager, booking_id=booking.pk, check_in_deadline=self.day,
-        )
+        self.legacy_approval(booking, AllocationRequest.AllocationStrategy.MANUAL)
         overview = self.overview(self.manager)
         self.assertEqual(overview.context["booking_stages"][1][1], 1)
         self.assertEqual(overview.context["decision_queues"][3]["count"], 0)

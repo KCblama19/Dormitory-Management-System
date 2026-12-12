@@ -1,4 +1,4 @@
-{% load workspace_tags %}
+{% load workspace_tags housing_labels %}
 {% load tz %}
 {% with zone=booking.room.floor.building.campus.timezone %}
     <section class="dms-panel dms-form-section dms-ticket-facts mb-3" aria-labelledby="booking-summary">
@@ -33,6 +33,7 @@
                     <tr>
                         <th scope="col">Student</th>
                         <th scope="col">Consent</th>
+                        <th scope="col">Selected bed</th>
                         <th scope="col">Bed hold</th>
                     </tr>
                 </thead>
@@ -47,9 +48,10 @@
                                 {% if participant.student_id == booking.applicant_id %}<span class="text-muted"> · Applicant</span>{% endif %}
                             </th>
                             <td>{{ participant.get_consent_status_display }}</td>
+                            <td>{% if participant.selected_bed %}Bed {{ participant.selected_bed.position }}{% else %}Legacy · No selection{% endif %}</td>
                             <td>
                                 {% for hold in participant.holds.all %}
-                                    {% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}
+                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}
                                     {% if not forloop.last %}<br>{% endif %}
                                 {% empty %}
                                     No hold

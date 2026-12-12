@@ -327,11 +327,15 @@ class AllocationWorkflowTests(TestCase):
         )
         participant = BookingParticipant.objects.create(booking=booking, student=self.second)
         BookingHold.objects.create(participant=participant, bed=self.beds[0])
-        BookingService.approve_solo(
-            actor=self.manager, booking_id=booking.pk, check_in_deadline=self.day,
+        BookingRequest.objects.filter(pk=booking.pk).update(
+            status=BookingRequest.Status.APPROVED, decided_by=self.manager, decided_at=now,
         )
-        allocation = AllocationRequest.objects.get(booking_request=booking)
-        self.assertEqual(allocation.allocation_strategy, "MANUAL")
+        allocation = AllocationRequest.objects.create(
+            request_type="INDIVIDUAL", source=AllocationRequest.Source.BOOKING,
+            booking_request=booking, allocation_strategy="MANUAL", building=self.building,
+            expected_check_in=self.day, check_in_deadline=self.day, requested_by=self.manager,
+        )
+        allocation.members.create(student=self.second)
         self.client.force_login(self.manager)
         page = self.client.get(allocation_url("allocation-request-detail", allocation.pk))
         self.assertContains(page, "managed through the booking workflow")
@@ -346,7 +350,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertIn("bed", response.context["selection_formset"].forms[0].errors)
         self.assertFalse(Assignment.objects.exists())
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
-        BookingService.prepare_solo_allocation(actor=self.staff, booking_id=booking.pk, selected_bed_id=self.beds[0].pk)
+        BookingService.prepare_solo_allocation(actor=self.manager, booking_id=booking.pk, selected_bed_id=self.beds[0].pk)
         BookingService.confirm_solo_allocation(actor=self.manager, booking_id=booking.pk, expected_bed_id=self.beds[0].pk)
         self.assertEqual(Assignment.objects.get().bed, self.beds[0])
         allocation.refresh_from_db()

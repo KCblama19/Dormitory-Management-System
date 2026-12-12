@@ -15,6 +15,7 @@ from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.university.models import University
 from apps.bookings.models.booking_models import BookingParticipant
+from apps.assignments.selectors import operational_bed_positions
 
 # SERVICES AND HELPERS
 from apps.assignments.services.assignment_service import (
@@ -278,7 +279,7 @@ def _lock_beds(room, bed_ids):
         pk: get_locked_instance(Bed, pk, mode="exclusive")
         for pk in sorted(bed_ids)
     }
-    if any(bed.room_id != room.pk or bed.status != Bed.Status.AVAILABLE for bed in beds.values()):
+    if operational_bed_positions(Bed.objects.filter(pk__in=beds, room=room)).count() != len(beds):
         raise _RoomUnavailable
     if beds_with_housing_commitments(bed_ids=beds):
         raise _RoomUnavailable
@@ -299,7 +300,7 @@ def _select_beds(
     if room_id is not None:
         eligible_beds = eligible_beds.filter(room_id=room_id)
 
-    available_beds = exclude_committed_beds(eligible_beds)
+    available_beds = exclude_committed_beds(operational_bed_positions(eligible_beds))
     
     candidates = list(
         available_beds.values("room__floor_id", "room_id")
@@ -342,10 +343,7 @@ def _select_beds(
                     # Read the available bed IDs again with the room locked.
                     bed_ids = list(
                         exclude_committed_beds(
-                            Bed.objects.filter(
-                                room_id=room.pk,
-                                status=Bed.Status.AVAILABLE,
-                            )
+                            operational_bed_positions(Bed.objects.filter(room_id=room.pk))
                         )
                         .order_by("pk")
                         .values_list("pk", flat=True)[:required_beds]
@@ -633,7 +631,7 @@ def _local_write_time(campus, expected_check_in):
 
 def _validate_locked_solo_booking_bed(booking, building, bed, gender):
         """Recheck the held bed and room under the caller's inventory locks."""
-        if bed.room_id != booking.room_id or bed.status != Bed.Status.AVAILABLE:
+        if not operational_bed_positions(Bed.objects.filter(pk=bed.pk, room_id=booking.room_id)).exists():
             raise ConflictError("The held bed is no longer suitable for reservation.")
 
         room = bed.room
@@ -654,7 +652,7 @@ class AllocationService:
     """Prepare and finalize administrative accommodation allocations."""
 
     @staticmethod
-    def _start_locked_booking_allocation(
+    def _fulfill_locked_booking(
         *,
         actor,
         booking,
@@ -668,17 +666,7 @@ class AllocationService:
         expected_check_out=None,
         grace_period_days=0,
     ) -> AllocationRequest:
-        """Start a booking allocation under the caller's transaction and locks."""
-        strategies = AllocationRequest.AllocationStrategy
-        strategy = building.allocation_strategy
-
-        if strategy not in (
-            strategies.AUTOMATIC,
-            strategies.RECOMMENDED,
-            strategies.MANUAL,
-        ):
-            raise ConflictError("This building has no supported allocation strategy.")
-
+        """Create exact reservations and record booking-origin provenance."""
         schedule = {
             "expected_check_in": booking.planned_check_in,
             "expected_check_out": expected_check_out,
@@ -711,7 +699,7 @@ class AllocationService:
                 request_type=request_type,
                 source=AllocationRequest.Source.BOOKING,
                 booking_request=booking,
-                allocation_strategy=strategy,
+                allocation_strategy=AllocationRequest.AllocationStrategy.AUTOMATIC,
                 allow_partial=False,
                 building=building,
                 requested_by=actor,
@@ -729,12 +717,7 @@ class AllocationService:
             for student in students
         ]
 
-        if strategy == strategies.AUTOMATIC:
-            _finalize(request, members, beds_by_student, schedule, actor, now)
-        elif booking.roommate_group_id is not None:
-            # Group holds already identify the exact bed for each student.
-            return _write_proposals(request, members, beds_by_student)
-
+        _finalize(request, members, beds_by_student, schedule, actor, now)
         return request
 
     @staticmethod

@@ -355,7 +355,16 @@
     .workspace-page { --dms-content-padding: 14px; }
     .dms-topbar { gap: 8px; padding-inline: 8px; min-height: 52px; }
     .dms-topbar-leading, .dms-topbar-actions { gap: 7px; }
-    .dms-account-details { display: none; }
+    .dms-account-details,
+    .dms-topbar-actions > .dms-language,
+    .dms-topbar-actions > .dms-notifications { display: none; }
+    .dms-workspace-date > .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
     .dms-university-fields { grid-template-columns: 1fr; }
     .dms-university-timezone { grid-column: auto; }
 }

@@ -25,7 +25,12 @@
                 <p>Expected checkout {{ booking.allocation_request.expected_check_out }}</p>
             {% endif %}
         {% elif form.check_in_deadline %}
-            <p>Current building strategy {{ building.get_allocation_strategy_display }}</p>
+            <p>Approval creates reservations for the selected beds. Physical check-in follows separately.</p>
+            <ul>
+                {% for participant in participants %}
+                    <li>{{ participant.student.full_name }} · {% if participant.selected_bed %}Bed {{ participant.selected_bed.position }}{% else %}Legacy · No selection{% endif %}</li>
+                {% endfor %}
+            </ul>
         {% endif %}
         {% if group_confirmation %}
             <h2 class="h5">Proposed bed assignments</h2>

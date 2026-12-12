@@ -6,6 +6,7 @@ from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from apps.accommodations.models import Bed, Building, Floor, Room
+from apps.assignments.selectors import operational_bed_positions
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
     exclude_committed_beds,
@@ -20,21 +21,21 @@ def open_periods(now):
     return BookingPeriod.objects.filter(opens_at__lte=now, closes_at__gt=now)
 
 
-def _available_beds():
-    return exclude_committed_beds(Bed.objects.filter(status=Bed.Status.AVAILABLE))
+def available_booking_beds():
+    return exclude_committed_beds(operational_bed_positions(Bed.objects.all()))
 
 
 def discovery_buildings(rooms):
     """Roll up operational and uncommitted places across the compatible room set."""
     room_ids = rooms.order_by().values("pk")
-    operational = Q(floors__rooms__beds__status=Bed.Status.AVAILABLE)
+    operational = Q(floors__rooms__beds__in=operational_bed_positions(Bed.objects.all()))
     return (
         Building.objects.filter(floors__rooms__in=room_ids)
         .select_related("campus")
         .annotate(
             compatible_rooms=Count("floors__rooms", distinct=True),
             operational_places=Count("floors__rooms__beds", filter=operational),
-            available_places=Count("floors__rooms__beds", filter=Q(floors__rooms__beds__in=_available_beds())),
+            available_places=Count("floors__rooms__beds", filter=Q(floors__rooms__beds__in=available_booking_beds())),
         )
         .order_by("campus__name", "name", "pk")
     )
@@ -112,7 +113,7 @@ def discover_rooms(*, students, check_in, now, building_search=""):
         .with_capacity_metrics()
         .annotate(
             uncommitted_beds=Count(
-                "beds", filter=Q(beds__in=_available_beds()), distinct=True,
+                "beds", filter=Q(beds__in=available_booking_beds()), distinct=True,
             ),
         )
         .filter(uncommitted_beds__gte=len(students))
