@@ -304,45 +304,17 @@ def _validate_candidate(candidate):
 
 
 def _find_progression_source(student, year, program):
-    """
-    Select an earlier relevant enrollment when one exists.
-
-    Prefer the latest earlier enrollment in the same program
-    that is either active and primary or completed.
-
-    Do not infer progression from a withdrawn, suspended or
-    deferred enrollment.
-    """
-    from django.db.models import Q
-
-    return (
-        StudentEnrollment.objects
-        .filter(
-            student=student,
-            program=program,
-            academic_year__start_date__lt=year.start_date,
-        )
-        .filter(
-            Q(
-                enrollment_status=(
-                    StudentEnrollment.EnrollmentStatus.ACTIVE
-                ),
-                is_primary=True,
-            )
-            | Q(
-                enrollment_status=(
-                    StudentEnrollment.EnrollmentStatus.COMPLETED
-                ),
-            )
-        )
-        .select_related("academic_year")
-        .order_by(
-            "-academic_year__start_date",
-            "-start_date",
-            "-pk",
-        )
-        .first()
-    )
+    """Prefer the single active source, or one unambiguous completed program."""
+    records = StudentEnrollment.objects.filter(
+        student=student, program=program, academic_year__start_date__lt=year.start_date,
+        annual_review__isnull=True,
+    ).select_related("academic_year")
+    selected = list(records.primary_active().order_by("pk")[:2])
+    if not selected:
+        selected = list(records.completed().order_by("pk")[:2])
+    if len(selected) > 1:
+        raise ValidationError({"program_code": ["Review the student's academic history before importing progression."]})
+    return selected[0] if selected else None
 
 
 def _plan_enrollment(student, data):
@@ -462,8 +434,6 @@ def _plan_enrollment(student, data):
         ),
     )
 
-    _validate_candidate(candidate)
-
     source = _find_progression_source(
         student,
         year,
@@ -471,6 +441,13 @@ def _plan_enrollment(student, data):
     )
 
     if source is not None:
+        if source.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE:
+            # Validate the intended update against the original enrollment identity.
+            candidate.pk = source.pk
+            candidate._state.adding = False
+            candidate.academic_year = source.academic_year
+            candidate.start_date = source.start_date
+        _validate_candidate(candidate)
         prior = source.progressions.filter(effective_date=data["enrollment_start_date"]).first()
         if prior:
             if prior.academic_year_id != year.pk or prior.year_of_study != data["year_of_study"]:
@@ -488,6 +465,7 @@ def _plan_enrollment(student, data):
 
         return "PROGRESS", values, source, history
 
+    _validate_candidate(candidate)
     return "CREATE", values, None, history
 
 

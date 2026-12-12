@@ -180,6 +180,9 @@ class StudentListView(StudentAdminMixin, ListView):
                 include_username=False,
             )
 
+        if filters["placement"]:
+            students = students.filter(directory_building__isnull=filters["placement"] == "missing")
+
         if filters["admission_status"]:
             students = students.filter(
                 admission_status=filters["admission_status"],

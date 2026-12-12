@@ -14,8 +14,8 @@ from apps.profiles.student.services.building_placement_service import BuildingPl
 
 class BuildingDecisionForm(forms.Form):
     action = forms.ChoiceField(choices=[("create", "Authorize"), ("change", "Change"), ("end", "End")])
-    placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False)
-    building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False)
+    placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False, empty_label="Select an existing placement")
+    building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False, empty_label="Select a building")
     effective_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     reason = forms.CharField(max_length=255)
 

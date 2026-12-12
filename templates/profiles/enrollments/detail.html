@@ -296,6 +296,16 @@
     {% endif %}
 
 
+    {% with changes=enrollment.program_changes.all progressions=enrollment.progressions.all %}
+    {% if changes or progressions %}
+    <section class="dms-panel p-3">
+        <h2 class="dms-panel-title">Academic history</h2>
+        {% for row in changes %}<p>{{ row.recorded_at|date:"j F Y" }} · {{ row.previous_program }} to {{ row.program }}</p>{% endfor %}
+        {% for row in progressions %}<p>{{ row.effective_date|date:"j F Y" }} · {{ row.academic_year }} · Year of study {{ row.year_of_study|default:"unspecified" }}</p>{% endfor %}
+    </section>
+    {% endif %}
+    {% endwith %}
+
     <!-- Record metadata is not a complete administrative audit log. -->
 
     <section class="dms-panel">

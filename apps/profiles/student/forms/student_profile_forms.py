@@ -151,6 +151,10 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
         ),
     )
 
+    placement = forms.ChoiceField(required=False, choices=[
+        ("", "All building placements"), ("missing", "Awaiting building placement"), ("placed", "Building authorized"),
+    ])
+
     admission_status = forms.ChoiceField(
         label="Admission status",
         required=False,

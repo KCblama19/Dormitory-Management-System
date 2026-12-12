@@ -517,6 +517,25 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertContains(response, complete)
         self.assertNotContains(response, review)
 
+    def test_calendar_changes_preserve_reservation_occupancy_and_institutional_placement(self):
+        from apps.profiles.student.services.academic_year_service import AcademicYearService
+        next_year = AcademicYear.objects.create(
+            name="Next reporting year", start_date=self.year.end_date + timedelta(days=1),
+            end_date=self.year.end_date + timedelta(days=365),
+        )
+        placement = self.student.current_building_placement
+        reservation = self.reserve()
+        original_bed = reservation.bed_id
+        AcademicYearService.set_current(actor=self.admin, academic_year=next_year)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+        self.assertEqual(self.student.current_building_placement, placement)
+        AssignmentService.check_in(actor=self.staff, assignment=reservation)
+        AcademicYearService.set_current(actor=self.admin, academic_year=self.year)
+        reservation.refresh_from_db()
+        self.assertEqual((reservation.status, reservation.bed_id), (Assignment.Status.CHECKED_IN, original_bed))
+        self.assertEqual(self.student.current_campus_assignment.pk, placement.campus_placement_id)
+
     def test_normal_check_in_scope_csrf_and_repeat(self):
         assignment = self.reserve()
         url = allocation_url("assignment-check-in", assignment.pk)

@@ -93,7 +93,6 @@ def assess_student_creation(
         )
 
     campus = cleaned_data.get("campus_id")
-    academic_year = cleaned_data.get("academic_year")
     placement_start = cleaned_data.get("campus_start_date")
 
     if campus is None:

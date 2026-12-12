@@ -181,6 +181,14 @@ class CampusPlacementChoiceField(forms.ModelChoiceField):
         )
 
 
+class CampusBuildingSelect(forms.Select):
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(name, value, label, selected, index, subindex=subindex, attrs=attrs)
+        if hasattr(value, "instance"):
+            option["attrs"]["data-campus"] = value.instance.campus_id
+        return option
+
+
 class CreateCampusPlacementForm(AssignStudentCampusForm):
     """
     Collect a new academic campus placement.
@@ -195,6 +203,7 @@ class CreateCampusPlacementForm(AssignStudentCampusForm):
     )
     building = forms.ModelChoiceField(
         queryset=Building.objects.none(), required=False, empty_label="Campus placement only",
+        widget=CampusBuildingSelect,
         help_text="Select a building to authorize housing there and enter the placement reason below.",
     )
 

@@ -1,4 +1,6 @@
 {% extends "layouts/workspace.html" %}
+{% load static %}
+{% block extra_js %}<script src="{% static 'js/campus_placement.js' %}" defer></script>{% endblock %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -21,8 +23,7 @@
             </h1>
 
             <p class="dms-page-description">
-                Register the student's academic campus placement
-                for the selected academic year.
+                Set the student's campus and, when authorized, their building.
             </p>
 
         </div>

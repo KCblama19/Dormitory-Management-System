@@ -1,4 +1,6 @@
 from django.core.exceptions import ValidationError
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -52,6 +54,11 @@ class StudentAssignCampus(TimeStampModel):
         help_text=_("Optional explanation for the assignment or transfer."),
     )
 
+    history_decision = models.OneToOneField(
+        "profiles.AcademicHistoryReview", on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name="+",
+    )
+
     objects = StudentAssignCampusQuerySet.as_manager()
 
     class Meta:
@@ -60,6 +67,13 @@ class StudentAssignCampus(TimeStampModel):
         verbose_name = _("Student Campus Assignment")
         verbose_name_plural = _("Student Campus Assignments")
         constraints = [
+            ExclusionConstraint(
+                name="no_overlapping_campus_assignment",
+                expressions=[
+                    ("student", "="),
+                    (models.Func("start_date", "end_date", function="DATERANGE", output_field=DateRangeField()), "&&"),
+                ], condition=models.Q(history_decision__isnull=True),
+            ),
             models.UniqueConstraint(
                 fields=["student", "academic_year"],
                 condition=models.Q(status="ACTIVE"),

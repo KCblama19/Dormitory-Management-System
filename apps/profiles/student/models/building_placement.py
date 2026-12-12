@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField
 from django.db import models
 from django.db.models.functions import Cast, Now
 
@@ -48,6 +50,13 @@ class StudentBuildingPlacement(TimeStampModel):
     class Meta:
         app_label = "profiles"
         constraints = [
+            ExclusionConstraint(
+                name="no_overlapping_building_placement",
+                expressions=[
+                    ("campus_placement", "="),
+                    (models.Func("start_date", "end_date", function="DATERANGE", output_field=DateRangeField()), "&&"),
+                ],
+            ),
             models.CheckConstraint(
                 condition=models.Q(end_date__isnull=True) | models.Q(end_date__gt=models.F("start_date")),
                 name="building_placement_positive_interval",

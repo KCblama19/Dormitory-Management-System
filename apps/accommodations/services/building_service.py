@@ -1,6 +1,8 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Q
+from django.utils import timezone
+from zoneinfo import ZoneInfo
 
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
@@ -298,6 +300,11 @@ class BuildingService:
     # =========================================================
 
     @staticmethod
+    def _remaining_placements(building):
+        day = timezone.localdate(timezone=ZoneInfo(building.campus.timezone))
+        return building.student_placements.filter(Q(end_date__isnull=True) | Q(end_date__gt=day))
+
+    @staticmethod
     def _apply_gender_policy(actor, building: Building, gender_policy) -> None:
         """Apply a building gender policy that permits existing commitments."""
         if not AccommodationPolicy.can_change_building_gender_policy(actor, building):
@@ -332,6 +339,10 @@ class BuildingService:
                 Building.GenderPolicy.MALE_ONLY: "M",
                 Building.GenderPolicy.FEMALE_ONLY: "F",
             }[gender_policy]
+            if BuildingService._remaining_placements(building).exclude(
+                campus_placement__student__gender__code=required_gender
+            ).exists():
+                raise ConflictError("The proposed policy conflicts with an authorized building placement.")
             incompatible = assignments.exclude(student__gender__code=required_gender)
 
         if incompatible.exists():
@@ -374,6 +385,13 @@ class BuildingService:
                 | Q(student__nationality__isnull=True)
             )
 
+        placements = BuildingService._remaining_placements(building)
+        if student_population == Building.StudentPopulation.CHINESE:
+            placements = placements.exclude(campus_placement__student__nationality="CN")
+        else:
+            placements = placements.filter(campus_placement__student__nationality__in=["CN", ""])
+        if placements.exists():
+            raise ConflictError("The proposed population conflicts with an authorized building placement.")
         if incompatible.exists():
             raise ConflictError(
                 "The proposed student population conflicts with a reservation "
@@ -680,6 +698,9 @@ class BuildingService:
 
         if not building.is_active:
             raise ValidationError("This building is already inactive.")
+
+        if BuildingService._remaining_placements(building).exists():
+            raise ConflictError("Resolve this building's current and future student placements before deactivation.")
 
         if building_has_unresolved_commitments(building_id=building.pk):
             raise ConflictError(

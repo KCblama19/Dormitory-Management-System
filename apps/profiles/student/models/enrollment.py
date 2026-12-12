@@ -59,6 +59,11 @@ class StudentEnrollment(TimeStampModel):
         _("Expected graduation date"), blank=True, null=True
     )
 
+    history_decision = models.OneToOneField(
+        "profiles.AcademicHistoryReview", on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name="+",
+    )
+
     objects = EnrollmentQuerySet.as_manager()
 
     class Meta:
@@ -68,9 +73,9 @@ class StudentEnrollment(TimeStampModel):
         verbose_name_plural = _("Student Enrollments")
         constraints = [
             models.UniqueConstraint(
-                fields=["student", "academic_year"],
-                condition=models.Q(enrollment_status="ACTIVE", is_primary=True),
-                name="one_primary_active_enrollment_per_year",
+                fields=["student"],
+                condition=models.Q(enrollment_status="ACTIVE", is_primary=True, history_decision__isnull=True),
+                name="one_continuous_primary_enrollment",
             ),
             models.CheckConstraint(
                 condition=models.Q(year_of_study__gte=1),
@@ -187,3 +192,14 @@ class EnrollmentProgression(models.Model):
     class Meta:
         app_label = "profiles"
         constraints = [models.UniqueConstraint(fields=["enrollment", "effective_date"], name="unique_progression_date")]
+
+
+class EnrollmentProgramChange(models.Model):
+    enrollment = models.ForeignKey(StudentEnrollment, on_delete=models.PROTECT, related_name="program_changes")
+    previous_program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="+")
+    program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="+")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "profiles"

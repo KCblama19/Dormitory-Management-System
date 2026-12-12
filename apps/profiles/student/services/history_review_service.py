@@ -22,6 +22,8 @@ def history_review_pair(*, actor, kind, primary_id, annual_id, lock=False):
             raise ConflictError("The source record is unavailable.")
         queryset = queryset.select_for_update()
     rows = list(queryset.filter(pk__in=[primary_id, annual_id]).order_by("pk").values())
+    for row in rows:
+        row.pop("history_decision_id", None)
     by_id = {row["id"]: row for row in rows}
     if len(rows) != 2:
         raise ConflictError("Both records must still exist.")
@@ -58,4 +60,7 @@ def confirm_history_review(*, actor, kind, primary_id, annual_id, evidence, reas
         **{f"primary_{field}_id": annual_id}
     ).exists():
         raise ConflictError("A prior review already assigned a different relationship to these records.")
-    return reviews.create(**pair, reviewer=actor, evidence=current, reason=reason.strip())
+    decision = reviews.create(**pair, reviewer=actor, evidence=current, reason=reason.strip())
+    model = StudentAssignCampus if kind == "campus" else StudentEnrollment
+    model.objects.filter(pk=annual_id).update(history_decision=decision)
+    return decision

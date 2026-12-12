@@ -2,6 +2,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from apps.accommodations.models import Building
+from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.models import Student, StudentAssignCampus, StudentBuildingPlacement
@@ -71,11 +72,16 @@ class BuildingPlacementService:
             other_campuses = other_campuses.filter(start_date__lt=campus_placement.end_date)
         if other_campuses.exists():
             raise ConflictError("Resolve overlapping campus placements before authorizing a building.")
-        building = Building.objects.select_related("campus__university").select_for_update().filter(
-            pk=building.pk, campus_id=campus_placement.campus_id, is_active=True,
-            campus__is_active=True, campus__university__is_active=True,
-        ).first()
-        if building is None:
+        from apps.university.models import University
+        from apps.accommodations.models import Campus
+        university = get_locked_instance(University, campus_placement.campus.university_id, mode="shared")
+        campus = get_locked_instance(Campus, campus_placement.campus_id, mode="shared")
+        try:
+            building = get_locked_instance(Building, building.pk, mode="shared")
+        except Building.DoesNotExist as exc:
+            raise ValidationError("The selected building is unavailable.") from exc
+        if (campus.university_id != university.pk or building.campus_id != campus.pk or
+                not university.is_active or not campus.is_active or not building.is_active):
             raise ValidationError("Select an operational building within the student's effective campus.")
         nationality = student.nationality.code
         population = Building.StudentPopulation.CHINESE if nationality == "CN" else Building.StudentPopulation.INTERNATIONAL

@@ -8,7 +8,7 @@ from apps.accounts.models import User
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.student.models.academic_year import AcademicYear
-from apps.profiles.student.models.enrollment import EnrollmentProgression, StudentEnrollment
+from apps.profiles.student.models.enrollment import EnrollmentProgramChange, EnrollmentProgression, StudentEnrollment
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.academic_catalog.program_service import ProgramService
@@ -223,9 +223,11 @@ class EnrollmentService:
 
             # An unchanged historical program does not need to remain
             # available for new enrollments. A replacement program does.
-            enrollment.program = (
-                EnrollmentService._check_program_available(program)
+            program = EnrollmentService._check_program_available(program)
+            EnrollmentProgramChange.objects.create(
+                enrollment=enrollment, previous_program_id=enrollment.program_id, program=program, recorded_by=actor,
             )
+            enrollment.program = program
 
         enrollment.start_date = start_date
         enrollment.expected_graduation_date = expected_graduation_date
@@ -285,7 +287,6 @@ class EnrollmentService:
         # deactivation until the enrollment change is committed.
         AcademicYearService.lock_for_reference(
             enrollment.academic_year,
-            require_active=True,
         )
 
         EnrollmentService._check_program_available(
@@ -539,9 +540,12 @@ class EnrollmentService:
         """Lock the student first, then reload and lock the enrollment being changed."""
         EnrollmentService._lock_student(enrollment.student_id)
         try:
-            return StudentEnrollment.objects.select_for_update().get(
+            locked = StudentEnrollment.objects.select_for_update().get(
                 pk=enrollment.pk, student_id=enrollment.student_id
             )
+            if locked.history_decision_id:
+                raise ConflictError("This annual record has been reviewed. Open its continuous source to make changes.")
+            return locked
         except StudentEnrollment.DoesNotExist as exc:
             raise NotFoundError("The enrollment no longer exists.") from exc
 
@@ -663,7 +667,7 @@ class EnrollmentService:
         except IntegrityError as exc:
             diagnostics = getattr(exc.__cause__, "diag", None)
             if getattr(diagnostics, "constraint_name", None) == (
-                "one_primary_active_enrollment_per_year"
+                "one_continuous_primary_enrollment"
             ):
                 raise ConflictError(
                     "The student already has a primary active enrollment for this year."

@@ -291,16 +291,13 @@ class EnrollmentDetailView(EnrollmentReadMixin, DetailView):
                 status.SUSPENDED,
                 status.DEFERRED,
             }:
-                if (
-                    enrollment.academic_year.is_active
-                    and context["program_available"]
-                ):
+                if context["program_available"]:
                     action_keys.append("activate")
 
                 else:
                     context["resume_blocked_reason"] = (
                         "This enrollment cannot be resumed while "
-                        "its academic year or program is unavailable."
+                        "its program is unavailable."
                     )
 
                 action_keys.append("withdraw")

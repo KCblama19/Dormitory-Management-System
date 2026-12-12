@@ -460,9 +460,12 @@ class CampusAssignmentService:
         """Lock the student before locking and reloading the campus assignment."""
         CampusAssignmentService._lock_student(assignment.student_id)
         try:
-            return StudentAssignCampus.objects.select_for_update().get(
+            locked = StudentAssignCampus.objects.select_for_update().get(
                 pk=assignment.pk, student_id=assignment.student_id
             )
+            if locked.history_decision_id:
+                raise ConflictError("This annual record has been reviewed. Open its continuous source to make changes.")
+            return locked
         except StudentAssignCampus.DoesNotExist as exc:
             raise NotFoundError("This campus assignment no longer exists.") from exc
 

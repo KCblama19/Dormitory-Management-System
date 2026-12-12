@@ -182,7 +182,11 @@ class StudentQueryset(models.QuerySet):
             "academic_year",
         ).order_by("-start_date", "pk")
 
-        return self.with_user().prefetch_related(
+        from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+        authorized = StudentBuildingPlacement.objects.effective_on().filter(campus_placement__student_id=models.OuterRef("pk"))
+        return self.with_user().annotate(
+            directory_building=models.Subquery(authorized.values("building__name")[:1])
+        ).prefetch_related(
             models.Prefetch(
                 "enrollments",
                 queryset=enrollments,
