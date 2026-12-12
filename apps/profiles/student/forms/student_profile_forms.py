@@ -155,7 +155,7 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
         label="Admission status",
         required=False,
         choices=[
-            ("", "All admission statuses"),
+            ("", "Any admission"),
             *Student.AdmissionStatus.choices,
         ],
     )
@@ -164,7 +164,7 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
         label="Housing eligibility",
         required=False,
         choices=[
-            ("", "All eligibility statuses"),
+            ("", "Any eligibility"),
             *Student.EligibilityStatus.choices,
         ],
     )
@@ -173,7 +173,7 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
         label="Account status",
         required=False,
         choices=[
-            ("", "All account statuses"),
+            ("", "Any account"),
             *User.AccountStatus.choices,
         ],
     )
@@ -182,7 +182,7 @@ class StudentDirectoryFilterForm(StyledFormMixin, forms.Form):
         label="Account claim status",
         required=False,
         choices=[
-            ("", "All claim statuses"),
+            ("", "Any claim status"),
             ("claimed", "Claimed"),
             ("unclaimed", "Unclaimed"),
         ],
@@ -260,4 +260,3 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         "eligibility_status",
         "bio",
     )
-    

@@ -19,17 +19,21 @@
         </div>
     </header>
 
-    <div class="dms-form-shell">
+    <div class="{% if not setup and not generation %}dms-form-shell{% endif %}">
         <form method="post" class="dms-panel">
             {% csrf_token %}
-            {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
             <section class="dms-form-section" aria-label="{{ title }}">
-                {% if record %}<p class="fw-semibold">{{ record }}</p>{% endif %}
-                {% include "includes/form_errors.html" with form=form only %}
-                {% if setup %}
-                    <p>{{ existing_floors }} existing floors · {{ remaining }} remaining slots · {{ record.max_floors }} maximum</p>
-                    <p>Building default: {{ record.default_bed_configuration }}. Up to 30 new floors, 300 rooms and 1,200 beds per submission. Enter zero rooms to create floors only.</p>
-                    {{ bed_capacities|json_script:"setup-bed-capacities" }}
+                {% if impact or setup or generation %}
+                    {% if record %}<p class="fw-semibold">{{ record }}</p>{% endif %}
+                    {% include "includes/form_errors.html" with form=form only %}
+                {% endif %}
+                {% if configuration_chain %}
+                    <h2 class="dms-panel-title mb-3">Current configuration</h2>
+                    <dl class="row g-3 mb-4">
+                        {% for label, value in configuration_chain %}
+                            {% include "includes/detail_field.html" with label=label value=value|default_if_none:"Inherited" only %}
+                        {% endfor %}
+                    </dl>
                 {% endif %}
                 {% if impact %}
                     <h2 class="fs-5">Configuration impact</h2>
@@ -41,7 +45,7 @@
                         <p>The following beds will be retired and kept in the inventory history.</p>
                         <ul>
                             {% for bed in impact.excess_beds %}
-                                <li>{{ bed.code }} · {{ bed.get_status_display }}</li>
+                                <li>{{ bed.code }} Â· {{ bed.get_status_display }}</li>
                             {% endfor %}
                         </ul>
                     {% else %}
@@ -53,20 +57,30 @@
                     <input type="hidden" name="target_configuration" value="{{ impact.new_configuration.pk }}">
                     <input type="hidden" name="review" value="{{ review }}">
                 {% else %}
-                    {% if form.location_enabled %}
-                        {% url 'accommodation:campus-locations' as locations_url %}
-                        <div id="campus-location" data-url="{{ locations_url }}" {% if record %}data-edit-university="{{ record.university_id }}"{% endif %}>
-                            <p id="location-status" class="small" role="status"></p>
-                            <button id="use-suggested-timezone" class="btn btn-sm btn-outline-secondary mb-3" type="button" hidden></button>
+                    {% if setup or generation %}
+                        <div class="dms-accommodation-workflow">
+                            <div>{% include "accommodation/form_fields.html" with workflow=True %}</div>
+                            <section class="dms-inventory-room" aria-labelledby="generation-plan-title">
+                                <h2 class="dms-panel-title mb-2" id="generation-plan-title">Inventory plan</h2>
+                                {{ bed_capacities|json_script:"setup-bed-capacities" }}
+                                {% if setup %}
+                                    <p>{{ existing_floors }} existing floors · {{ remaining }} remaining · {{ record.max_floors }} maximum</p>
+                                    <p>Building default: {{ record.default_bed_configuration }}</p>
+                                    <p class="small text-muted">
+                                        Up to {{ setup_limits.floors }} new floors, {{ setup_limits.rooms }} rooms and {{ setup_limits.beds }} beds per submission.
+                                        Enter zero rooms to create floors only.
+                                    </p>
+                                    {{ setup_limits|json_script:"setup-limits" }}
+                                    <p id="setup-summary" class="fw-semibold mb-0" data-default="{{ record.default_bed_configuration_id }}" role="status"></p>
+                                {% else %}
+                                    {{ floor_plans|json_script:"generation-floors" }}
+                                    <p class="small text-muted">Up to {{ generation_limit }} new rooms per submission, within the selected floor's limit.</p>
+                                    <p id="generation-summary" class="fw-semibold mb-0" role="status"></p>
+                                {% endif %}
+                            </section>
                         </div>
-                    {% endif %}
-                    <div class="dms-form-grid">
-                        {% for field in form.visible_fields %}
-                            {% include "includes/form_field.html" with field=field only %}
-                        {% endfor %}
-                    </div>
-                    {% if setup %}
-                        <p id="setup-summary" class="fw-semibold mt-3 mb-0" data-default="{{ record.default_bed_configuration_id }}" role="status"></p>
+                    {% else %}
+                        {% include "accommodation/form_fields.html" %}
                     {% endif %}
                 {% endif %}
             </section>
@@ -80,7 +94,7 @@
                 {% endif %}
                 {% if building_create %}
                     <button type="submit" name="continue_to_setup" value="1" class="btn btn-outline-primary">
-                        Save and set up floors and rooms
+                        Save and set up
                     </button>
                 {% endif %}
                 {% if impact %}
@@ -93,10 +107,7 @@
 
 {% block extra_js %}
     {{ block.super }}
-    {% if form.location_enabled %}
-        <script src="{% static 'js/campus-location.js' %}" defer></script>
-    {% endif %}
-    {% if setup %}
+    {% if setup or generation %}
         <script src="{% static 'js/building-setup.js' %}" defer></script>
     {% endif %}
 {% endblock %}

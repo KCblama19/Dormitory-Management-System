@@ -1,0 +1,14 @@
+<div class="dms-dashboard-utilization">
+    <div class="dms-dashboard-card-heading">
+        <span>{{ label }}</span>
+        {% if physical %}
+            {% widthratio occupied physical 100 as percentage %}
+            <span class="text-muted">{{ occupied }} / {{ physical }} · {{ percentage }}%</span>
+        {% else %}
+            <span class="text-muted">— No physical beds</span>
+        {% endif %}
+    </div>
+    {% if physical %}
+        <meter aria-hidden="true" min="0" max="{{ physical }}" value="{{ occupied }}"></meter>
+    {% endif %}
+</div>

@@ -10,8 +10,6 @@ from django.core.exceptions import (
 )
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse_lazy
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
@@ -52,7 +50,7 @@ class UniversityListView(UniversityAdminMixin, ListView):
     def get_queryset(self):
         # Retrieve campus counts in the same query rather than
         # issuing additional queries for every university row.
-        return (
+        universities = (
             University.objects.annotate(
                 campus_count=Count("campuses"),
                 active_campus_count=Count(
@@ -62,6 +60,10 @@ class UniversityListView(UniversityAdminMixin, ListView):
             )
             .order_by("name", "pk")
         )
+        query = self.request.GET.get("q", "").strip()
+        if query:
+            universities = universities.filter(Q(name__icontains=query) | Q(code__icontains=query))
+        return universities
 
 
 class UniversityFormView(UniversityAdminMixin, FormView):
@@ -72,6 +74,22 @@ class UniversityFormView(UniversityAdminMixin, FormView):
     success_url = reverse_lazy("university:university-list")
 
     success_message = "University saved successfully."
+
+    def get_template_names(self):
+        if self.request.headers.get("X-Workspace-Dialog") == "1":
+            return ["university/form_dialog.html"]
+        return super().get_template_names()
+
+    def form_invalid(self, form):
+        if self.request.GET.get("dialog") != "1":
+            return super().form_invalid(form)
+        directory = UniversityListView()
+        directory.setup(self.request)
+        return render(self.request, "university/list.html", {
+            **self.get_context_data(form=form),
+            "universities": directory.get_queryset(),
+            "reopen_university_form": True,
+        })
 
     def form_valid(
         self,
@@ -239,9 +257,14 @@ class UniversityDeleteView(UniversityStatusView):
                 "cannot be deleted."
             )
 
+        template_name = (
+            "university/delete_dialog.html"
+            if request.headers.get("X-Workspace-Dialog") == "1"
+            else "includes/delete_confirmation.html"
+        )
         return render(
             request,
-            "includes/delete_confirmation.html",
+            template_name,
             {
                 "resource_label": "university",
                 "object_name": university.name,

@@ -1,15 +1,20 @@
+from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
-from django.db.models import Q
+from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Value, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import DetailView, FormView, ListView
 
+from apps.accommodations.models import Building, Campus
+from apps.assignments.presentation import BuildingChoiceField, CampusChoiceField, scoped_building_labels, student_search
+from apps.core.forms import StyledFormMixin
 from apps.assignments.selectors import (
     assignment_work_options,
     assignments_visible_to,
     filter_assignment_work,
+    visible_source_transfers,
 )
 from apps.assignments.lifecycle import (
     eligible_for_arrival,
@@ -188,8 +193,7 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
         personal_access = (
             AssignmentPolicy.is_global_admin(actor) or AssignmentPolicy.is_student_account(actor)
         )
-        if not personal_access:
-            transfers = transfers.filter(destination_bed__room__floor__building_id=building.pk)
+        transfers = visible_source_transfers(transfers, actor)
 
         has_open_transfer = assignment.transfer_requests.filter(
             status__in=TransferRequest.OPEN_STATUSES,
@@ -201,9 +205,14 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
             transfer_rows.append({
                 "record": transfer,
                 "actions": transfer_actions(actor, transfer),
+                "is_open": transfer.status in TransferRequest.OPEN_STATUSES,
                 "destination": destination if destination and
                 AssignmentPolicy.can_view_assignment(actor, destination) else None,
             })
+        open_transfer_rows = [row for row in transfer_rows if row["is_open"]]
+        closed_extensions = [item for item in extensions if item != pending_extension]
+        closed_checkouts = [item for item in checkouts if item != pending_checkout]
+        closed_transfer_rows = [row for row in transfer_rows if not row["is_open"]]
 
         source = None
         if assignment.transfer_request_id:
@@ -229,9 +238,25 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
             extensions=extensions,
             checkouts=checkouts,
             transfer_rows=transfer_rows,
+            open_transfer_rows=open_transfer_rows,
+            request_groups=(
+                {
+                    "title": "Open requests",
+                    "extensions": [pending_extension] if pending_extension else [],
+                    "checkouts": [pending_checkout] if pending_checkout else [],
+                    "transfers": open_transfer_rows,
+                },
+                {
+                    "title": "Past requests",
+                    "extensions": closed_extensions,
+                    "checkouts": closed_checkouts,
+                    "transfers": closed_transfer_rows,
+                },
+            ),
             transfer_source=source,
             overdue=is_reserved and local_date(assignment) > assignment.check_in_deadline,
             awaiting_expiry=is_reserved and not timely,
+            arrival_blocked=is_reserved and not eligible_for_arrival(assignment),
             departure_blocked=is_checked_in and has_open_transfer,
             actions={
                 "check_in": (
@@ -293,6 +318,8 @@ class AssignmentActionView(
     template_name = "assignments/lifecycle_form.html"
     description = ""
     approval_block = ""
+    submit_label = ""
+    destructive = False
 
     def state_error(self):
         return ""
@@ -318,6 +345,10 @@ class AssignmentActionView(
             title=self.title,
             description=self.description,
             approval_block=self.approval_block,
+            campus=self.assignment.bed.room.floor.building.campus,
+            last_check_in_date=_last_check_in_date(self.assignment),
+            submit_label=self.submit_label or self.title,
+            destructive=self.destructive,
         )
         return context
 
@@ -343,6 +374,7 @@ class AssignmentCheckInView(AssignmentActionView):
 
     form_class = AssignmentCheckInForm
     title = "Check in"
+    description = "Record the student’s arrival and change the reserved bed to an occupied stay."
     success_message = "Check-in recorded."
     action_policy = staticmethod(AssignmentPolicy.can_check_in)
     operation = staticmethod(AssignmentService.check_in)
@@ -368,6 +400,7 @@ class ReservationCancellationView(AssignmentActionView):
 
     form_class = ReservationCancellationForm
     title = "Cancel reservation"
+    destructive = True
     success_message = "Reservation cancelled."
     description = "Cancelling releases the reserved bed and keeps the assignment in history."
     action_policy = staticmethod(AssignmentPolicy.can_cancel_reservation)
@@ -465,6 +498,8 @@ class AssignmentExtensionDecisionView(AssignmentWorkflowDecisionView):
 
     form_class = WorkflowDecisionForm
     title = "Decide deadline extension"
+    submit_label = "Record extension decision"
+    description = "Approval moves the check-in deadline to the requested date. Rejection keeps the existing deadline."
     success_message = "Extension decision recorded."
     request_model = AssignmentExtension
     request_argument = "extension"
@@ -485,6 +520,7 @@ class CheckoutDecisionView(AssignmentWorkflowDecisionView):
 
     form_class = CheckoutDecisionForm
     title = "Decide checkout"
+    submit_label = "Record checkout decision"
     success_message = "Checkout decision recorded."
     description = "Confirm physical departure before approving checkout and releasing the bed."
     request_model = CheckoutRequest
@@ -505,6 +541,7 @@ class AssignmentEligibilityDecisionView(AssignmentActionView):
 
     form_class = AssignmentEligibilityDecisionForm
     title = "Decide eligibility review"
+    submit_label = "Record eligibility decision"
     success_message = "Eligibility review recorded."
     description = "This decision applies to the assignment. The student profile and existing occupancy are retained."
     action_policy = staticmethod(AssignmentPolicy.can_review_eligibility)
@@ -523,6 +560,7 @@ class AssignmentTerminationView(AssignmentActionView):
 
     form_class = AssignmentTerminationForm
     title = "Terminate assignment"
+    destructive = True
     success_message = "Assignment terminated."
     description = "Termination releases the bed after confirmed departure and keeps the assignment in history."
     action_policy = staticmethod(AssignmentPolicy.can_terminate_assignment)
@@ -535,6 +573,34 @@ class AssignmentTerminationView(AssignmentActionView):
             return "Resolve the open transfer before terminating this assignment."
         return ""
     
+class AssignmentFilters(StyledFormMixin, forms.Form):
+    status = forms.ChoiceField(required=False)
+    campus = CampusChoiceField(queryset=Campus.objects.none(), required=False, empty_label="All campuses")
+    building = BuildingChoiceField(queryset=Building.objects.none(), required=False, empty_label="All buildings")
+    q = forms.CharField(label="Student search", max_length=100, required=False, widget=forms.TextInput(
+        attrs={"type": "search", "placeholder": "Student name or ID"},
+    ))
+
+    def __init__(self, data, *, actor, history):
+        super().__init__(data)
+        statuses = Assignment.Status.choices if history else [
+            (status.value, status.label) for status in (Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN)
+        ]
+        self.fields["status"].choices = [("", "All statuses"), *statuses]
+        if AssignmentPolicy.is_global_admin(actor):
+            self.fields["building"].queryset = scoped_building_labels(Building.objects.order_by(
+                "name", "campus__name", "pk",
+            ))
+            self.fields["campus"].queryset = Campus.objects.select_related("university").annotate(
+                label_collision=Exists(Campus.objects.filter(name=OuterRef("name")).exclude(pk=OuterRef("pk"))),
+            ).order_by("name", "pk")
+        else:
+            del self.fields["building"]
+            del self.fields["campus"]
+        if AssignmentPolicy.is_student_account(actor):
+            del self.fields["q"]
+
+
 class AssignmentListView(LoginRequiredMixin, ListView):
     """Show current reservations and stays, with an option to see history."""
 
@@ -549,6 +615,12 @@ class AssignmentListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         assignments = assignments_visible_to(self.request.user)
+        actor = self.request.user
+        self.self_service = AssignmentPolicy.is_student_account(actor)
+        self.work_options = assignment_work_options(actor)
+        work_item = self.request.GET.get("work")
+        self.work_item = work_item if not self.show_history and work_item in self.work_options else ""
+        student_current = self.self_service and not self.show_history
 
         if not self.show_history:
             assignments = assignments.filter(
@@ -558,10 +630,20 @@ class AssignmentListView(LoginRequiredMixin, ListView):
                 ),
             )
 
-        actor = self.request.user
-        work_item = self.request.GET.get("work")
-        if not self.show_history and work_item in assignment_work_options(self.request.user):
-            assignments = filter_assignment_work(assignments, work_item, self.request.user)
+        self.filters = AssignmentFilters(self.request.GET, actor=actor, history=self.show_history)
+        if not self.filters.is_valid():
+            return assignments.none()
+        values = self.filters.cleaned_data
+        if values["status"]:
+            assignments = assignments.filter(status=values["status"])
+        if values.get("q"):
+            assignments = assignments.filter(student_search(values["q"], "student__"))
+        if values.get("campus"):
+            assignments = assignments.filter(bed__room__floor__building__campus=values["campus"])
+        if values.get("building"):
+            assignments = assignments.filter(bed__room__floor__building=values["building"])
+        if self.work_item:
+            assignments = filter_assignment_work(assignments, self.work_item, actor)
         for field, lookup in (
             ("building", "bed__room__floor__building_id"), ("room", "bed__room_id"),
             ("bed", "bed_id"), ("student", "student_id"),
@@ -569,14 +651,67 @@ class AssignmentListView(LoginRequiredMixin, ListView):
             value = self.request.GET.get(field, "")
             if field == "student" and not AssignmentPolicy.is_global_admin(actor):
                 continue
-            if value.isascii() and value.isdecimal() and len(value) <= 18:
-                assignments = assignments.filter(**{lookup: int(value)})
+            if field == "building" and "building" in self.filters.fields:
+                continue
+            if not value:
+                continue
+            if not (value.isascii() and value.isdecimal() and len(value) <= 18):
+                return assignments.none()
+            assignments = assignments.filter(**{lookup: int(value)})
 
+        if self.work_item == "transfers" or student_current:
+            transfers = visible_source_transfers(
+                TransferRequest.objects.filter(status__in=TransferRequest.OPEN_STATUSES),
+                actor,
+            ).select_related(
+                "destination_bed__room__floor__building__campus",
+                "destination_assignment__bed__room__floor__building__campus",
+            )
+            assignments = assignments.prefetch_related(
+                Prefetch("transfer_requests", queryset=transfers, to_attr="open_transfers"),
+            )
+        if self.work_item == "extensions" or student_current:
+            assignments = assignments.prefetch_related(Prefetch(
+                "extensions",
+                queryset=AssignmentExtension.objects.filter(status=AssignmentExtension.Status.PENDING),
+                to_attr="open_extensions",
+            ))
+        if self.work_item == "checkout" or student_current:
+            assignments = assignments.prefetch_related(Prefetch(
+                "checkout_requests",
+                queryset=CheckoutRequest.objects.filter(status=CheckoutRequest.Status.PENDING),
+                to_attr="open_checkouts",
+            ))
+        if student_current:
+            return assignments.order_by(
+                Case(When(status=Assignment.Status.CHECKED_IN, then=Value(0)), default=Value(1)),
+                "-reserved_at", "-pk",
+            )
         return assignments.order_by("-reserved_at", "-pk")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
-        context["self_service"] = AssignmentPolicy.is_student_account(self.request.user)
-        context["work_options"] = assignment_work_options(self.request.user)
+        context["filters"] = self.filters
+        context["show_building_filter"] = "building" in self.filters.fields
+        context["self_service"] = self.self_service
+        context["work_options"] = self.work_options
+        context["work_item"] = self.work_item
+        context["work_title"] = self.work_options.get(self.work_item)
+        for assignment in context["assignments"]:
+            if assignment.status == Assignment.Status.RESERVED:
+                assignment.last_check_in_date = _last_check_in_date(assignment)
+                today = local_date(assignment)
+                assignment.overdue = today > assignment.check_in_deadline
+                assignment.awaiting_expiry = today > assignment.last_check_in_date
+                assignment.arrival_blocked = not eligible_for_arrival(assignment)
+                assignment.can_check_in = (
+                    is_ordinary_reservation(assignment) and not assignment.awaiting_expiry
+                    and not assignment.arrival_blocked
+                    and AssignmentPolicy.can_check_in(self.request.user, assignment)
+                )
+            for transfer in getattr(assignment, "open_transfers", ()):
+                transfer.source_assignment = assignment
+                if self.work_item == "transfers":
+                    transfer.available_actions = transfer_actions(self.request.user, transfer)
         return context

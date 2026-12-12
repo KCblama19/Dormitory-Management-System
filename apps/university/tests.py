@@ -88,6 +88,45 @@ class UniversityManagementTests(TestCase):
             fetch_redirect_response=False,
         )
 
+    def test_dialog_get_preserves_policy_and_full_page_route(self) -> None:
+        url = self.university_url("update")
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(url, headers={"X-Workspace-Dialog": "1"}).status_code, 403)
+        self.client.force_login(self.admin)
+        fragment = self.client.get(url, headers={"X-Workspace-Dialog": "1"})
+        self.assertTemplateUsed(fragment, "university/form_dialog.html")
+        self.assertContains(fragment, self.university.name)
+        self.assertContains(fragment, "csrfmiddlewaretoken")
+        self.assertTemplateUsed(self.client.get(url), "university/form.html")
+
+    def test_dialog_post_preserves_invalid_fields_and_forms_store_canonical_values(self) -> None:
+        self.client.force_login(self.admin)
+        url = f"{self.create_url}?dialog=1"
+        response = self.client.post(url, self.university_data(name="Bound university", default_timezone="UTC+8"))
+        self.assertTemplateUsed(response, "university/form_dialog.html")
+        self.assertTrue(response.context["form"].has_error("default_timezone", "invalid_choice"))
+        self.assertContains(response, 'value="Bound university"')
+        self.assertFalse(University.objects.filter(name="Bound university").exists())
+
+        response = self.client.post(url, self.university_data(default_timezone="Asia/Shanghai"))
+        self.assertRedirects(response, self.list_url)
+        self.assertEqual(University.objects.get(code="NEW").default_timezone, "Asia/Shanghai")
+
+    def test_stale_delete_dialog_uses_existing_protection(self) -> None:
+        self.client.force_login(self.admin)
+        self.university.is_active = False
+        self.university.save(update_fields=["is_active"])
+        url = self.university_url("delete")
+        response = self.client.get(url, headers={"X-Workspace-Dialog": "1"})
+        self.assertTemplateUsed(response, "university/delete_dialog.html")
+        self.assertContains(response, 'type="submit"')
+        self.assertTrue(University.objects.filter(pk=self.university.pk).exists())
+
+        self.create_campus(is_active=False)
+        response = self.client.post(url, follow=True)
+        self.assertContains(response, 'role="alert"')
+        self.assertTrue(University.objects.filter(pk=self.university.pk).exists())
+
     def test_non_admin_accounts_cannot_manage_universities(self) -> None:
         for account in (self.student, self.staff):
             self.client.force_login(account)

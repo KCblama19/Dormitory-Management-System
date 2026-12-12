@@ -63,7 +63,7 @@
                             {% endif %}
                         </td>
                         <td class="align-top">
-                            {{ row.get_status_display }}
+                            {% include "includes/status.html" with label=row.get_status_display only %}
                             {% if row.planned_action %}
                                 <span class="d-block small text-muted">
                                     Planned {{ row.get_planned_action_display|lower }}

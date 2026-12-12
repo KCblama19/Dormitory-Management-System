@@ -26,16 +26,16 @@
             aria-label="Student profile sections"
         >
 
-            <div class="nav flex-wrap flex-xl-column gap-1">
+            <div class="nav flex-wrap flex-lg-column gap-1">
 
                 <a href="#personal-information" class="nav-link small text-body">
                     <i class="bi bi-person me-1" aria-hidden="true"></i>
-                    Personal information
+                    Personal
                 </a>
 
                 <a href="#contact-information" class="nav-link small text-body">
                     <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
-                    Contact information
+                    Contact
                 </a>
 
                 {% if can_manage_student or can_set_eligibility %}
@@ -49,32 +49,32 @@
 
                 <a href="#account-information" class="nav-link small text-body">
                     <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
-                    Account information
+                    Account
                 </a>
 
                 <a href="#profile-readiness" class="nav-link small text-body">
                     <i class="bi bi-list-check me-1" aria-hidden="true"></i>
-                    Profile readiness
+                    Readiness
                 </a>
 
                 <a href="#academic-information" class="nav-link small text-body">
                     <i class="bi bi-mortarboard me-1" aria-hidden="true"></i>
-                    Academic information
+                    Academic
                 </a>
 
                 <a href="#enrollment-history" class="nav-link small text-body">
                     <i class="bi bi-journal-text me-1" aria-hidden="true"></i>
-                    Enrollment records
+                    Enrollments
                 </a>
 
                 <a href="#campus-information" class="nav-link small text-body">
                     <i class="bi bi-buildings me-1" aria-hidden="true"></i>
-                    Campus placement
+                    Campus
                 </a>
 
                 <a href="#campus-history" class="nav-link small text-body">
                     <i class="bi bi-clock-history me-1" aria-hidden="true"></i>
-                    Campus records
+                    Campus history
                 </a>
 
             </div>
@@ -91,14 +91,6 @@
                         Accommodation assignments
                     </a>
                 </p>
-            {% endif %}
-
-
-            <!-- Administrative operations. -->
-            {% if can_manage_student or can_set_eligibility %}
-
-                {% include "profiles/students/includes/lifecycle_management.html" with student=student can_manage_student=can_manage_student can_set_eligibility=can_set_eligibility admission_actions=admission_actions account_actions=account_actions only %}
-
             {% endif %}
 
 
@@ -128,6 +120,14 @@
                 </div>
 
             </div>
+
+
+            <!-- Administrative operations. -->
+            {% if can_manage_student or can_set_eligibility %}
+
+                {% include "profiles/students/includes/lifecycle_management.html" with student=student can_manage_student=can_manage_student can_set_eligibility=can_set_eligibility admission_actions=admission_actions account_actions=account_actions only %}
+
+            {% endif %}
 
 
             <!-- Current academic and campus placement. -->
@@ -175,5 +175,7 @@
 
     <!-- Shared credential reissue confirmation dialog. -->
     {% include "profiles/provisioning/includes/credential_reissue_modal.html" with credential_reissue=credential_reissue csrf_token=csrf_token only %}
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

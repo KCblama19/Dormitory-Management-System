@@ -28,9 +28,9 @@
 
         <div class="dms-page-actions">
 
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" data-workspace-dialog aria-haspopup="dialog" aria-label="Add department" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Add department
+                Add
             </a>
 
         </div>
@@ -39,7 +39,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="department-heading"
     >
 
@@ -63,56 +63,55 @@
         </div>
 
 
-        <div class="dms-table-toolbar">
+        <form
+            method="get"
+            action="{{ list_url }}"
+            class="dms-filter-bar"
+            role="search"
+        >
 
-            <form
-                method="get"
-                action="{{ list_url }}"
-                class="dms-table-filters"
-                role="search"
+            <label
+                for="department-search"
+                class="visually-hidden"
             >
+                Search departments
+            </label>
 
-                <label
-                    for="department-search"
-                    class="visually-hidden"
-                >
-                    Search departments
-                </label>
-
+            <div class="dms-search-field dms-directory-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
                 <input
                     type="search"
                     name="q"
                     id="department-search"
-                    class="form-control dms-table-search"
+                    class="form-control"
                     value="{{ search_term }}"
                     placeholder="Search by name or code"
                 >
+            </div>
 
-                <button type="submit" class="btn btn-outline-secondary">
-                    Search
-                </button>
+            <button type="submit" class="btn btn-outline-secondary">
+                Search
+            </button>
 
-                {% if search_term %}
+            {% if search_term %}
 
-                    <a href="{{ list_url }}" class="btn btn-link">
-                        Clear
-                    </a>
+                <a href="{{ list_url }}" class="btn btn-link">
+                    Clear
+                </a>
 
-                {% endif %}
+            {% endif %}
 
-            </form>
+        </form>
 
-            <span class="small text-muted">
-                {{ paginator.count }}
-                department{{ paginator.count|pluralize }}
-            </span>
-
+        <div class="dms-directory-count">
+            {{ paginator.count }}
+            department{{ paginator.count|pluralize }}
         </div>
 
 
         {% if departments %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="department-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -168,13 +167,10 @@
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
 
-                                        <a
-                                            href="{% url 'profiles:department-update' department.pk %}"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            aria-label="Edit {{ department.name }}"
-                                        >
-                                            Edit
-                                        </a>
+                                        {% url 'profiles:department-update' department.pk as action_url %}
+                                        {% with label="Edit "|add:department.name %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" workspace_dialog=True only %}
+                                        {% endwith %}
 
                                         {% if department.is_active %}
 
@@ -218,13 +214,10 @@
 
                                             {% if not department.major_count %}
 
-                                                <a
-                                                    href="{% url 'profiles:department-delete' department.pk %}"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    aria-label="Delete {{ department.name }}"
-                                                >
-                                                    Delete
-                                                </a>
+                                                {% url 'profiles:department-delete' department.pk as action_url %}
+                                                {% with label="Delete "|add:department.name %}
+                                                    {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-trash" button_class="btn-outline-danger" only %}
+                                                {% endwith %}
 
                                             {% endif %}
 
@@ -280,5 +273,7 @@
         </p>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

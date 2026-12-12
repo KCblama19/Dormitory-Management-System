@@ -122,6 +122,28 @@ class AllocationWorkflowTests(TestCase):
         )
         return token
 
+    def test_directory_filters_keep_member_counts_and_role_scope(self):
+        self.client.force_login(self.admin)
+        url = allocation_url("recommended-allocation-prepare")
+        self.client.post(url, self.schedule(students=[self.first.pk, self.second.pk]))
+        allocation = AllocationRequest.objects.get()
+        directory = allocation_url("allocation-request-list")
+        self.building.campus.refresh_from_db()
+        other = Campus.objects.get(code="OTHER")
+        duplicate = Building.objects.create(
+            campus=other, name=self.building.name, code=self.building.code,
+            building_number=self.building.building_number, max_floors=self.building.max_floors,
+            default_bed_configuration=self.building.default_bed_configuration,
+        )
+        result = self.client.get(directory, {"q": "Fictional", "building": self.building.pk})
+        self.assertContains(result, "2 proposed")
+        self.assertContains(result, self.building.campus.name)
+        self.assertContains(result, other.name)
+        self.assertEqual(list(result.context["allocation_requests"]), [allocation])
+        self.assertEqual(list(self.client.get(directory, {"q": allocation.pk}).context["allocation_requests"]), [allocation])
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(directory, {"building": duplicate.pk}), other.name)
+
     def test_automatic_individual_and_student_scope(self):
         self.assertEqual(self.configure("AUTOMATIC").status_code, 302)
         self.client.force_login(self.staff)
@@ -136,7 +158,15 @@ class AllocationWorkflowTests(TestCase):
         self.assertRedirects(response, allocation_url("assignment-detail", assignment.pk))
         self.assertEqual(assignment.status, Assignment.Status.RESERVED)
         self.assertEqual(assignment.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
-        self.assertContains(self.client.get(allocation_url("assignment-list")), self.first.student_id)
+        directory = allocation_url("assignment-list")
+        self.assertContains(self.client.get(directory, {"q": self.first.student_id}), self.first.student_id)
+        self.assertEqual(list(self.client.get(directory, {"q": self.outsider.student_id}).context["assignments"]), [])
+        self.client.force_login(self.admin)
+        self.assertEqual(
+            list(self.client.get(directory, {"status": "RESERVED", "campus": self.campus.pk}).context["assignments"]),
+            [assignment],
+        )
+        self.assertEqual(list(self.client.get(directory, {"building": "unknown"}).context["assignments"]), [])
         self.client.force_login(self.first.user)
         detail = self.client.get(response.url)
         self.assertContains(detail, "Last check-in day")
@@ -441,6 +471,47 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.make_lifecycle_fixtures()
+
+    def test_student_current_distinguishes_a_proposal_from_a_destination_reservation(self):
+        source = self.occupied()
+        transfer = self.transfer(source)
+        directory = allocation_url("assignment-list")
+        self.client.force_login(self.student.user)
+        pending = self.client.get(directory)
+        self.assertContains(pending, "Current residence")
+        self.assertContains(pending, "Proposed destination")
+        self.assertNotContains(pending, "Transfer destination reservation")
+
+        TransferService.approve_transfer(
+            actor=self.manager, transfer_request=transfer, approved_move_date=self.day,
+        )
+        destination = Assignment.objects.get(transfer_request=transfer)
+        approved = self.client.get(directory)
+        self.assertEqual([row.pk for row in approved.context["assignments"]], [source.pk, destination.pk])
+        self.assertContains(approved, "Current residence", count=1)
+        self.assertContains(approved, "Transfer destination reservation", count=1)
+        self.assertContains(approved, allocation_url("assignment-detail", destination.pk))
+        self.assertNotContains(approved, allocation_url("assignment-check-in", destination.pk))
+
+    def test_transfer_work_action_follows_actor_and_transfer_state(self):
+        source = self.occupied()
+        transfer = self.transfer(source)
+        directory = allocation_url("assignment-list")
+        review = allocation_url("transfer-decide", source.pk, transfer.pk)
+        complete = allocation_url("transfer-complete", source.pk, transfer.pk)
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(directory, {"work": "transfers"}), review)
+        self.client.force_login(self.manager)
+        response = self.client.get(directory, {"work": "transfers"})
+        self.assertContains(response, review)
+        self.assertContains(response, "Same building")
+        self.assertNotContains(response, complete)
+        TransferService.approve_transfer(
+            actor=self.manager, transfer_request=transfer, approved_move_date=self.day,
+        )
+        response = self.client.get(directory, {"work": "transfers"})
+        self.assertContains(response, complete)
+        self.assertNotContains(response, review)
 
     def test_normal_check_in_scope_csrf_and_repeat(self):
         assignment = self.reserve()
@@ -835,6 +906,12 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(self.client.get(ask).status_code, 403)
         self.client.force_login(self.staff)
         self.assertNotContains(self.client.get(source_detail), "West Hall")
+        directory = allocation_url("assignment-list")
+        self.assertNotContains(self.client.get(directory, {"work": "transfers"}), "West Hall")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(directory, {"work": "transfers"}), "Cross-campus")
+        self.assertContains(self.client.get(directory, {"work": "transfers"}), "West Hall")
+        self.client.force_login(self.staff)
         self.assertEqual(self.client.get(cancel).status_code, 403)
         self.assertEqual(self.client.post(cancel, {"reason": "Outside scope"}).status_code, 403)
         self.assertEqual(self.client.get(destination_detail).status_code, 404)

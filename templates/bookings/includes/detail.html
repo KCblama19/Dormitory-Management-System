@@ -1,16 +1,17 @@
+{% load workspace_tags %}
 {% load tz %}
 {% with zone=booking.room.floor.building.campus.timezone %}
-    <section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-summary">
+    <section class="dms-panel dms-form-section dms-ticket-facts mb-3" aria-labelledby="booking-summary">
         <h2 class="h5" id="booking-summary">Booking summary</h2>
         <dl class="dms-form-grid">
-            {% include "includes/detail_field.html" with label="Campus" value=booking.room.floor.building.campus only %}
+            {% include "includes/detail_field.html" with label="Campus" value=booking.room.floor.building.campus.name only %}
             {% include "includes/detail_field.html" with label="Building" value=booking.room.floor.building only %}
-            {% include "includes/detail_field.html" with label="Room" value=booking.room only %}
+            {% include "includes/detail_field.html" with label="Room" value=booking.room.full_code only %}
             {% include "includes/detail_field.html" with label="Period" value=booking.period.name only %}
-            {% include "includes/detail_field.html" with label="Campus timezone" value=zone only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=zone|timezone_offset only %}
             {% include "includes/detail_field.html" with label="Planned check-in" value=booking.planned_check_in only %}
             {% include "includes/detail_field.html" with label="Submitted" value=booking.submitted_at|timezone:zone only %}
-            {% include "includes/detail_field.html" with label="Stored deadline" value=booking.expires_at|timezone:zone only %}
+            {% include "includes/detail_field.html" with label="Booking deadline" value=booking.expires_at|timezone:zone only %}
             {% if booking.decided_at %}
                 {% include "includes/detail_field.html" with label="Reviewed" value=booking.decided_at|timezone:zone only %}
             {% endif %}
@@ -40,6 +41,9 @@
                         <tr>
                             <th scope="row">
                                 {{ participant.student.full_name }}
+                                {% if operations_ticket or participant.student.user_id == request.user.pk %}
+                                    <div class="text-muted fw-normal">{{ participant.student.student_id }}</div>
+                                {% endif %}
                                 {% if participant.student_id == booking.applicant_id %}<span class="text-muted"> · Applicant</span>{% endif %}
                             </th>
                             <td>{{ participant.get_consent_status_display }}</td>

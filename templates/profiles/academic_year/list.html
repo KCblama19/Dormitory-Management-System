@@ -29,9 +29,9 @@
 
         <div class="dms-page-actions">
 
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" data-workspace-dialog aria-haspopup="dialog" aria-label="Add academic year" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Add academic year
+                Add
             </a>
 
         </div>
@@ -40,7 +40,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="academic-calendar-heading"
     >
 
@@ -66,7 +66,7 @@
 
         {% if academic_years %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="academic-calendar-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -130,9 +130,9 @@
                                         <a
                                             href="{% url 'profiles:academic-year-update' year.pk %}"
                                             class="btn btn-sm btn-outline-secondary"
-                                            aria-label="Edit academic year {{ year.name }}"
+                                            aria-label="Edit academic year {{ year.name }}" data-workspace-dialog aria-haspopup="dialog"
                                         >
-                                            Edit
+                                            <i class="bi bi-pencil me-1" aria-hidden="true"></i> Edit
                                         </a>
 
 
@@ -267,5 +267,7 @@
         </div>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

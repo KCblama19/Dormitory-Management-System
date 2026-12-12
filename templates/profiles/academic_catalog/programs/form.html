@@ -32,114 +32,7 @@
 
             {% csrf_token %}
 
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="program-details-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="program-details-heading">
-                        Program details
-                    </h2>
-
-                    <p>
-                        Identify the program and its language of instruction.
-                    </p>
-
-                </div>
-
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.code only %}
-
-                    {% include "includes/form_field.html" with field=form.program_type only %}
-
-                    {% include "includes/form_field.html" with field=form.instruction_language only %}
-
-                </div>
-
-            </section>
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="program-structure-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="program-structure-heading">
-                        Academic structure
-                    </h2>
-
-                    <p>
-                        Select the qualification and specialization
-                        associated with the program, where applicable.
-                    </p>
-
-                </div>
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.degree full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.major full_width=True only %}
-
-                </div>
-
-
-                <div class="small text-muted mt-4">
-
-                    <p class="mb-2">
-                        Degree programs require both a degree and major.
-                    </p>
-
-                    <p class="mb-2">
-                        Language programs must not have a degree or major.
-                    </p>
-
-                    <p class="mb-0">
-                        Other program types may include either relationship
-                        when appropriate.
-                    </p>
-
-                </div>
-
-
-                {% if has_enrollment_history %}
-
-                    <div class="alert alert-warning mt-4 mb-0" role="alert">
-
-                        <p class="fw-semibold mb-1">
-                            Existing enrollment history
-                        </p>
-
-                        <p class="mb-0">
-                            You may correct the program name and code.
-                            Its program type, instruction language, degree
-                            and major cannot be changed because students
-                            have already been enrolled in this program.
-                        </p>
-
-                    </div>
-
-                {% endif %}
-
-            </section>
-
+            {% include "profiles/academic_catalog/programs/form_fields.html" %}
 
             <div class="dms-form-actions">
 
@@ -150,9 +43,7 @@
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary">
-                    Save program
-                </button>
+                {% include "includes/save_button.html" only %}
 
             </div>
 

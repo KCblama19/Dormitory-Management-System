@@ -308,6 +308,27 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
     def setUp(self):
         self.client.force_login(self.organizer.user)
 
+    def test_ticket_uses_canonical_permission_scope_and_is_private(self):
+        booking = self.submit()
+        headers = {"X-Record-Drawer": "booking"}
+        student_url = self.student_url("detail", booking)
+        staff_url = self.staff_url("detail", booking)
+        original = BookingRequest.objects.values().get(pk=booking.pk)
+        self.assertContains(self.client.get(student_url), "Booking details")
+        student_ticket = self.client.get(student_url, headers=headers)
+        self.assertContains(student_ticket, "data-booking-ticket")
+        self.assertContains(student_ticket, "Withdraw booking")
+        self.assertNotContains(student_ticket, "Approve booking")
+        self.assertIn("no-store", student_ticket.headers["Cache-Control"])
+        self.assertIn("X-Record-Drawer", student_ticket.headers["Vary"])
+        self.client.force_login(self.competitor.user)
+        self.assertNotContains(self.client.get(student_url, headers=headers), self.organizer.full_name, status_code=404)
+        for actor in (self.admin, self.manager, self.staff):
+            with self.subTest(actor=actor.pk):
+                self.client.force_login(actor)
+                self.assertContains(self.client.get(staff_url, headers=headers), "data-booking-ticket")
+        self.assertEqual(BookingRequest.objects.values().get(pk=booking.pk), original)
+
     def test_solo_discovery_submission_and_reservation_navigation(self):
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         url = self.student_url("create")
@@ -316,7 +337,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertContains(page, self.room.full_code)
         self.assertEqual(page.context["selected_room"].uncommitted_beds, 2)
         self.assertContains(page, self.period.name)
-        self.assertContains(page, "Asia/Shanghai")
+        self.assertContains(page, "UTC+8")
         self.assertFalse(BookingHold.objects.exists())
         response = self.client.post(url, self.data())
         booking = BookingRequest.objects.get()
@@ -340,6 +361,54 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertContains(detail, "My accommodation")
         self.assertNotContains(detail, "Withdraw booking")
         self.assertContains(self.client.get(self.student_url("list"), {"section": "history"}), self.room.full_code)
+
+    def test_discovery_cards_cover_all_matching_rooms_and_scope_building_ids(self):
+        self.floor.max_rooms_per_floor = 24
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        for _ in range(21):
+            RoomService.create_room(actor=self.admin, floor=self.floor)
+        self.submit(student=self.competitor)
+        foreign_campus = Campus.objects.create(
+            university=self.campus.university, name="Separate Campus", code="SEPARATE",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        foreign_building = Building.objects.create(
+            campus=foreign_campus, name=self.building.name, code="OTHER",
+            building_number=self.building.building_number, max_floors=2,
+            default_bed_configuration=self.building.default_bed_configuration,
+        )
+        url = self.student_url("create")
+        self.assertContains(self.client.get(url), "Start with your check-in date")
+        params = {"planned_check_in": self.day.isoformat(), "building": self.building.name}
+        browse = self.client.get(url, {**params, "stage": "discover"})
+        self.assertContains(browse, "43 available")
+        self.assertNotContains(browse, foreign_campus.name)
+        self.assertNotContains(browse, self.competitor.full_name)
+        self.assertEqual(len(browse.context["page_obj"].object_list), 1)
+        card = browse.context["page_obj"].object_list[0]
+        self.assertEqual((card.available_places, card.operational_places, card.compatible_rooms), (43, 44, 22))
+        group = self.client.get(reverse("bookings:student_group_booking_create"), {
+            **params, "stage": "discover", "group_id": self.group.pk,
+        })
+        self.assertContains(group, "42 available")
+        self.assertContains(group, f"group_id={self.group.pk}")
+        result = self.client.get(url, {**params, "building_id": self.building.pk, "page": 2})
+        self.assertEqual(len(result.context["room_cards"]), 2)
+        forged = self.client.get(url, {**params, "building_id": foreign_building.pk, "room_id": self.room.pk})
+        self.assertContains(forged, "That building no longer matches")
+        self.assertIsNone(forged.context["selected_room"])
+
+    def test_staff_queue_filters_preserve_snapshot_counts_and_building_scope(self):
+        group_booking = self.submit(group=True)
+        self.client.force_login(self.manager)
+        queue = self.staff_url("queue")
+        params = {"section": "consent", "kind": "group", "period": self.period.pk}
+        result = self.client.get(queue, {**params, "q": self.organizer.student_id})
+        self.assertContains(result, "1 of 2 accepted")
+        self.assertEqual(list(result.context["bookings"]), [group_booking])
+        self.assertFalse(self.client.get(queue, {**params, "q": self.invitee.student_id}).context["bookings"])
+        self.assertFalse(self.client.get(queue, {**params, "kind": "individual"}).context["bookings"])
+        self.assertFalse(self.client.get(queue, {**params, "section": "history"}).context["bookings"])
 
     def test_discovery_and_submission_restrict_dated_inventory_and_forged_fields(self):
         url = self.student_url("create")
@@ -460,6 +529,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.client.force_login(self.invitee.user)
         self.assertContains(self.client.get(self.student_url("list"), {"section": "invitations"}), "response pending")
         self.assertContains(self.client.get(invitation), "Declining closes")
+        self.assertContains(self.client.get(invitation), 'class="booking-invitation-choices"')
         self.assertEqual(self.client.post(withdraw).status_code, 404)
         self.assertContains(self.client.post(invitation, {"response": "accept"}), "enough")
         self.assertFalse(self.holds(booking).exists())
@@ -490,9 +560,13 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         )
         result = self.client.post(url, data)
         self.assertContains(result, "The roommate roster changed")
+        self.assertContains(result, "Review current roster again")
+        self.assertNotContains(result, "Submit and invite roommates")
         self.assertFalse(BookingRequest.objects.exists())
         self.assertFalse(BookingHold.objects.exists())
-        data["reviewed_roster"] = result.context["reviewed_roster"]
+        self.assertIsNone(result.context["reviewed_roster"])
+        rereview = self.client.get(url, self.data(group_id=self.group.pk))
+        data["reviewed_roster"] = rereview.context["reviewed_roster"]
         self.assertEqual(self.client.post(url, data).status_code, 302)
         self.assertCountEqual(
             BookingParticipant.objects.values_list("student_id", flat=True),
@@ -619,7 +693,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertEqual(self.client.get(url).status_code, 403)
         self.assertEqual(self.client.post(url, values).status_code, 403)
         self.client.force_login(self.manager)
-        self.assertContains(self.client.get(url), "Asia/Shanghai")
+        self.assertContains(self.client.get(url), "Enter times in UTC+8")
         Campus.objects.filter(pk=self.campus.pk).update(timezone="America/New_York")
         ambiguous = {**values, "opens_at": "2026-11-01T01:30", "closes_at": "2026-11-02T12:00"}
         response = self.client.post(url, ambiguous)

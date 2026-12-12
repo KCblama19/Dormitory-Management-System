@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from apps.core.policies.base import BasePolicy
 from apps.core.policies.booking_policy import BookingPolicy
+from apps.core.timezones import compact_utc_offset
 from apps.core.policies import (
     AccommodationPolicy,
     AcademicPolicy,
@@ -65,7 +66,7 @@ def get_workspace_navigation(context: Context) -> dict:
 
     if admin:
         accommodation_links.extend([
-            ("Campuses", "campus-list", "campus-", "bi-geo-alt", ()),
+            ("Campuses", "campus-list", "campus-", "bi-buildings", ()),
             ("Buildings", "building-list", "building-", "bi-building", ()),
         ])
     elif AccommodationPolicy.can_view_building(actor, assigned_building):
@@ -77,7 +78,7 @@ def get_workspace_navigation(context: Context) -> dict:
         accommodation_links.extend([
             ("Floors", "floor-list", "floor-", "bi-layers", ()),
             ("Rooms", "room-list", "room-", "bi-door-closed", ()),
-            ("Beds", "bed-list", "bed-", "bi-grid", ()),
+            ("Beds", "bed-list", "bed-", "bi-inboxes", ()),
         ])
 
     if AccommodationPolicy.can_view_bed_configurations(actor):
@@ -95,6 +96,8 @@ def get_workspace_navigation(context: Context) -> dict:
             "active": current_view.startswith(f"accommodation:{prefix}"),
             "current": current_view == name,
         })
+
+    inventory = accommodation.copy()
 
     if admin or AccommodationPolicy.can_view_building(actor, assigned_building):
         accommodation.append({
@@ -141,6 +144,8 @@ def get_workspace_navigation(context: Context) -> dict:
         })
 
     navigation = {
+        "inventory": inventory,
+        "operations": accommodation[len(inventory):],
         "accommodation": accommodation,
         "role_label": "Limited workspace",
         "building": None,
@@ -287,18 +292,33 @@ def get_workspace_navigation(context: Context) -> dict:
     elif assigned_building and BasePolicy.is_building_manager(actor):
         navigation["role_label"] = "Building manager"
         navigation["building"] = BasePolicy.managed_building(actor)
+        navigation["display_name"] = getattr(staff_profile, "full_name", "")
 
     elif assigned_building and BasePolicy.is_building_staff(actor):
         navigation["role_label"] = "Building staff"
         navigation["building"] = BasePolicy.managed_building(actor)
+        navigation["display_name"] = getattr(staff_profile, "full_name", "")
 
     elif BasePolicy.is_student_account(actor) and getattr(actor, "student", None):
         navigation["role_label"] = "Student"
+        navigation["display_name"] = getattr(actor.student, "full_name", "")
+        navigation["student_campus"] = getattr(actor.student, "current_campus", None)
 
     return navigation
 
+
+@register.simple_tag(takes_context=True)
+def get_workspace_scope_date(context: Context, navigation: dict) -> dict:
+    """Choose the page's campus before falling back to the actor's workspace."""
+    campus = context.get("workspace_campus") or context.get("campus")
+    if not hasattr(campus, "timezone"):
+        campus = None
+    building = context.get("building") or navigation["building"]
+    return get_workspace_date(building, campus, navigation.get("student_campus"))
+
+
 @register.simple_tag
-def get_workspace_date(building=None, campus=None) -> dict:
+def get_workspace_date(building=None, campus=None, student_campus=None) -> dict:
     """
     Prepare the current date for the workspace topbar.
 
@@ -325,6 +345,7 @@ def get_workspace_date(building=None, campus=None) -> dict:
     # the local calendar of the associated campus.
     if not campus and building is not None:
         campus = getattr(building, "campus", None)
+    campus = campus or student_campus
 
     if campus is not None:
         campus_timezone = getattr(campus, "timezone", None)
@@ -340,11 +361,22 @@ def get_workspace_date(building=None, campus=None) -> dict:
                 # The interface identifies the fallback.
                 timezone_source = "Project default (fallback)"
 
+    now = datetime.now(display_timezone)
     return {
-        "date": datetime.now(display_timezone).date(),
+        "date": now.date(),
         "timezone": str(display_timezone),
+        "offset": compact_utc_offset(display_timezone, now),
         "source": timezone_source,
     }
+
+
+@register.filter
+def timezone_offset(zone: str) -> str:
+    """Format a stored timezone for a workspace label."""
+    try:
+        return compact_utc_offset(zone) if zone else "Timezone unavailable"
+    except (ValueError, ZoneInfoNotFoundError):
+        return "Timezone unavailable"
     
 @register.simple_tag
 def format_campus_arrival(
@@ -377,11 +409,11 @@ def format_campus_arrival(
             raise ValueError("Campus timezone is missing.")
 
         campus_timezone = ZoneInfo(timezone_name)
-        zone_label = timezone_name
+        fallback = ""
 
     except (ZoneInfoNotFoundError, ValueError, TypeError):
         campus_timezone = datetime_timezone.utc
-        zone_label = "UTC fallback"
+        fallback = " fallback"
 
     local_value = timezone.localtime(
         value,
@@ -390,7 +422,7 @@ def format_campus_arrival(
 
     return (
         f"{local_value:%d %b %Y, %H:%M:%S} "
-        f"({zone_label}, UTC{local_value:%z})"
+        f"({compact_utc_offset(campus_timezone, value)}{fallback})"
     )
    
 @register.simple_tag

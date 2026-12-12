@@ -12,7 +12,7 @@
 <div class="dms-nav-group">
 
     <p class="dms-nav-heading">
-        Workspace
+        Overview
     </p>
 
     <a
@@ -24,7 +24,7 @@
     >
         <i class="bi bi-grid" aria-hidden="true"></i>
 
-        <span>Overview</span>
+        <span>Dashboard</span>
     </a>
 
 
@@ -120,6 +120,60 @@
 </div>
 
 
+<!-- Institutional configuration. -->
+
+{% if workspace_nav.show_universities or workspace_nav.inventory %}
+
+    <div class="dms-nav-group">
+
+        <p class="dms-nav-heading">
+            Institution
+        </p>
+
+
+        {% if workspace_nav.show_universities %}
+
+            <a
+                href="{% url 'university:university-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.universities_current %}
+                    aria-current="page"
+                {% elif workspace_nav.universities_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i
+                    class="bi bi-bank"
+                    aria-hidden="true"
+                ></i>
+
+                <span>Universities</span>
+
+            </a>
+
+        {% endif %}
+
+
+        {% for link in workspace_nav.inventory %}
+            <a
+                href="{{ link.url }}"
+                class="dms-nav-link"
+                {% if link.current %}
+                    aria-current="page"
+                {% elif link.active %}
+                    aria-current="location"
+                {% endif %}
+            >
+                <i class="bi {{ link.icon }}" aria-hidden="true"></i>
+                <span>{{ link.label }}</span>
+            </a>
+        {% endfor %}
+    </div>
+
+{% endif %}
+
+
 <!-- Student and staff administration. -->
 
 {% if workspace_nav.show_students or workspace_nav.show_staff or workspace_nav.show_my_staff_profile %}
@@ -130,17 +184,6 @@
             People
         </p>
 
-
-        {% if workspace_nav.show_students %}
-            <a
-                class="dms-nav-link"
-                href="{% url 'profiles:import-history' %}"
-                {% if workspace_nav.imports_active %}aria-current="location"{% endif %}
-            >
-                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
-                <span>Bulk imports</span>
-            </a>
-        {% endif %}
 
         {% if workspace_nav.show_students %}
 
@@ -155,35 +198,11 @@
             >
 
                 <i
-                    class="bi bi-people"
+                    class="bi bi-mortarboard"
                     aria-hidden="true"
                 ></i>
 
                 <span>Students</span>
-
-            </a>
-
-        {% endif %}
-
-
-        {% if workspace_nav.show_students and workspace_nav.show_enrollments %}
-
-            <a
-                href="{% url 'profiles:enrollment-list' %}"
-                class="dms-nav-link"
-                {% if workspace_nav.enrollments_current %}
-                    aria-current="page"
-                {% elif workspace_nav.enrollments_active %}
-                    aria-current="location"
-                {% endif %}
-            >
-
-                <i
-                    class="bi bi-journal-text"
-                    aria-hidden="true"
-                ></i>
-
-                <span>Enrollments</span>
 
             </a>
 
@@ -212,6 +231,41 @@
             </a>
 
         {% endif %}
+
+        {% if workspace_nav.show_students %}
+            <a
+                class="dms-nav-link"
+                href="{% url 'profiles:import-history' %}"
+                {% if workspace_nav.imports_active %}aria-current="location"{% endif %}
+            >
+                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
+                <span>Bulk imports</span>
+            </a>
+        {% endif %}
+
+        {% if workspace_nav.show_students and workspace_nav.show_enrollments %}
+
+            <a
+                href="{% url 'profiles:enrollment-list' %}"
+                class="dms-nav-link"
+                {% if workspace_nav.enrollments_current %}
+                    aria-current="page"
+                {% elif workspace_nav.enrollments_active %}
+                    aria-current="location"
+                {% endif %}
+            >
+
+                <i
+                    class="bi bi-journal-text"
+                    aria-hidden="true"
+                ></i>
+
+                <span>Enrollments</span>
+
+            </a>
+
+        {% endif %}
+
 
         {% if workspace_nav.show_students and workspace_nav.show_campus_placements %}
 
@@ -264,10 +318,10 @@
 {% endif %}
 
 
-{% if workspace_nav.accommodation %}
+{% if workspace_nav.operations %}
     <section class="dms-nav-group" aria-label="Accommodation">
         <p class="dms-nav-heading">Accommodation</p>
-        {% for link in workspace_nav.accommodation %}
+        {% for link in workspace_nav.operations %}
             <a
                 href="{{ link.url }}"
                 class="dms-nav-link"
@@ -284,39 +338,15 @@
     </section>
 {% endif %}
 
-<!-- Institutional configuration. -->
+<!-- Academic catalog administration. -->
 
-{% if workspace_nav.show_academic_years or workspace_nav.show_universities %}
+{% if workspace_nav.show_academic_years or workspace_nav.show_degrees or workspace_nav.show_departments or workspace_nav.show_majors or workspace_nav.show_programs %}
 
     <div class="dms-nav-group">
 
         <p class="dms-nav-heading">
-            Institution
+            Academic catalog
         </p>
-
-
-        {% if workspace_nav.show_universities %}
-
-            <a
-                href="{% url 'university:university-list' %}"
-                class="dms-nav-link"
-                {% if workspace_nav.universities_current %}
-                    aria-current="page"
-                {% elif workspace_nav.universities_active %}
-                    aria-current="location"
-                {% endif %}
-            >
-
-                <i
-                    class="bi bi-buildings"
-                    aria-hidden="true"
-                ></i>
-
-                <span>Universities</span>
-
-            </a>
-
-        {% endif %}
 
 
         {% if workspace_nav.show_academic_years %}
@@ -341,22 +371,6 @@
             </a>
 
         {% endif %}
-
-    </div>
-
-{% endif %}
-
-
-<!-- Academic catalog administration. -->
-
-{% if workspace_nav.show_degrees or workspace_nav.show_departments or workspace_nav.show_majors or workspace_nav.show_programs %}
-
-    <div class="dms-nav-group">
-
-        <p class="dms-nav-heading">
-            Academic catalog
-        </p>
-
 
         {% if workspace_nav.show_degrees %}
 

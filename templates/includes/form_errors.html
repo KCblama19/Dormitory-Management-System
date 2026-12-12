@@ -5,9 +5,24 @@
     Avoid redundant headings and unnecessary bullet points.
 {% endcomment %}
 
+{% if form.errors|length > 1 and form.visible_fields|length > 4 %}
+    <div class="dms-error-summary alert alert-danger" data-form-error tabindex="-1" aria-label="Fields requiring correction">
+        <ul class="mb-0">
+            {% for field in form.visible_fields %}
+                {% for error in field.errors %}
+                    <li><a class="alert-link" href="#{{ field.id_for_label }}">{{ field.label }}: {{ error }}</a></li>
+                {% endfor %}
+            {% endfor %}
+            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            {% for field in form.hidden_fields %}
+                {% for error in field.errors %}<li>{{ error }}</li>{% endfor %}
+            {% endfor %}
+        </ul>
+    </div>
+{% else %}
 {% if form.non_field_errors %}
 
-    <div class="alert alert-danger" role="alert">
+    <div class="alert alert-danger" role="alert" data-form-error tabindex="-1">
 
         {% for error in form.non_field_errors %}
 
@@ -26,7 +41,7 @@
 
     {% if hidden.errors %}
 
-        <div class="alert alert-danger" role="alert">
+        <div class="alert alert-danger" role="alert" data-form-error tabindex="-1">
 
             {% for error in hidden.errors %}
 
@@ -41,3 +56,4 @@
     {% endif %}
 
 {% endfor %}
+{% endif %}

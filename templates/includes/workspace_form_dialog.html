@@ -1,0 +1,20 @@
+<div class="modal fade dms-workspace-dialog dms-record-dialog" tabindex="-1"
+     aria-labelledby="workspaceRecordDialogTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable dms-dialog-{{ dialog_size }}">
+        <form method="post" action="{{ dialog_action }}" class="modal-content" data-workspace-record-form>
+            {% csrf_token %}
+            <div class="modal-header">
+                <h2 class="modal-title" id="workspaceRecordDialogTitle">{{ title }}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">{% include dialog_fields %}</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                {% if building_create %}
+                    <button type="submit" name="continue_to_setup" value="1" class="btn btn-outline-primary">Save and set up</button>
+                {% endif %}
+                {% include "includes/save_button.html" with disabled=disable_save only %}
+            </div>
+        </form>
+    </div>
+</div>

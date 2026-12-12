@@ -1,0 +1,5 @@
+{% if page_obj.has_other_pages %}
+    {% include "includes/pagination.html" %}
+{% else %}
+    <div class="dms-directory-count">{{ paginator.count }} {{ paginator.count|pluralize:"record,records" }}</div>
+{% endif %}

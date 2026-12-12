@@ -18,14 +18,13 @@
         </div>
     </header>
 
-    <div class="dms-form-shell">
+    <div class="booking-layout">
         <form method="post" class="dms-panel">
             {% csrf_token %}
 
             <section class="dms-form-section" aria-labelledby="planned-roster-heading">
                 <div class="dms-form-section-heading">
                     <h2 id="planned-roster-heading">Planned roster</h2>
-                    <p>Your student number, {{ organizer_number }}, is included automatically as organizer.</p>
                 </div>
 
                 {% if group.has_live_booking %}
@@ -50,5 +49,10 @@
                 <button type="submit" class="btn btn-primary">Save roommate group</button>
             </div>
         </form>
+        <aside class="dms-panel dms-form-section align-self-start" aria-labelledby="roster-organizer">
+            <h2 class="h5" id="roster-organizer">Organizer</h2>
+            <p>{{ request.user.student.full_name }} · {{ organizer_number }}</p>
+            <p class="mb-0 text-muted">Your student number is included automatically. Ask each roommate for their exact institutional student number before saving.</p>
+        </aside>
     </div>
 {% endblock %}

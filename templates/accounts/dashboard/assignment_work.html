@@ -1,0 +1,8 @@
+<section class="dms-panel" aria-labelledby="assignment-work-heading">
+    <div class="dms-panel-header">
+        <h2 id="assignment-work-heading" class="dms-panel-title mb-0">
+            <i class="bi bi-clock text-muted me-1" aria-hidden="true"></i> {% if manager %}Assignment decisions and follow-up{% else %}Assignment work{% endif %}
+        </h2>
+    </div>
+    {% include "accounts/dashboard/queue_rows.html" with items=assignment_work only %}
+</section>

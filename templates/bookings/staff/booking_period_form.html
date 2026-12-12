@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 
 {% block title %}{{ heading }}{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -10,7 +11,7 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{{ heading }}</h1>
-            <p class="dms-page-description">{{ building.name }} · Enter times in {{ campus_timezone }}.</p>
+            <p class="dms-page-description">{{ building.name }} · Enter times in {{ campus_timezone|timezone_offset }}.</p>
         </div>
     </header>
     {% include "bookings/includes/operation_form.html" with back_url=periods_url submit_label="Save booking period" %}

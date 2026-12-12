@@ -25,26 +25,26 @@
             class="dms-panel dms-profile-navigation p-2"
             aria-label="Staff profile sections"
         >
-            <div class="nav flex-wrap flex-xl-column gap-1">
+            <div class="nav flex-wrap flex-lg-column gap-1">
 
                 <a href="#personal-information" class="nav-link small text-body">
                     <i class="bi bi-person me-1" aria-hidden="true"></i>
-                    Personal information
+                    Personal
                 </a>
 
                 <a href="#contact-information" class="nav-link small text-body">
                     <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>
-                    Contact information
+                    Contact
                 </a>
 
                 <a href="#building-responsibility" class="nav-link small text-body">
                     <i class="bi bi-buildings me-1" aria-hidden="true"></i>
-                    Building responsibility
+                    Building
                 </a>
 
                 <a href="#account-information" class="nav-link small text-body">
                     <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
-                    Account information
+                    Account
                 </a>
 
             </div>
@@ -121,5 +121,7 @@
 
     <!-- Shared credential reissue confirmation dialog. -->
     {% include "profiles/provisioning/includes/credential_reissue_modal.html" with credential_reissue=credential_reissue csrf_token=csrf_token only %}
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

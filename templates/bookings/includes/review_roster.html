@@ -1,0 +1,5 @@
+<ul class="booking-roster">
+    {% for student in roster %}
+        <li>{{ student.full_name }} <span class="text-muted">· {{ student.student_id }}{% if student.pk == request.user.student.pk %} · Organizer{% endif %}</span></li>
+    {% endfor %}
+</ul>

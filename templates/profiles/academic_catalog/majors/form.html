@@ -34,78 +34,7 @@
 
             {% csrf_token %}
 
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="major-details-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="major-details-heading">
-                        Major details
-                    </h2>
-
-                    <p>
-                        Identify the field of specialization
-                        and the department responsible for it.
-                    </p>
-
-                </div>
-
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.code only %}
-
-                    {% include "includes/form_field.html" with field=form.department full_width=True only %}
-
-                </div>
-
-
-                {% if not form.fields.department.queryset.exists %}
-
-                    <div class="alert alert-warning mt-3 mb-0">
-
-                        No eligible departments are available.
-
-                        <a
-                            href="{% url 'profiles:department-list' %}"
-                            class="alert-link"
-                        >
-                            Manage departments
-                        </a>
-
-                        before creating a major.
-
-                    </div>
-
-                {% endif %}
-
-
-                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
-
-                    <i class="bi bi-info-circle" aria-hidden="true"></i>
-
-                    <p class="mb-0">
-                        New majors require an active department.
-                        Majors associated with academic programs cannot
-                        be moved to another department.
-                    </p>
-
-                </div>
-
-            </section>
-
+            {% include "profiles/academic_catalog/majors/form_fields.html" %}
 
             <div class="dms-form-actions">
 
@@ -116,9 +45,7 @@
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary">
-                    Save major
-                </button>
+                {% include "includes/save_button.html" only %}
 
             </div>
 

@@ -545,7 +545,7 @@ class CampusPlacementDirectoryTests(TestCase):
         response, _ = self.get_records()
 
         self.assertContains(response, "09:15:29")
-        self.assertContains(response, "UTC+0800")
+        self.assertContains(response, "UTC+8")
 
     def test_directory_uses_deterministic_record_ordering(self):
         _, records = self.get_records()

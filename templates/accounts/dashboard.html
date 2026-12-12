@@ -4,22 +4,36 @@
 {% block title %}Overview{% endblock %}
 
 {% block content %}
+    <div class="dms-dashboard">
     <header class="dms-page-header">
         <div class="text-break">
-            <h1 class="dms-page-title">Overview</h1>
-            {% if dashboard_role %}
+            {% if administrator %}
+                <p class="dms-page-eyebrow">Overview</p>
+                <h1 class="dms-page-title">Accommodation control centre</h1>
+                <p class="dms-page-description">Institution-wide capacity, allocation and decisions.</p>
+            {% elif dashboard_role == "Student" %}
+                <p class="dms-page-eyebrow">Student portal</p>
+                <h1 class="dms-page-title">{% if greeting_name %}Welcome, {{ greeting_name }}{% else %}Student overview{% endif %}</h1>
                 <p class="dms-page-description">
-                    {% if greeting_name %}Welcome, {{ greeting_name }}. {% endif %}
-                    {{ dashboard_role }}
-                    {% if dashboard_building %} · {{ dashboard_building }} · {{ dashboard_building.campus.name }}{% endif %}
-                    {% if academic_campus %} · Academic campus: {{ academic_campus.name }}{% endif %}
+                    {{ student_identifier }} · {% if academic_campus %}{{ academic_campus.name }}{% else %}No current academic campus{% endif %}
                 </p>
-                {% if dashboard_building %}
-                    {% get_workspace_date dashboard_building as campus_date %}
-                    <p class="small text-muted mb-0">{{ campus_date.date|date:"D, j M Y" }} · {{ campus_date.timezone }}</p>
-                {% endif %}
+            {% elif dashboard_building %}
+                <p class="dms-page-eyebrow">{% if manager %}Building management{% else %}Building operations{% endif %}</p>
+                <h1 class="dms-page-title">{{ dashboard_building }}</h1>
+                {% get_workspace_date dashboard_building as campus_date %}
+                <p class="dms-page-description">
+                    {% if greeting_name %}Welcome, {{ greeting_name }} · {% endif %}{{ dashboard_building.campus.name }}
+                </p>
+                <p class="small text-muted mb-0">{{ campus_date.date|date:"D, j M Y" }} · {{ campus_date.offset }}</p>
+            {% else %}
+                <h1 class="dms-page-title">Overview</h1>
             {% endif %}
         </div>
+        {% if primary_action %}
+            <div class="dms-page-actions">
+                <a class="btn btn-primary" href="{{ primary_action.1 }}"><i class="bi {{ primary_action.2 }} me-1" aria-hidden="true"></i> {{ primary_action.0 }}</a>
+            </div>
+        {% endif %}
     </header>
 
     {% if dashboard_role == "Student" %}
@@ -35,9 +49,9 @@
         </section>
     {% endif %}
 
-    <section class="dms-panel" aria-labelledby="account-overview-heading">
+    <details class="dms-panel dms-dashboard-account">
+        <summary class="dms-panel-header"><h2 class="dms-panel-title">Account overview</h2></summary>
         <div class="dms-panel-body">
-            <h2 id="account-overview-heading" class="dms-panel-title mb-3">Account overview</h2>
             <dl class="row g-3 small mb-0">
                 <div class="col-6 col-xl-3">
                     <dt>Account type</dt>
@@ -63,5 +77,6 @@
                 </div>
             </dl>
         </div>
-    </section>
+    </details>
+    </div>
 {% endblock %}

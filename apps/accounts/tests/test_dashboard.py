@@ -15,7 +15,7 @@ from apps.assignments.services.allocation_service import AllocationService
 from apps.assignments.services.assignment_service import AssignmentService
 from apps.assignments.services.transfer_service import TransferService
 from apps.assignments.tests import LifecycleFixtures, make_staff, make_student
-from apps.bookings.models import BookingHold, BookingPeriod, BookingRequest
+from apps.bookings.models import BookingHold, BookingParticipant, BookingPeriod, BookingRequest
 from apps.bookings.services.booking_service import BookingService
 from apps.bookings.services.roommate_group_service import save_roommate_group
 from apps.bookings.tests import BookingFixtures
@@ -131,6 +131,8 @@ class DashboardTests(BookingFixtures, TestCase):
         )
         invitation = self.student_url("invitation", booking)
         response = self.overview(self.invitee.user)
+        self.assertEqual(response.context["booking_value"], "None")
+        self.assertEqual(response.context["invitation_count"], 1)
         self.assertContains(response, invitation)
         self.assertContains(response, "Your response is pending.")
         self.assertEqual(self.client.get(invitation).status_code, 200)
@@ -141,6 +143,10 @@ class DashboardTests(BookingFixtures, TestCase):
         self.assertFalse(BookingHold.objects.exists())
 
         self.accept(booking)
+        response = self.overview(self.invitee.user)
+        self.assertEqual(response.context["booking_value"], "Under review")
+        self.assertEqual(response.context["invitation_count"], 0)
+        self.assertContains(response, "You accepted this invitation.")
         BookingRequest.objects.filter(pk=booking.pk).update(
             submitted_at=timezone.now() - timedelta(hours=2),
             expires_at=timezone.now() - timedelta(hours=1),
@@ -151,8 +157,56 @@ class DashboardTests(BookingFixtures, TestCase):
         self.assertEqual(response.context["bed_metrics"]["uncommitted"], 0)
         self.assertEqual(response.context["booking_stages"][-1][1], 1)
         self.assertEqual(list(response.context["recent_bookings"]), [])
-        self.assertContains(self.overview(self.invitee.user), "Deadline passed")
+        response = self.overview(self.invitee.user)
+        self.assertContains(response, "Deadline passed")
+        self.assertEqual(response.context["booking_value"], "Closure pending")
+        self.assertEqual(response.context["invitation_count"], 0)
         self.assertEqual(snapshots, (list(BookingRequest.objects.values()), list(BookingHold.objects.values())))
+
+    def test_actionable_invitation_total_is_scoped_and_not_limited_to_preview(self):
+        now = timezone.now()
+        year = self.organizer.campus_assignments.first().academic_year
+        self.submit(group=True)
+        self.client.force_login(self.invitee.user)
+        url = reverse("accounts:dashboard")
+        with CaptureQueriesContext(connection) as baseline:
+            self.client.get(url)
+        for index in range(7):
+            applicant = make_student(f"INVITE{index}", self.campus, year)
+            booking = BookingRequest.objects.create(
+                applicant=applicant, room=self.room, period=self.period,
+                status=BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
+                planned_check_in=self.day, submitted_at=now - timedelta(hours=2),
+                expires_at=now + timedelta(hours=1 if index != 6 else -1),
+            )
+            BookingParticipant.objects.create(
+                booking=booking, student=self.invitee,
+                consent_status=BookingParticipant.ConsentStatus.PENDING,
+            )
+        with CaptureQueriesContext(connection) as populated:
+            response = self.client.get(url)
+        self.assertEqual(response.context["invitation_count"], 7)
+        self.assertEqual(len(response.context["invitations"]), 5)
+        self.assertEqual(len(populated), len(baseline))
+        self.assertEqual(self.overview(self.competitor.user).context["invitation_count"], 0)
+
+    def test_student_primary_action_tracks_readiness_and_current_request(self):
+        actor = self.competitor.user
+        response = self.overview(actor)
+        self.assertEqual(response.context["past_stay_count"], 0)
+        self.assertEqual(response.context["transfer_count"], 0)
+        self.assertContains(response, "No current academic campus")
+        self.assertEqual(response.context["primary_action"][1], response.context["readiness_url"])
+
+        year = self.competitor.campus_assignments.first().academic_year
+        year.is_current = True
+        year.save(update_fields=["is_current"])
+        response = self.overview(actor)
+        self.assertEqual(response.context["primary_action"][1], reverse("bookings:student_booking_create"))
+        booking = self.submit(student=self.competitor)
+        response = self.overview(actor)
+        self.assertEqual(response.context["primary_action"][1], self.student_url("detail", booking))
+        self.assertEqual(response.context["booking_value"], "Under review")
 
     def test_physical_inventory_and_effective_positions(self):
         self.submit()
@@ -223,6 +277,19 @@ class DashboardTests(BookingFixtures, TestCase):
         worker = make_staff("EMPTY", self.other_building, Staff.Role.BUILDING_STAFF)
         self.other_room.beds.all().delete()
         self.assertEqual(set(self.overview(worker).context["bed_metrics"].values()), {0})
+        manager = make_staff("EMPTYMGR", self.other_building, Staff.Role.BUILDING_MANAGER)
+        response = self.overview(manager)
+        self.assertContains(response, "No physical beds")
+        self.assertNotContains(response, "<meter")
+
+    def test_admin_comparison_uses_physical_bed_denominator(self):
+        Bed.objects.filter(room=self.other_room).update(status=Bed.Status.RETIRED)
+        response = self.overview(self.admin)
+        rows = response.context["building_occupancy"]
+        self.assertEqual(sum(row["physical"] for row in rows), response.context["bed_metrics"]["physical"])
+        self.assertEqual(next(row for row in rows if row["scope_id"] == self.other_building.pk)["physical"], 0)
+        self.assertEqual(list(response.context["campus_occupancy"])[0]["physical"], 2)
+        self.assertContains(response, "No physical beds")
 
     def test_preview_bound_and_query_count(self):
         self.submit()
@@ -258,6 +325,8 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
             actor=self.manager, transfer_request=self.transfer(source), approved_move_date=self.day,
         )
         student_view = self.get_dashboard(self.student.user)
+        self.assertEqual(student_view.context["transfer_count"], 1)
+        self.assertContains(student_view, "Current stay")
         self.assertContains(student_view, "Transfer destination")
         self.assertContains(student_view, reverse("assignments:assignment-detail", args=[source.pk]))
         statuses = {row.status for row in student_view.context["placements"]}
@@ -275,6 +344,9 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
     def test_historical_reservations_and_stays_do_not_commit_the_bed(self):
         for _ in range(2):
             assignment = self.reserve()
+            response = self.get_dashboard(self.student.user)
+            self.assertContains(response, "Reserved accommodation")
+            self.assertContains(response, "Check-in deadline")
             AssignmentService.cancel_reservation(actor=self.manager, assignment=assignment, reason="Changed plans")
         occupied = self.occupied()
         checkout = AssignmentService.request_checkout(
@@ -286,6 +358,9 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
         counts = self.get_dashboard(self.manager).context["bed_metrics"]
         self.assertEqual((counts["physical"], counts["reserved"], counts["uncommitted"]), (2, 0, 2))
         self.assertEqual(counts["occupied"], 0)
+        response = self.get_dashboard(self.student.user)
+        self.assertEqual(response.context["past_stay_count"], 1)
+        self.assertEqual(self.client.get(response.context["assignment_history_url"]).context["paginator"].count, 3)
 
     def test_deadline_work_follows_campus_date(self):
         assignment = self.reserve()

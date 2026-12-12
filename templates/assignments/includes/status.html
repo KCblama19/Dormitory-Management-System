@@ -1,0 +1,11 @@
+{% if record.status == "COMPLETED" or record.status == "ALLOCATED" or record.status == "CHECKED_IN" or record.status == "APPROVED" %}
+    {% include "includes/status.html" with label=record.get_status_display tone="success" only %}
+{% elif record.status == "RESERVED" or record.status == "AWAITING_CONFIRMATION" %}
+    {% include "includes/status.html" with label=record.get_status_display tone="info" only %}
+{% elif record.status == "PENDING" or record.status == "PARTIALLY_ALLOCATED" %}
+    {% include "includes/status.html" with label=record.get_status_display tone="warning" only %}
+{% elif record.status == "REJECTED" %}
+    {% include "includes/status.html" with label=record.get_status_display tone="danger" only %}
+{% else %}
+    {% include "includes/status.html" with label=record.get_status_display only %}
+{% endif %}

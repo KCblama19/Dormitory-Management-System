@@ -1,62 +1,79 @@
+{% load workspace_tags %}
 {% if page %}
-    {% if show_commitments %}
-        <p class="px-3 pt-3 small text-muted">
-            Bed condition describes the physical inventory. Reservation, occupancy and booking holds are shown separately.
-        </p>
-    {% endif %}
     <div class="table-responsive" tabindex="0" role="region" aria-label="Accommodation records">
         <table class="table table-hover dms-table mb-0">
             <thead>
                 <tr>
-                    <th scope="col">Record</th>
-                    {% if route != "room" %}<th scope="col">Status</th>{% endif %}
-                    {% if show_commitments %}
-                        <th scope="col">Reservation</th>
-                        <th scope="col">Occupancy</th>
-                        <th scope="col">Booking hold</th>
+                    <th scope="col">{{ route|cut:"-configuration"|capfirst }}{% if route == "bed-configuration" %} configuration{% endif %}</th>
+                    {% if route == "campus" %}
+                        <th scope="col">University</th><th scope="col">Location</th><th scope="col">Timezone</th>
+                    {% elif route == "building" %}
+                        <th scope="col">Campus</th><th scope="col">Policy</th><th scope="col" class="text-end">Physical beds</th>
+                    {% elif route == "floor" or route == "room" %}
+                        <th scope="col">{% if route == "floor" %}Building{% else %}Floor{% endif %}</th>
+                        <th scope="col">Bed configuration</th><th scope="col" class="text-end">{% if route == "floor" %}Room limit{% else %}Physical beds{% endif %}</th>
+                    {% elif route == "bed" %}
+                        <th scope="col">Room</th><th scope="col">Condition</th>
+                        <th scope="col">Reservation</th><th scope="col">Occupancy</th><th scope="col">Booking hold</th>
                     {% else %}
-                        <th scope="col">Details</th>
+                        <th scope="col">Bed limit</th>
                     {% endif %}
+                    {% if route != "room" and route != "bed" %}<th scope="col">Status</th>{% endif %}
+                    <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                 </tr>
             </thead>
             <tbody>
                 {% for record in page %}
+                    {% url detail_route record.pk as detail_url %}
                     <tr>
                         <th scope="row">
-                            <a href="{% url detail_route record.pk %}" class="dms-table-primary">
-                                {{ record }}
-                            </a>
+                            <a href="{{ detail_url }}" class="dms-table-primary">{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% else %}{{ record }}{% endif %}</a>
+                            {% if route == "campus" or route == "building" %}
+                                <div class="small text-muted fw-normal">{{ record.code }}{% if route == "building" %} · No. {{ record.building_number }}{% endif %}</div>
+                            {% endif %}
                         </th>
-                        {% if route != "room" %}
+                        {% if route == "campus" %}
+                            <td><a href="{% url 'university:university-list' %}">{{ record.university.name }}</a></td>
+                            <td>{{ record.city|default:record.province }}{% if record.city or record.province %}, {% endif %}{{ record.get_country_display }}</td>
+                            <td>{{ record.timezone|timezone_offset }}</td>
+                        {% elif route == "building" %}
+                            <td>{% if can_view_campuses %}<a href="{% url 'accommodation:campus-detail' record.campus_id %}">{{ record.campus.name }}</a>{% else %}{{ record.campus.name }}{% endif %}</td>
+                            <td>{{ record.get_gender_policy_display }}<div class="small text-muted">{{ record.get_student_population_display }} · {{ record.get_allocation_strategy_display }}</div></td>
+                            <td class="text-end">{{ record.physical_bed_count }}</td>
+                        {% elif route == "floor" %}
+                            <td><a href="{% url 'accommodation:building-detail' record.building_id %}">{{ record.building.name }}</a><div class="small text-muted">{{ record.building.campus.name }} · {{ record.building.code }}</div></td>
+                            <td>{{ record.effective_bed_configuration }}</td><td class="text-end">{{ record.max_rooms_per_floor }}</td>
+                        {% elif route == "room" %}
+                            <td><a href="{% url 'accommodation:floor-detail' record.floor_id %}">Floor {{ record.floor.floor_number }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · {{ record.building.code }}</div></td>
+                            <td>{{ record.effective_bed_configuration }}</td><td class="text-end">{{ record.physical_bed_count }}</td>
+                        {% elif route == "bed" %}
+                            <td><a href="{% url 'accommodation:room-detail' record.room_id %}">{{ record.room.full_code }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · Floor {{ record.floor.floor_number }} · {{ record.building.code }}</div></td>
                             <td>{% include "accommodation/status.html" %}</td>
-                        {% endif %}
-                        {% if show_commitments %}
-                            <td>{{ record.reserved|yesno:"Reserved,None" }}</td>
-                            <td>{{ record.occupied|yesno:"Checked in,None" }}</td>
-                            <td>{{ record.held|yesno:"Open,None" }}</td>
+                            <td>{% if record.reserved %}{% include "includes/status.html" with label="Reserved" tone="info" only %}{% else %}None{% endif %}</td>
+                            <td>{% if record.occupied %}{% include "includes/status.html" with label="Checked in" tone="danger" only %}{% else %}None{% endif %}</td>
+                            <td>{% if record.held %}{% include "includes/status.html" with label="Open" tone="warning" only %}{% else %}None{% endif %}</td>
                         {% else %}
+                            <td>{{ record.bed_count }} per room</td>
+                        {% endif %}
+                        {% if route != "room" and route != "bed" %}
                             <td>
-                                {% if route == "campus" %}
-                                    {{ record.university.name }} · {{ record.timezone }}
-                                {% elif route == "building" %}
-                                    {{ record.code }} · {{ record.campus.name }}
-                                {% elif route == "floor" %}
-                                    {{ record.max_rooms_per_floor }} rooms permitted
-                                    {% if record.is_restricted %} · Restricted{% endif %}
-                                {% elif route == "room" %}
-                                    {{ record.effective_bed_configuration }}
-                                {% elif route == "bed" %}
-                                    Position {{ record.position }}
-                                {% elif route == "bed-configuration" %}
-                                    {{ record.bed_count }} bed{{ record.bed_count|pluralize }} per room
-                                {% endif %}
+                                {% include "accommodation/status.html" %}
+                                {% if route == "floor" and record.is_restricted %}{% include "includes/status.html" with label="Restricted" tone="warning" only %}{% endif %}
                             </td>
                         {% endif %}
+                        <td class="text-end text-nowrap">
+                            {% with identity=record|stringformat:"s" %}
+                                {% include "includes/record_action.html" with action_url=record.edit_url workspace_dialog=True icon="bi-pencil" label="Edit "|add:identity only %}
+                                {% include "includes/record_action.html" with action_url=detail_url icon="bi-chevron-right" label="View "|add:identity only %}
+                            {% endwith %}
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+{% elif filtered %}
+    {% include "includes/empty_state.html" with title="No matching records" description="Change or reset the filters to broaden the results." icon="bi-search" only %}
 {% else %}
-    {% include "includes/empty_state.html" with title="No records found" description="Change the filters or add a record if creation is available." icon="bi-buildings" only %}
+    {% include "includes/empty_state.html" with title="No records yet" icon="bi-buildings" only %}
 {% endif %}

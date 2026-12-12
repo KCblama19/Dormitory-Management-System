@@ -2,9 +2,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from threading import Barrier
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -154,6 +156,15 @@ class HierarchyTests(TestCase):
             self.client.force_login(account)
             self.assertEqual(self.client.get(url).status_code, 403)
             self.assertEqual(self.client.get(accommodation_url("bed-configuration-list")).status_code, 403)
+            self.assertEqual(self.client.get(accommodation_url("floor-detail", self.floor)).status_code, 403)
+            self.assertEqual(
+                self.client.get(
+                    accommodation_url("bed-update-position", self.bed),
+                    {"dialog_origin": accommodation_url("bed-list")},
+                    HTTP_X_WORKSPACE_DIALOG="1",
+                ).status_code,
+                403,
+            )
 
     def test_staff_operational_permissions_and_floor_status_preservation(self):
         self.client.force_login(self.make_staff("OPERATOR"))
@@ -267,6 +278,150 @@ class HierarchyTests(TestCase):
         bed.refresh_from_db()
         self.assertEqual(bed.status, Bed.Status.AVAILABLE)
         self.assertNotContains(self.client.get(accommodation_url("bed-detail", bed)), student.full_name)
+        inventory = self.client.get(accommodation_url("floor-detail", self.floor))
+        held = inventory.context["children"]["page"][0].inventory_beds[1]
+        self.assertTrue(held.held)
+        self.assertEqual(held.state_label, "Held")
+        self.assertNotContains(inventory, student.full_name)
+        fragment = self.client.get(accommodation_url("bed-detail", bed), HTTP_X_RECORD_DRAWER="bed")
+        self.assertContains(fragment, 'data-bed-inspection')
+        self.assertContains(fragment, "Held")
+        self.assertContains(fragment, "Open")
+        self.assertNotContains(fragment, student.full_name)
+
+    def test_bed_fragment_reuses_canonical_scope_and_has_private_variant_headers(self):
+        url = accommodation_url("bed-detail", self.bed)
+        headers = {"HTTP_X_RECORD_DRAWER": "bed"}
+        self.client.force_login(self.admin)
+        response = self.client.get(url, **headers)
+        self.assertContains(response, "Manage this bed")
+        self.assertContains(response, self.room.full_code)
+        self.assertContains(response, url)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("X-Record-Drawer", response.headers["Vary"])
+        self.assertNotContains(self.client.get(url), "data-bed-inspection")
+
+        staff = self.make_staff("V9BED")
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(url, **headers), "Manage this bed")
+        foreign_url = accommodation_url("bed-detail", self.other_room.beds.first())
+        self.assertEqual(self.client.get(foreign_url, **headers).status_code, 404)
+
+        student = User.objects.create_student(date_of_birth=date(2000, 1, 1))
+        student.is_claimed = True
+        student.save(update_fields=["is_claimed"])
+        self.client.force_login(student)
+        self.assertEqual(self.client.get(url, **headers).status_code, 403)
+
+    def test_inventory_paginates_without_per_room_or_bed_queries(self):
+        self.client.force_login(self.admin)
+        url = accommodation_url("floor-detail", self.floor)
+        with CaptureQueriesContext(connection) as small:
+            response = self.client.get(url)
+        self.assertContains(response, accommodation_url("bed-detail", self.bed))
+        self.assertNotContains(response, self.other_room.full_code)
+        self.assertContains(response, "Inventory view, not a physical floor plan.")
+
+        Floor.objects.filter(pk=self.floor.pk).update(max_rooms_per_floor=28)
+        for _ in range(25):
+            RoomService.create_room(actor=self.admin, floor=self.floor)
+        with CaptureQueriesContext(connection) as large:
+            response = self.client.get(url)
+        self.assertEqual(len(large), len(small))
+        self.assertContains(response, 'class="dms-inventory-room"', count=25)
+        self.assertContains(self.client.get(url, {"page": 2}), 'class="dms-inventory-room"', count=1)
+        table = self.client.get(url, {"view": "table", "page": 2})
+        self.assertContains(table, "Physical beds")
+        self.assertNotContains(table, 'class="dms-inventory-room"')
+
+    def test_location_filters_disambiguate_duplicate_buildings_and_preserve_ids(self):
+        self.client.force_login(self.admin)
+        harbor = Campus.objects.create(
+            university=self.building.campus.university, name="Harbor Campus", code="HARBOR",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        Building.objects.filter(pk=self.other_building.pk).update(
+            campus=harbor, name=self.building.name, building_number=self.building.building_number,
+            code=self.building.code,
+        )
+        directory = self.client.get(accommodation_url("building-list"))
+        campus_field = directory.context["filters"].fields["campus"]
+        self.assertEqual([label for _, label in campus_field.choices], [
+            "All campuses", "Harbor Campus", "River Campus",
+        ])
+        for route, parameter, record, expected in (
+            ("floor", "building", self.other_building, self.other_floor),
+            ("room", "floor", self.other_floor, self.other_room),
+            ("bed", "room", self.other_room, self.other_room.beds.first()),
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(accommodation_url(f"{route}-list"), {parameter: record.pk})
+                self.assertEqual(response.context["page_obj"][0].pk, expected.pk)
+                field = response.context["filters"].fields[parameter]
+                labels = {option.value: str(label) for option, label in field.choices if option}
+                self.assertIn("Harbor Campus", labels[record.pk])
+                self.assertEqual(len(labels), len(set(labels.values())))
+
+    def test_inventory_keys_off_operational_positions_without_hiding_condition(self):
+        self.client.force_login(self.admin)
+        url = accommodation_url("floor-detail", self.floor)
+        self.room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
+        page = self.client.get(url).context["children"]["page"]
+        self.assertEqual([bed.state_label for bed in page[0].inventory_beds], ["Uncommitted", "Unavailable"])
+        Floor.objects.filter(pk=self.floor.pk).update(is_restricted=True)
+        page = self.client.get(url).context["children"]["page"]
+        self.assertEqual([bed.state_label for bed in page[0].inventory_beds], ["Unavailable", "Unavailable"])
+        self.assertContains(self.client.get(url), "Condition Maintenance")
+
+    def test_campus_modal_prefix_validation_and_origin(self):
+        self.client.force_login(self.admin)
+        campus = self.building.campus
+        url = accommodation_url("campus-update", campus)
+        directory = accommodation_url("campus-list") + "?q=River"
+        dialog_url = url + "?" + urlencode({"dialog_origin": directory})
+        fragment = self.client.get(dialog_url, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertContains(fragment, 'name="workspace-dialog-timezone"')
+        self.assertContains(fragment, 'data-edit-university=')
+        self.assertNotContains(fragment, 'name="workspace-dialog-university"')
+        self.assertIn("no-store", fragment["Cache-Control"])
+
+        values = {
+            "name": "", "code": campus.code, "country": "CN", "region_id": "none",
+            "place_id": "other", "city": "Fictional locality", "timezone": "Asia/Shanghai",
+            "address": "Fictional campus road",
+        }
+        invalid = self.client.post(dialog_url, {"workspace-dialog-" + k: v for k, v in values.items()})
+        self.assertContains(invalid, "data-workspace-record-form", status_code=422)
+        self.assertContains(invalid, "Fictional locality", status_code=422)
+        self.assertEqual(invalid.context["workspace_form_origin"], directory)
+        values["name"] = "River Campus Revised"
+        self.assertRedirects(
+            self.client.post(dialog_url, {"workspace-dialog-" + k: v for k, v in values.items()}),
+            directory,
+        )
+        campus.refresh_from_db()
+        self.assertEqual(campus.timezone, "Asia/Shanghai")
+
+        unsafe = url + "?" + urlencode({"dialog_origin": "//external.invalid/"})
+        self.assertNotContains(self.client.get(unsafe, HTTP_X_WORKSPACE_DIALOG="1"), "data-workspace-record-form")
+        self.assertContains(self.client.get(url), 'name="timezone"')
+
+    def test_manager_can_add_from_scoped_floor_detail_but_staff_cannot(self):
+        parent = accommodation_url("floor-detail", self.floor)
+        endpoint = accommodation_url("room-create")
+        query = urlencode({"floor": self.floor.pk, "dialog_origin": parent + "?view=table"})
+        self.client.force_login(self.make_staff("V5MANAGER", role=Staff.Role.BUILDING_MANAGER))
+        fragment = self.client.get(endpoint + "?" + query, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertContains(fragment, 'name="workspace-dialog-floor"')
+        self.assertEqual(fragment.context["form"]["floor"].value(), self.floor.pk)
+        self.assertRedirects(
+            self.client.post(endpoint + "?" + query, {"workspace-dialog-floor": self.floor.pk}),
+            parent + "?view=table",
+        )
+        self.assertEqual(self.client.get(accommodation_url("floor-detail", self.other_floor)).status_code, 404)
+        self.client.force_login(self.make_staff("V5STAFF"))
+        self.assertContains(self.client.get(parent), "Room and bed overview")
+        self.assertEqual(self.client.get(endpoint + "?" + query, HTTP_X_WORKSPACE_DIALOG="1").status_code, 403)
 
     def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
         self.client.force_login(self.admin)

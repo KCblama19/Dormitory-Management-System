@@ -2,6 +2,7 @@
 
 from django.utils import timezone
 from datetime import date, timedelta
+from urllib.parse import urlencode
 from unittest.mock import patch
 from django.contrib.auth.hashers import make_password
 from django.test import override_settings
@@ -123,7 +124,32 @@ class StudentProvisioningViewTests(OnboardingJourneyMixin, TestCase):
             f'href="{self.url}"',
         )
 
-        self.assertContains(response, "Provision student")
+        self.assertContains(response, 'aria-label="Add student"')
+        self.assertContains(response, "data-workspace-dialog")
+
+    def test_provision_dialog_reopens_on_error_and_keeps_receipt_standalone(self):
+        origin = reverse("profiles:student-list") + "?q=unmatched"
+        url = f"{self.url}?{urlencode({'dialog_origin': origin})}"
+        fragment = self.client.get(url, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertTemplateUsed(fragment, "includes/workspace_form_dialog.html")
+        self.assertContains(fragment, "workspace-dialog-student_id")
+        self.assertNotContains(fragment, "dms-sidebar")
+
+        data = {
+            f"workspace-dialog-{name}": value
+            for name, value in self.provisioning_data(first_name="").items()
+        }
+        invalid = self.client.post(url, data)
+        self.assertContains(invalid, "This field is required.", status_code=422)
+        self.assertContains(invalid, 'value="0000000001"', status_code=422)
+        self.assertContains(invalid, "No matching students", status_code=422)
+        self.assertFalse(Student.objects.filter(student_id="0000000001").exists())
+
+        data["workspace-dialog-first_name"] = "Daniel"
+        success = self.client.post(url, data)
+        self.assertTemplateUsed(success, "profiles/provisioning/receipt.html")
+        self.assertIn("no-store", success["Cache-Control"])
+        self.assertNotContains(success, "data-workspace-dialog-host")
         
     def test_successful_provisioning_displays_secure_receipt(self):
 
@@ -1080,4 +1106,3 @@ class StudentProvisioningViewTests(OnboardingJourneyMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        

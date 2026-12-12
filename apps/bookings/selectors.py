@@ -19,6 +19,26 @@ def open_periods(now):
     return BookingPeriod.objects.filter(opens_at__lte=now, closes_at__gt=now)
 
 
+def _available_beds():
+    return exclude_committed_beds(Bed.objects.filter(status=Bed.Status.AVAILABLE))
+
+
+def discovery_buildings(rooms):
+    """Roll up operational and uncommitted places across the compatible room set."""
+    room_ids = rooms.order_by().values("pk")
+    operational = Q(floors__rooms__beds__status=Bed.Status.AVAILABLE)
+    return (
+        Building.objects.filter(floors__rooms__in=room_ids)
+        .select_related("campus")
+        .annotate(
+            compatible_rooms=Count("floors__rooms", distinct=True),
+            operational_places=Count("floors__rooms__beds", filter=operational),
+            available_places=Count("floors__rooms__beds", filter=Q(floors__rooms__beds__in=_available_beds())),
+        )
+        .order_by("campus__name", "name", "pk")
+    )
+
+
 def discover_rooms(*, students, check_in, now, building_search=""):
     """Find compatible rooms without acquiring locks or promising capacity."""
     if not students or check_in is None:
@@ -64,7 +84,6 @@ def discover_rooms(*, students, check_in, now, building_search=""):
         if gender == "M"
         else (Building.GenderPolicy.FEMALE_ONLY, Floor.GenderConfiguration.MALE)
     )
-    available_beds = exclude_committed_beds(Bed.objects.filter(status=Bed.Status.AVAILABLE))
     other_assignments = active_housing_assignments().filter(
         bed__room_id=OuterRef("pk"),
     ).exclude(student__gender__code=gender)
@@ -93,7 +112,7 @@ def discover_rooms(*, students, check_in, now, building_search=""):
         .with_capacity_metrics()
         .annotate(
             uncommitted_beds=Count(
-                "beds", filter=Q(beds__in=available_beds), distinct=True,
+                "beds", filter=Q(beds__in=_available_beds()), distinct=True,
             ),
         )
         .filter(uncommitted_beds__gte=len(students))

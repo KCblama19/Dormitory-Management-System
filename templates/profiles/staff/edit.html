@@ -29,88 +29,7 @@
 
             {% csrf_token %}
 
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-            <!-- Institutional fields managed outside this form. -->
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="institutional-identity-heading"
-            >
-                <div class="dms-form-section-heading">
-                    <h2 id="institutional-identity-heading">
-                        Institutional identity
-                    </h2>
-
-                    <p>
-                        These details are not editable through
-                        personal information corrections.
-                    </p>
-                </div>
-
-                <dl class="row g-3 mb-0">
-
-                    {% include "includes/detail_field.html" with label="Staff ID" value=staff_member.staff_id only %}
-
-                    {% include "includes/detail_field.html" with label="Date of birth" value=staff_member.user.date_of_birth|date:"j F Y" only %}
-
-                    {% include "includes/detail_field.html" with label="Assigned building" value=staff_member.building.name only %}
-
-                    {% include "includes/detail_field.html" with label="Operational role" value=staff_member.get_role_display only %}
-
-                    {% include "includes/detail_field.html" with label="Email address" value=staff_member.user.email only %}
-
-                    {% include "includes/detail_field.html" with label="Phone number" value=staff_member.user.phone_number only %}
-
-                </dl>
-
-            </section>
-
-            <!-- Authorized institutional identity corrections. -->
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="personal-information-heading"
-            >
-                <div class="dms-form-section-heading">
-                    <h2 id="personal-information-heading">
-                        Personal information
-                    </h2>
-
-                    <p>
-                        Use verified institutional records
-                        when correcting these details.
-                    </p>
-                </div>
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.first_name only %}
-
-                    {% include "includes/form_field.html" with field=form.last_name only %}
-
-                    {% include "includes/form_field.html" with field=form.middle_name only %}
-
-                    {% include "includes/form_field.html" with field=form.gender only %}
-
-                </div>
-
-                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
-                    <i class="bi bi-info-circle" aria-hidden="true"></i>
-
-                    <p class="mb-0">
-                        Personal information corrections do not
-                        modify building responsibility, operational
-                        role, profile status or authentication
-                        account status.
-                    </p>
-                </div>
-
-            </section>
+            {% include "profiles/staff/edit_fields.html" %}
 
             <div class="dms-form-actions">
 
@@ -121,9 +40,7 @@
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary">
-                    Save changes
-                </button>
+                {% include "includes/save_button.html" only %}
 
             </div>
 

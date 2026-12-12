@@ -57,7 +57,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="enrollment-directory-heading"
     >
 
@@ -83,91 +83,49 @@
 
         <!-- Directory filters preserve historical catalog references. -->
 
-        <div class="px-3 px-lg-4 py-3 border-bottom">
+        <form
+            method="get"
+            class="dms-filter-bar"
+            action="{{ list_url }}"
+            role="search"
+            aria-label="Filter enrollment directory"
+        >
+            {% if filter_form.errors %}<div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>{% endif %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
+            {% include "includes/form_field.html" with field=filter_form.academic_year only %}
+            {% include "includes/form_field.html" with field=filter_form.program only %}
+            {% include "includes/form_field.html" with field=filter_form.enrollment_status only %}
+            {% include "includes/form_field.html" with field=filter_form.primary only %}
+            <div class="dms-filter-actions">
+                <button type="submit" class="btn btn-primary">
 
-            <form
-                method="get"
-                action="{{ list_url }}"
-                role="search"
-                aria-label="Filter enrollment directory"
-            >
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i>
+                    Apply filters
 
-                {% include "includes/form_errors.html" with form=filter_form only %}
-
-                <div class="row g-3">
-
-                    <div class="col-12">
-
-                        {% include "includes/form_field.html" with field=filter_form.q only %}
-
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-
-                        {% include "includes/form_field.html" with field=filter_form.academic_year only %}
-
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-
-                        {% include "includes/form_field.html" with field=filter_form.program only %}
-
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-
-                        {% include "includes/form_field.html" with field=filter_form.enrollment_status only %}
-
-                    </div>
-
-                    <div class="col-12 col-sm-6 col-xl-3">
-
-                        {% include "includes/form_field.html" with field=filter_form.primary only %}
-
-                    </div>
-
-                </div>
+                </button>
 
 
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                {% if has_filters %}
 
-                    <button type="submit" class="btn btn-primary">
+                    <a
+                        href="{{ list_url }}"
+                        class="btn btn-outline-secondary"
+                    >
+                        Reset filters
+                    </a>
 
-                        <i class="bi bi-funnel me-1" aria-hidden="true"></i>
-                        Apply filters
-
-                    </button>
-
-
-                    {% if has_filters %}
-
-                        <a
-                            href="{{ list_url }}"
-                            class="btn btn-outline-secondary"
-                        >
-                            Reset filters
-                        </a>
-
-                    {% endif %}
-
-
-                    <span class="small text-muted ms-sm-auto">
-
-                        {{ paginator.count }}
-                        matching enrollment{{ paginator.count|pluralize }}
-
-                    </span>
-
-                </div>
-
-            </form>
-
+                {% endif %}
+            </div>
+        </form>
+        <div class="dms-directory-count">
+            {{ paginator.count }}
+            matching enrollment{{ paginator.count|pluralize }}
         </div>
 
 
         {% if enrollments %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="enrollment-directory-heading">
 
                 <table
                     class="table table-hover dms-table"

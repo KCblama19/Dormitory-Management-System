@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags %}
 
 {% block title %}Respond to invitation{% endblock %}
 {% block workspace_breadcrumbs %}
@@ -10,9 +11,29 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">Respond to invitation</h1>
-            <p class="dms-page-description">{{ booking.room.floor.building }} · {{ booking.room }} · {{ booking.planned_check_in }}</p>
-            <p class="mb-0">Accept to join the application. The final acceptance checks that the room can hold the whole group. Declining closes the group application.</p>
+            <p class="dms-page-description">{{ booking.applicant.full_name }} invited you to join a group booking.</p>
         </div>
     </header>
-    {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Submit response" button_style="primary" %}
+    <div class="booking-layout">
+        <div>
+            <p>Accept to join the application. The final acceptance checks that the room can hold the whole group. Declining closes the group application.</p>
+            {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Submit response" button_style="primary" %}
+        </div>
+        <section class="dms-panel dms-form-section align-self-start" aria-labelledby="invitation-room">
+            <h2 class="h5" id="invitation-room">{{ booking.room.full_code }}</h2>
+            {% with building=booking.room.floor.building %}
+                <p class="text-muted">{{ building.name }} · {{ building.campus.name }}</p>
+                <dl class="booking-summary-facts">
+                    <dt>Planned check-in</dt><dd>{{ booking.planned_check_in }}</dd>
+                    <dt>Response deadline</dt><dd>{% format_campus_arrival booking.expires_at building.campus %}</dd>
+                </dl>
+            {% endwith %}
+            <h3 class="h6">{{ accepted }} of {{ participants|length }} accepted</h3>
+            <ul class="booking-roster">
+                {% for participant in participants %}
+                    <li>{{ participant.student.full_name }} <span class="text-muted">· {% if participant.student_id == booking.applicant_id %}Organizer · {% endif %}{{ participant.get_consent_status_display }}</span></li>
+                {% endfor %}
+            </ul>
+        </section>
+    </div>
 {% endblock %}

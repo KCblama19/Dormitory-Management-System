@@ -6,7 +6,7 @@
             {% for hidden in form.hidden_fields %}
                 {{ hidden }}
             {% endfor %}
-            <div class="dms-form-grid">
+            <div class="dms-form-grid" data-enhanced-select>
                 {% for field in form.visible_fields %}
                     {% include "includes/form_field.html" with field=field full_width=True only %}
                 {% endfor %}

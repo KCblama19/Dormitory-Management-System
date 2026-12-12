@@ -1,694 +1,361 @@
-/* =========================================================
-   DMS AUTHENTICATED WORKSPACE
-
-   I keep structural styling here and rely on base.css for
-   design tokens, typography, buttons, and form controls.
-
-   This stylesheet is loaded only by the workspace layout.
-   ========================================================= */
-
-
-/* =========================================================
-   1. WORKSPACE STRUCTURE
-   ========================================================= */
-
-.dms-workspace {
-    min-height: 100vh;
-    min-height: 100dvh;
-}
-
-.dms-workspace-main {
-    min-width: 0;
-    min-height: 100vh;
-
-    background-color: var(--dms-canvas);
-}
-
-.dms-main-content {
-    width: 100%;
-    max-width: 1600px;
-
-    margin-inline: auto;
-    padding: var(--dms-content-padding);
-}
-
-
-/* =========================================================
-   2. SIDEBAR
-   ========================================================= */
+/* Authenticated shell and page composition. */
+.dms-workspace-main { min-width: 0; }
+.dms-main-content { padding: var(--dms-content-padding); }
 
 .dms-sidebar {
-    --bs-offcanvas-width: min(280px, 88vw);
+    --bs-offcanvas-width: min(84vw, 384px);
     --bs-offcanvas-bg: var(--dms-sidebar);
-
-    color: var(--dms-text);
+    height: 100dvh;
+    border-right: 1px solid var(--dms-border);
 }
-
-.dms-sidebar-mobile-header {
-    border-bottom: 1px solid var(--dms-border);
-}
-
 .dms-sidebar .dms-sidebar-body {
     display: flex;
     flex-direction: column;
-    flex: 1;
-
+    height: 100%;
     min-height: 0;
-
-    padding: var(--dms-space-4);
-
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    padding: 0;
+    overflow: hidden;
 }
-
-
-/* =========================================================
-   3. APPLICATION BRAND
-   ========================================================= */
-
+.dms-sidebar-header,
+.dms-sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 8px 12px;
+}
+.dms-sidebar-header { border-bottom: 1px solid var(--dms-border); }
+.dms-sidebar-footer { border-top: 1px solid var(--dms-border); }
+.dms-sidebar-role { display: grid; gap: 2px; }
+.dms-sidebar-role .dms-nav-heading { padding: 0; }
+.dms-sidebar-role strong { font-size: 13px; font-weight: 600; }
+.dms-sidebar-role small { color: var(--dms-text-muted); }
 .dms-brand {
     display: flex;
     align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2);
-    margin-bottom: var(--dms-space-4);
-
+    margin-right: auto;
     color: var(--dms-text);
     text-decoration: none;
 }
-
-.dms-brand:hover {
-    color: var(--dms-text);
-}
-
-.dms-brand-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    flex-shrink: 0;
-
-    width: 36px;
-    height: 36px;
-
-    color: #ffffff;
-    background-color: var(--dms-primary);
-
-    border-radius: var(--dms-radius-md);
-
-    font-size: 1.125rem;
-}
-
-.dms-brand-text {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-brand-name {
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-
-    line-height: 1.4;
-}
-
-.dms-brand-subtitle {
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-xs);
-
-    line-height: 1.5;
-}
-
-/* =========================================================
-   WORKSPACE CONTEXT
-
-   I display the user's operational role and assigned
-   building separately from the application brand.
-
-   This makes the current operational scope visible
-   without presenting a misleading workspace selector.
-   ========================================================= */
-
-.dms-workspace-context {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dms-space-1);
-
-    min-width: 0;
-
-    padding: var(--dms-space-3);
-    margin-bottom: var(--dms-space-6);
-
-    background-color: var(--dms-surface);
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-}
-
-.dms-workspace-context-label {
-    color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    font-weight: var(--dms-weight-medium);
-}
-
-.dms-workspace-context-name {
-    color: var(--dms-text);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-
-    overflow-wrap: anywhere;
-}
-
-.dms-workspace-context-detail {
-    display: flex;
-    align-items: baseline;
-    gap: var(--dms-space-2);
-
-    color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-
-    overflow-wrap: anywhere;
-}
-
-.dms-workspace-context-detail i {
-    flex-shrink: 0;
-}
-
-
-/* =========================================================
-   4. SIDEBAR NAVIGATION
-
-   Active navigation uses a soft background instead of a
-   heavily saturated block. This keeps the sidebar quiet
-   while clearly identifying the current page.
-   ========================================================= */
-
+.dms-brand-name, .dms-brand-subtitle { display: block; }
+.dms-brand-mark, .dms-brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.025em; }
+.dms-brand-subtitle { font-size: 11px; color: var(--dms-text-muted); }
+.dms-brand-mark, .dms-sidebar .dms-sidebar-expand { display: none; }
 .dms-sidebar-navigation {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 10px 8px;
 }
-
-.dms-nav-group {
-    margin-bottom: var(--dms-space-6);
-}
-
+.dms-nav-group + .dms-nav-group { margin-top: 16px; }
 .dms-nav-heading {
-    margin: 0 0 var(--dms-space-2);
-    padding-inline: var(--dms-space-3);
-
+    margin: 0 0 4px;
+    padding-inline: 8px;
     color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    font-weight: var(--dms-weight-medium);
-
-    letter-spacing: 0.035em;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .06em;
     text-transform: uppercase;
 }
-
 .dms-nav-link {
     display: flex;
     align-items: center;
-    gap: var(--dms-space-3);
-
-    width: 100%;
-    min-height: 40px;
-
-    padding: var(--dms-space-2) var(--dms-space-3);
-    margin-bottom: var(--dms-space-1);
-
-    color: var(--dms-text);
-
-    background-color: transparent;
-    border: 0;
-    border-radius: var(--dms-radius-md);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-medium);
-
-    text-align: left;
+    gap: 10px;
+    min-height: 36px;
+    border-radius: 6px;
+    padding: 6px 8px;
+    color: var(--dms-neutral);
+    font-size: 13px;
     text-decoration: none;
-
-    cursor: pointer;
-
-    transition:
-        color var(--dms-transition),
-        background-color var(--dms-transition);
 }
+.dms-nav-link i { font-size: 15px; line-height: 1; }
+.dms-nav-link:hover { background: var(--dms-neutral-soft); color: var(--dms-text); }
+.dms-nav-link[aria-current] { background: var(--dms-primary); color: #fff; font-weight: 600; }
 
-.dms-nav-link i {
-    flex-shrink: 0;
-
-    width: 20px;
-
-    color: var(--dms-text-muted);
-
-    font-size: 1rem;
-    text-align: center;
-}
-
-.dms-nav-link:hover {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-}
-
-.dms-nav-link[aria-current="page"],
-.dms-nav-link[aria-current="location"] {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-nav-link:hover i,
-.dms-nav-link[aria-current="page"] i,
-.dms-nav-link[aria-current="location"] i {
-    color: var(--dms-primary);
-}
-
-
-/* =========================================================
-   5. SIDEBAR ACCOUNT SECTION
-   ========================================================= */
-
-.dms-sidebar-footer {
-    margin-top: auto;
-    padding-top: var(--dms-space-4);
-
-    border-top: 1px solid var(--dms-border);
-}
-
-.dms-account-summary {
-    display: flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2);
-    margin-bottom: var(--dms-space-3);
-}
-
-.dms-account-avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    flex-shrink: 0;
-
-    width: 36px;
-    height: 36px;
-
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-
-    border: 1px solid var(--dms-border);
-    border-radius: 50%;
-}
-
-.dms-account-details {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-account-name {
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-account-identifier {
-    overflow: hidden;
-
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-xs);
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.dms-signout {
-    color: var(--dms-text-muted);
-}
-
-.dms-signout:hover {
-    color: var(--dms-danger);
-    background-color: var(--dms-danger-soft);
-}
-
-.dms-signout:hover i {
-    color: var(--dms-danger);
-}
-
-
-/* =========================================================
-   6. TOPBAR
-   ========================================================= */
-
-.dms-topbar {
+.dms-workspace-header {
     position: sticky;
     top: 0;
     z-index: 1020;
-
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--dms-space-4);
-
-    min-height: var(--dms-topbar-height);
-
-    padding: var(--dms-space-2) var(--dms-content-padding);
-
-    background-color: var(--dms-surface);
-    border-bottom: 1px solid var(--dms-border);
+    background: var(--dms-surface);
 }
-
-.dms-topbar-leading,
-.dms-topbar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    min-width: 0;
-}
-
-.dms-topbar-location {
-    min-width: 0;
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-sm);
-}
-
+.dms-topbar, .dms-topbar-leading, .dms-topbar-actions { display: flex; align-items: center; gap: 12px; }
+.dms-topbar { min-height: 56px; padding: 8px var(--dms-content-padding); border-bottom: 1px solid var(--dms-border); }
+.dms-topbar-leading { flex: 1; min-width: 0; }
+.dms-topbar-location { min-height: 31px; padding: 5px var(--dms-content-padding); border-bottom: 1px solid var(--dms-border); }
 .dms-icon-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-
-    flex-shrink: 0;
-
-    width: var(--dms-control-height);
-    height: var(--dms-control-height);
-
+    flex: none;
+    width: 32px;
+    height: 32px;
     padding: 0;
-
-    color: var(--dms-text);
-    background-color: var(--dms-surface);
-
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-
-    font-size: 1.125rem;
+    color: var(--dms-neutral);
 }
-
-.dms-icon-button:hover {
-    color: var(--dms-primary);
-    background-color: var(--dms-primary-soft);
-}
-
-/* =========================================================
-   BREADCRUMBS
-
-   I keep breadcrumbs visually secondary to page headings.
-   They provide orientation and navigation without competing
-   with the primary task on the page.
-   ========================================================= */
-
-.dms-breadcrumb-list {
+.dms-icon-button:hover { background: var(--dms-neutral-soft); }
+.dms-breadcrumb-list, .dms-breadcrumb-item {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: var(--dms-space-2);
+    align-items: center;
+    gap: 8px;
+}
+.dms-breadcrumb-list { margin: 0; padding: 0; list-style: none; }
+.dms-breadcrumb-item, .dms-breadcrumb-link { color: var(--dms-text-muted); font-size: 12px; }
+.dms-breadcrumb-link { text-decoration: none; }
+.dms-breadcrumb-link:hover { color: var(--dms-primary); text-decoration: underline; }
+.dms-breadcrumb-separator { font-size: 10px; }
+.dms-breadcrumb-current span { color: var(--dms-text); font-weight: 500; }
 
+.dms-workspace-jump { position: relative; width: min(100%, 448px); }
+.dms-workspace-jump > i {
+    pointer-events: none;
+    position: absolute;
+    inset-inline-start: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dms-text-muted);
+    line-height: 1;
+}
+.dms-workspace-jump input { padding-inline-start: 32px; }
+.dms-workspace-jump ul, .dms-account-dropdown {
+    position: absolute;
+    top: calc(100% + 5px);
+    z-index: 1;
+    border: 1px solid var(--dms-border);
+    border-radius: 7px;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
+    background: var(--dms-surface);
+}
+.dms-workspace-jump ul {
+    inset-inline-start: 0;
+    width: 100%;
+    padding: 4px;
     margin: 0;
-    padding: 0;
-
+    max-height: min(320px, 50vh);
+    overflow-y: auto;
     list-style: none;
 }
+.dms-workspace-jump li { padding: 8px; border-radius: 4px; }
+.dms-workspace-jump li[role="option"] { cursor: pointer; }
+.dms-workspace-jump li[aria-selected="true"], .dms-workspace-jump li[role="option"]:hover { background: var(--dms-neutral-soft); }
+.dms-workspace-jump small { display: block; color: var(--dms-text-muted); }
 
-.dms-breadcrumb-item {
+.dms-workspace-date { white-space: nowrap; color: var(--dms-neutral); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dms-language {
     display: inline-flex;
     align-items: center;
-    gap: var(--dms-space-2);
-
-    min-width: 0;
-
-    color: var(--dms-text-muted);
-    font-size: var(--dms-text-sm);
+    padding: 2px;
+    border: 1px solid var(--dms-border);
+    border-radius: 6px;
+    background: var(--dms-surface-subtle);
+    white-space: nowrap;
+    color: var(--dms-neutral);
+    font-size: 12px;
 }
-
-.dms-breadcrumb-link {
-    display: inline-flex;
+.dms-language span { padding: 3px 5px; }
+.dms-language span:first-child { background: var(--dms-primary); color: #fff; border-radius: 4px; font-weight: 600; }
+.dms-notifications { color: var(--dms-text-muted); font-size: 18px; }
+.dms-account-menu { position: relative; }
+.dms-account-menu summary {
+    display: flex;
     align-items: center;
-    gap: var(--dms-space-2);
-
-    color: var(--dms-text-muted);
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+}
+.dms-account-menu summary::-webkit-details-marker { display: none; }
+.dms-account-avatar {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--dms-primary);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+}
+.dms-account-details { display: grid; line-height: 1.25; max-width: 168px; }
+.dms-account-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.dms-account-details small { color: var(--dms-text-muted); font-size: 11px; }
+.dms-account-dropdown { inset-inline-end: 0; width: min(224px, 90vw); overflow: hidden; }
+.dms-account-dropdown > *, .dms-account-dropdown button { padding: 10px 12px; }
+.dms-account-dropdown > :not(:last-child) { border-bottom: 1px solid var(--dms-border); }
+.dms-account-dropdown form { margin: 0; padding: 0; }
+.dms-account-identifier { color: var(--dms-text-muted); overflow-wrap: anywhere; }
+.dms-account-dropdown a, .dms-account-dropdown button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    background: none;
+    border: 0;
     text-decoration: none;
+    text-align: start;
+    color: var(--dms-text);
+}
+.dms-account-deferred {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--dms-text-muted);
+}
+.dms-account-dropdown :is(a, button):hover { background: var(--dms-neutral-soft); }
 
+.dms-dashboard {
+    container: dashboard / inline-size;
     overflow-wrap: anywhere;
 }
-
-.dms-breadcrumb-link:hover {
+.dms-dashboard-split,
+.dms-dashboard-pair,
+.dms-dashboard-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+.dms-dashboard .dms-dashboard-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.dms-dashboard .dms-dashboard-four .dms-metric {
+    padding: 14px 16px;
+}
+.dms-dashboard .dms-dashboard-inventory {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+}
+.dms-dashboard-desk {
+    align-items: start;
+}
+.dms-dashboard-card-heading,
+.dms-dashboard-panel-link,
+.dms-dashboard-queue {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.dms-dashboard-card-heading {
+    align-items: baseline;
+    margin-bottom: 6px;
+}
+.dms-dashboard-state {
+    font-size: 1.3rem;
+    font-weight: var(--dms-weight-semibold);
+    margin-bottom: 6px;
+}
+.dms-dashboard-placement + .dms-dashboard-placement {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--dms-border);
+}
+.dms-dashboard-links li + li {
+    border-top: 1px solid var(--dms-border);
+}
+.dms-dashboard-links a {
+    display: block;
+    padding-block: 8px;
+}
+.dms-dashboard-panel-link,
+.dms-dashboard-queue {
+    align-items: center;
+    color: var(--dms-text);
+    padding: 10px 16px;
+    text-decoration: none;
+}
+.dms-dashboard-queue strong {
     color: var(--dms-primary);
+    font-variant-numeric: tabular-nums;
+}
+.dms-dashboard li + li > .dms-dashboard-queue {
+    border-top: 1px solid var(--dms-border);
+}
+.dms-dashboard :is(.dms-dashboard-panel-link, .dms-dashboard-queue):hover {
+    background-color: var(--dms-surface-subtle);
     text-decoration: underline;
 }
-
-.dms-breadcrumb-separator {
-    flex-shrink: 0;
-
-    color: var(--dms-text-muted);
-    font-size: 0.625rem;
+.dms-dashboard-account > summary {
+    display: list-item;
+    cursor: pointer;
+    border-bottom: 0;
+}
+.dms-dashboard-account > summary h2 {
+    display: inline;
+}
+.dms-dashboard-utilization meter {
+    display: block;
+    width: 100%;
+    height: 14px;
+    accent-color: var(--dms-primary);
+}
+.dms-dashboard .dms-metric-label {
+    letter-spacing: .035em;
+    text-transform: uppercase;
+}
+.dms-dashboard .dms-metric-value {
+    letter-spacing: -.025em;
+}
+.dms-dashboard .dms-dashboard-four .dms-metric-value {
+    font-size: clamp(1.5rem, 2.5cqi, 1.75rem);
 }
 
-.dms-breadcrumb-current {
-    color: var(--dms-text);
-
-    font-weight: var(--dms-weight-medium);
+@container dashboard (min-width: 560px) {
+    .dms-dashboard-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-.dms-breadcrumb-current span {
-    overflow-wrap: anywhere;
-}
-
-
-/* =========================================================
-   WORKSPACE DATE
-
-   The date is a contextual indicator rather than a button.
-   I avoid dropdown indicators because this component
-   does not perform an interactive operation.
-   ========================================================= */
-
-.dms-workspace-date {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--dms-space-3);
-
-    padding: var(--dms-space-2) var(--dms-space-3);
-
-    background-color: var(--dms-surface);
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-md);
-}
-
-.dms-workspace-date-icon {
-    flex-shrink: 0;
-
-    color: var(--dms-text-muted);
-    font-size: 1rem;
-}
-
-.dms-workspace-date-content {
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-}
-
-.dms-workspace-date-value {
-    color: var(--dms-text);
-
-    font-size: var(--dms-text-sm);
-    font-weight: var(--dms-weight-medium);
-
-    font-variant-numeric: tabular-nums;
-    line-height: 1.4;
-    white-space: nowrap;
-}
-
-.dms-workspace-date-timezone {
-    color: var(--dms-text-muted);
-
-    font-size: var(--dms-text-xs);
-    line-height: 1.4;
-
-    overflow-wrap: anywhere;
-}
-
-.dms-topbar-leading {
-    flex: 1;
-}
-
-.dms-topbar-actions {
-    flex-shrink: 0;
-}
-
-
-/* =========================================================
-   RESPONSIVE TOPBAR
-
-   On smaller screens, I reduce decorative spacing while
-   keeping the date and current navigation context visible.
-   ========================================================= */
-
-@media (max-width: 575.98px) {
-    .dms-breadcrumb-list,
-    .dms-breadcrumb-item,
-    .dms-breadcrumb-link {
-        gap: var(--dms-space-1);
-    }
-
-    .dms-breadcrumb-item {
-        font-size: var(--dms-text-xs);
-    }
-
-    .dms-workspace-date {
-        gap: var(--dms-space-2);
-        padding: var(--dms-space-1) var(--dms-space-2);
-
-        max-width: 135px;
-    }
-
-    .dms-workspace-date-icon {
-        font-size: 0.875rem;
-    }
-
-    .dms-workspace-date-value {
-        font-size: var(--dms-text-xs);
-    }
-
-    .dms-workspace-date-timezone {
-        font-size: 0.6875rem;
-    }
-}
-
-/* =========================================================
-   7. PAGE HEADERS
-
-   These headers introduce the current task without occupying
-   the large amount of space used by the previous hero layout.
-   ========================================================= */
-
-.dms-page-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--dms-space-4);
-
-    margin-bottom: var(--dms-space-6);
-}
-
-.dms-page-title {
-    margin-bottom: var(--dms-space-1);
-
-    font-size: var(--dms-text-2xl);
-    font-weight: var(--dms-weight-semibold);
-}
-
-.dms-page-description {
-    max-width: 75ch;
-    margin-bottom: 0;
-
-    color: var(--dms-text-muted);
-}
-
-.dms-page-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--dms-space-2);
-}
-
-
-/* =========================================================
-   8. DESKTOP LAYOUT
-
-   At Bootstrap's large breakpoint, the offcanvas navigation
-   becomes a permanent sidebar.
-
-   I keep the sidebar sticky rather than fixing the entire
-   document viewport, allowing normal browser scrolling.
-   ========================================================= */
-
-@media (min-width: 992px) {
-    .dms-workspace {
-        display: grid;
-
-        grid-template-columns:
-            var(--dms-sidebar-width) minmax(0, 1fr);
-
+@container dashboard (min-width: 760px) {
+    .dms-dashboard-split { grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); }
+    .dms-dashboard-capacity-layout {
+        grid-template-rows: auto 1fr;
         align-items: start;
     }
-
-    .dms-sidebar {
-        position: sticky;
-        top: 0;
-
-        display: flex;
-        flex-direction: column;
-
-        width: var(--dms-sidebar-width);
-
-        height: 100vh;
-        height: 100dvh;
-
-        /*
-         * Bootstrap applies a transparent background to
-         * responsive offcanvas elements at this breakpoint.
-         * I override that rule to retain the sidebar surface.
-         */
-        background-color: var(--dms-sidebar) !important;
-
-        border-right: 1px solid var(--dms-border);
-    }
-
-    .dms-sidebar .dms-sidebar-body {
-        flex: 1;
-        padding: var(--dms-space-4);
-        overflow-y: auto;
-    }
+    .dms-dashboard-work { grid-column: 2; grid-row: 1 / span 2; }
+}
+@container dashboard (min-width: 880px) {
+    .dms-dashboard .dms-dashboard-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container dashboard (max-width: 719px) {
+    .dms-dashboard .dms-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+.dms-university-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dms-university-timezone { grid-column: span 2; min-width: 0; }
+.dms-university-fields .dms-form-field { display: flex; flex-direction: column; }
+.dms-university-fields .helptext { order: 1; margin-top: 4px; }
+.dms-university-fields .errorlist { order: 2; }
 
-/* =========================================================
-   9. MOBILE ADJUSTMENTS
-   ========================================================= */
-
+@media (min-width: 992px) {
+    .dms-workspace { display: grid; grid-template-columns: var(--dms-sidebar-width) minmax(0, 1fr); }
+    .dms-main-content { padding-block-start: 22px; }
+    .dms-sidebar { position: sticky; top: 0; background: var(--dms-sidebar) !important; }
+    .dms-sidebar-collapsed .workspace-page { --dms-sidebar-width: 72px; }
+    .dms-sidebar-collapsed :is(.dms-sidebar-role, .dms-brand-text, .dms-sidebar-collapse) { display: none !important; }
+    .dms-sidebar-collapsed .dms-brand { margin-inline: auto; }
+    .dms-sidebar-collapsed .dms-brand-mark { display: block; }
+    .dms-sidebar-collapsed .dms-sidebar-expand { display: inline-flex; }
+    .dms-sidebar-collapsed .dms-nav-link { justify-content: center; min-height: 34px; }
+    .dms-sidebar-collapsed :is(.dms-nav-heading, .dms-nav-link span) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+@media (min-width: 992px) and (max-width: 1359.98px) {
+    html:not(.dms-sidebar-collapsed) .dms-admin-kpis > .dms-metric { min-height: 126px; }
+}
 @media (max-width: 991.98px) {
-    .dms-nav-link {
-        min-height: 44px;
-    }
-
-    .dms-main-content {
-        padding: var(--dms-content-padding);
-    }
+    .dms-sidebar .dms-sidebar-body { display: flex; }
+    .dms-sidebar-header { padding-inline: 16px; }
+    .dms-sidebar .dms-nav-link { min-height: 42px; font-size: 14px; }
 }
 
-@media (max-width: 575.98px) {
-    .dms-topbar {
-        gap: var(--dms-space-2);
-    }
-
-    .dms-topbar-leading,
-    .dms-topbar-actions {
-        gap: var(--dms-space-2);
-    }
-
-    .dms-page-header {
-        margin-bottom: var(--dms-space-4);
-    }
-
-    .dms-page-actions {
-        width: 100%;
-    }
+@media (max-width: 767.98px) {
+    .workspace-page { --dms-content-padding: 14px; }
+    .dms-topbar { gap: 8px; padding-inline: 8px; min-height: 52px; }
+    .dms-topbar-leading, .dms-topbar-actions { gap: 7px; }
+    .dms-account-details { display: none; }
+    .dms-university-fields { grid-template-columns: 1fr; }
+    .dms-university-timezone { grid-column: auto; }
 }

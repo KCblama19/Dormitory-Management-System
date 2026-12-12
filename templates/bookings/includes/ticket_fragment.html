@@ -1,0 +1,12 @@
+<template data-booking-ticket>
+    <div data-ticket-body>{% include "bookings/includes/ticket_body.html" %}</div>
+    <div data-ticket-footer>
+        {% if can_confirm %}
+            <p class="dms-ticket-action-note">Confirming the reviewed allocation creates the reservation.</p>
+        {% elif can_review or can_withdraw %}
+            <p class="dms-ticket-action-note">A decision takes effect after you submit its form.</p>
+        {% endif %}
+        {% include "bookings/includes/ticket_actions.html" %}
+        <a class="btn btn-outline-secondary" href="{{ request.path }}">Open full details <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+    </div>
+</template>

@@ -240,7 +240,7 @@ class BookingInvitationResponseForm(OperationForm):
 
     response = forms.ChoiceField(
         choices=(("accept", "Accept"), ("decline", "Decline")),
-        widget=forms.RadioSelect,
+        widget=forms.RadioSelect(attrs={"class": "booking-invitation-choices"}),
     )
     
 class RoommateGroupForm(OperationForm):

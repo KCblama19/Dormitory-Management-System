@@ -1,112 +1,111 @@
 {% extends "layouts/workspace.html" %}
-{% load tz %}
-
+{% load static %}
 {% block title %}{{ heading }}{% endblock %}
 {% block workspace_breadcrumbs %}
     {% url "bookings:student_booking_list" as list_url %}
     {% include "includes/breadcrumbs.html" with parent_label="Bookings" parent_url=list_url current_label=heading only %}
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/booking-summary.js' %}" defer></script>{% endblock %}
 {% block content %}
+    {% url "bookings:student_booking_create" as solo_url %}
+    {% url "bookings:student_group_booking_create" as group_url %}
     <header class="dms-page-header">
         <div>
+            <p class="booking-eyebrow">Student portal</p>
             <h1 class="dms-page-title">{{ heading }}</h1>
-            <p class="dms-page-description">Search for compatible rooms at your campus on your planned check-in date.</p>
+            <p class="dms-page-description">{% if is_group %}Choose a room that fits everyone, then review the roster before inviting your roommates.{% else %}Choose an eligible room and review your booking before submitting.{% endif %}</p>
+        </div>
+        <div class="dms-page-actions">
+            <a class="btn btn-outline-secondary" href="{% querystring selection stage='discover' building_id=None %}">Find accommodation</a>
         </div>
     </header>
-    <form method="get" class="dms-panel dms-form-section mb-3">
-        <div class="dms-form-grid">
-            {% for field in discovery %}
-                {% include "includes/form_field.html" with field=field only %}
-            {% endfor %}
-        </div>
-        <div class="mt-3">
-            <button type="submit" class="btn btn-primary">Search rooms</button>
-            {% if is_group %}
-                <a href="{% url 'bookings:student_roommate_group_list' %}" class="btn btn-outline-secondary">Roommate groups</a>
-            {% endif %}
-        </div>
-    </form>
 
-    {% if roster %}
-        <section class="dms-panel dms-form-section mb-3" aria-labelledby="roster-heading">
-            <h2 class="h5" id="roster-heading">Roster for this application ({{ roster|length }})</h2>
-            <ul>
-                {% for student in roster %}
-                    <li>{{ student.full_name }} · {{ student.student_id }}</li>
-                {% endfor %}
-            </ul>
-            <p class="mb-0">Submitting sends in-app invitations. Beds are held only when all roommates accept and the full group still fits.</p>
-        </section>
-    {% endif %}
-
-    {% if selection_unavailable %}
-        <p class="alert alert-warning" role="alert">The selected room is unavailable for these details. Review the results and choose a room again.</p>
-    {% endif %}
-    {% if selected_room %}
-        {% with zone=selected_room.floor.building.campus.timezone %}
-            <form id="application" method="post" class="dms-panel dms-form-section mb-3">
-                {% csrf_token %}
-                <h2 class="h5">Apply for {{ selected_room }}</h2>
-                <p>{{ selected_room.floor.building.campus }} · {{ selected_room.floor.building }} · Floor {{ selected_room.floor.floor_number }}</p>
-                {% include "includes/form_errors.html" with form=form only %}
-                {% for hidden in form.hidden_fields %}
-                    {% if hidden.name == "reviewed_roster" %}
-                        <input type="hidden" name="{{ hidden.html_name }}" value="{{ reviewed_roster }}">
+    <div class="booking-layout">
+        <div class="booking-selection">
+            <form method="get" class="booking-selection">
+                <input type="hidden" name="stage" value="select">
+                <section class="dms-panel dms-form-section" aria-labelledby="arrival-heading">
+                    <h2 class="booking-step-heading" id="arrival-heading"><span aria-hidden="true">1</span> Campus and planned arrival</h2>
+                    <div class="dms-form-grid">
+                        {% if is_group %}
+                            {% include "includes/form_field.html" with field=discovery.planned_check_in only %}
+                            <div data-enhanced-select>{% include "includes/form_field.html" with field=discovery.group_id only %}</div>
+                        {% else %}
+                            {% include "includes/form_field.html" with field=discovery.planned_check_in full_width=True only %}
+                        {% endif %}
+                    </div>
+                    {% if eligible_campuses %}
+                        <p class="mt-2 mb-0 text-muted">Campus options for this search · {{ eligible_campuses|join:", " }}</p>
                     {% else %}
-                        {{ hidden }}
+                        <p class="mt-2 mb-0 text-muted">Your placement on the planned date determines which campuses can appear.</p>
                     {% endif %}
-                {% endfor %}
-                <input type="hidden" name="building" value="{{ discovery.building.value|default_if_none:'' }}">
-                <div class="dms-form-grid">
-                    {% include "includes/form_field.html" with field=form.period_id only %}
-                </div>
-                <p class="mt-3 mb-1">Booking windows in {{ zone }}</p>
-                <ul>
-                    {% for period in form.fields.period_id.queryset %}
-                        <li>{{ period.name }} · {{ period.opens_at|timezone:zone }} to {{ period.closes_at|timezone:zone }}</li>
-                    {% endfor %}
-                </ul>
-                <button type="submit" class="btn btn-primary">{% if is_group %}Submit and invite roommates{% else %}Submit booking{% endif %}</button>
+                    {% if is_group %}
+                        <a class="mt-2 d-inline-block" href="{% url 'bookings:student_roommate_group_list' %}">Manage roommate groups</a>
+                        {% if roster %}
+                            <details class="mt-2">
+                                <summary>{{ roster|length }} people on the planned roster</summary>
+                                {% include "bookings/includes/review_roster.html" %}
+                            </details>
+                        {% endif %}
+                    {% endif %}
+                </section>
+                <section class="dms-panel dms-form-section" aria-labelledby="building-heading">
+                    <h2 class="booking-step-heading" id="building-heading"><span aria-hidden="true">2</span> Building</h2>
+                    <div class="booking-filter">
+                        {% if buildings %}
+                            <input type="hidden" name="building" value="{{ discovery.building.value|default_if_none:'' }}">
+                            <div data-enhanced-select>
+                                <label class="form-label" for="booking-building">Eligible building</label>
+                                <select class="form-select" id="booking-building" name="building_id" data-searchable>
+                                    <option value="">All matching buildings</option>
+                                    {% for building in buildings %}
+                                        <option value="{{ building.pk }}"{% if building.pk == selected_building.pk %} selected{% endif %}>{{ building.name }} · {{ building.campus.name }} ({{ building.available_places }} available)</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        {% else %}
+                            {% include "includes/form_field.html" with field=discovery.building only %}
+                        {% endif %}
+                        <button type="submit" class="btn btn-primary">Search rooms</button>
+                    </div>
+                    {% if buildings and discovery.building.value %}
+                        <p class="small mt-2 mb-0">Results for “{{ discovery.building.value }}” · <a href="{% querystring selection building=None building_id=None %}">Clear name filter</a></p>
+                    {% endif %}
+                    {% if building_unavailable and discovery_valid %}
+                        <p class="text-muted mt-2 mb-0" role="alert">That building no longer matches this search. Choose a building again or search all matching buildings.</p>
+                    {% endif %}
+                </section>
             </form>
-        {% endwith %}
-    {% endif %}
-    {% if discovery_valid %}
-        <section class="dms-panel" aria-labelledby="search-results">
-            <div class="dms-panel-header">
-                <div>
-                    <h2 class="dms-panel-title" id="search-results">Compatible rooms</h2>
-                    <p class="mb-0 text-muted">Availability can change before a hold is placed.</p>
-                </div>
-            </div>
-            {% if page_obj.object_list %}
-                <div class="table-responsive">
-                    <table class="table dms-table" aria-labelledby="search-results">
-                        <thead>
-                            <tr>
-                                <th scope="col">Campus and building</th>
-                                <th scope="col">Room</th>
-                                <th scope="col">Operational beds</th>
-                                <th scope="col">Available now</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for room in page_obj %}
-                                <tr>
-                                    <td>{{ room.floor.building.campus }} · {{ room.floor.building }}</td>
-                                    <th scope="row">
-                                        <a href="{% querystring room_id=room.pk planned_check_in=discovery.planned_check_in.value building=discovery.building.value group_id=group_id %}#application">{{ room }} · Floor {{ room.floor.floor_number }}</a>
-                                    </th>
-                                    <td>{{ room.operational_capacity }}</td>
-                                    <td>{{ room.uncommitted_beds }}</td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% include "includes/pagination.html" %}
-            {% else %}
-                {% include "includes/empty_state.html" with title="No compatible rooms" description="Room results require an eligible campus placement, an open booking period and enough compatible beds. Try another check-in date or building." only %}
-            {% endif %}
-        </section>
-    {% endif %}
+
+            <section class="dms-panel dms-form-section" aria-labelledby="search-results" id="rooms">
+                <h2 class="booking-step-heading" id="search-results"><span aria-hidden="true">3</span> Room</h2>
+                {% if selection_unavailable %}
+                    <p class="alert alert-warning" role="alert">The selected room is unavailable for these details. Review the results and choose a room again.</p>
+                {% endif %}
+                {% if room_cards %}
+                    <p class="text-muted mb-3">Choose one room. The capacity tiles are a count of available and operational places.</p>
+                    {% for room, available, unavailable in room_cards %}
+                        <a class="booking-room-option" href="{% querystring selection room_id=room.pk page=page_obj.number %}#application"{% if room.pk == selected_room.pk %} aria-current="true"{% endif %}>
+                            <span class="booking-option-heading">
+                                <strong>Room {{ room.full_code }}</strong>
+                                <span class="dms-status" data-tone="success">{{ room.uncommitted_beds }} available</span>
+                            </span>
+                            <span class="text-muted">{% if not selected_building %}{{ room.floor.building.name }} · {{ room.floor.building.campus.name }} · {% endif %}Floor {{ room.floor.floor_number }} · {{ room.uncommitted_beds }} of {{ room.operational_capacity }} operational places available</span>
+                            <span class="booking-capacity-strip" aria-hidden="true">
+                                {% for place in available %}<span class="booking-capacity-available"></span>{% endfor %}
+                                {% for place in unavailable %}<span></span>{% endfor %}
+                            </span>
+                            {% if room.pk == selected_room.pk %}<span class="booking-selected-label"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Selected room</span>{% endif %}
+                        </a>
+                    {% endfor %}
+                    {% include "includes/pagination.html" %}
+                {% elif discovery_valid %}
+                    {% include "includes/empty_state.html" with title="No compatible rooms" description="Room results require an eligible campus placement, an open booking period and enough compatible beds. Try another check-in date or building." only %}
+                {% else %}
+                    <p class="text-muted mb-0">Search with a planned check-in date{% if is_group %} and a roommate group{% endif %} to see room options.</p>
+                {% endif %}
+            </section>
+        </div>
+        {% include "bookings/includes/booking_summary.html" %}
+    </div>
 {% endblock %}

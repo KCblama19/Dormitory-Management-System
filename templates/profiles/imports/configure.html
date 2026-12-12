@@ -11,9 +11,9 @@
 {% block import_content %}
     <form method="post" class="dms-form-shell">
         {% csrf_token %}
-        {{ form.non_field_errors }}
+        {% include "includes/form_errors.html" with form=form only %}
         <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
-            <h2 class="h5">Import configuration</h2>
+            <h2 class="dms-panel-title mb-3">Import configuration</h2>
             <div class="row g-3">
                 {% for field in form %}
                     {% if field.name not in form.default_names %}
@@ -25,7 +25,7 @@
             </div>
         </section>
         <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
-            <h2 class="h5">Creation defaults</h2>
+            <h2 class="dms-panel-title mb-2">Creation defaults</h2>
             <p class="text-muted">Source values override these defaults. Leave all defaults blank for update-only imports.</p>
             <div class="row g-3">
                 {% for field in form %}

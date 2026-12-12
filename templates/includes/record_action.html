@@ -24,6 +24,7 @@
 
     <a
         href="{{ action_url }}"
+        {% if workspace_dialog %}data-workspace-dialog aria-haspopup="dialog"{% endif %}
         class="btn btn-sm dms-record-action {{ button_class|default:'btn-outline-secondary' }}"
         aria-label="{{ label }}"
         title="{{ label }}"

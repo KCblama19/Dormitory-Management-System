@@ -1,0 +1,32 @@
+{% load housing_labels %}
+{% include "bookings/includes/booking_holds.html" %}
+{% if booking.allocation_request or booking.decision_notes or booking.closure_reason or reservations %}
+        <section class="dms-panel dms-form-section" aria-labelledby="booking-review-record">
+            <h2 class="h5" id="booking-review-record">Review record</h2>
+            <dl class="dms-form-grid">
+                {% if booking.allocation_request %}
+                    {% include "includes/detail_field.html" with label="Saved strategy" value=booking.allocation_request.get_allocation_strategy_display only %}
+                {% endif %}
+                {% if booking.decision_notes %}
+                    {% include "includes/detail_field.html" with label="Decision notes" value=booking.decision_notes only %}
+                {% endif %}
+                {% if booking.closure_reason %}
+                    {% include "includes/detail_field.html" with label="Closure reason" value=booking.closure_reason only %}
+                {% endif %}
+            </dl>
+            {% if booking.allocation_request %}
+                <p><a href="{% url 'assignments:allocation-request-detail' booking.allocation_request.pk %}">View linked allocation</a></p>
+            {% endif %}
+            {% if reservations %}
+                <h3 class="h6">Resulting assignments</h3>
+                <ul class="mb-0">
+                    {% for assignment in reservations %}
+                        <li>
+                            <a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }} · {{ assignment.bed|housing_bed }}</a>
+                            <span class="text-muted"> · {{ assignment.get_status_display }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </section>
+    {% endif %}

@@ -1,0 +1,36 @@
+<div class="v8-transfer-comparison dms-form-section" aria-label="Transfer locations">
+    <section class="v8-location" aria-labelledby="transfer-source">
+        <div class="v8-ticket-heading">
+            <h2 id="transfer-source" class="dms-page-eyebrow m-0">Source stay</h2>
+            {% include "assignments/includes/status.html" with record=assignment only %}
+        </div>
+        {% include "assignments/includes/location.html" with bed=assignment.bed title_class="h5 mb-1" only %}
+    </section>
+    <div class="v8-transfer-arrow" aria-hidden="true"><i class="bi bi-arrow-right"></i></div>
+    <section class="v8-location" aria-labelledby="transfer-destination">
+        <div class="v8-ticket-heading">
+            <h2 id="transfer-destination" class="dms-page-eyebrow m-0">Destination</h2>
+            {% if destination_assignment %}
+                {% include "assignments/includes/status.html" with record=destination_assignment only %}
+            {% elif workflow_request.status == 'PENDING' or selected_destination %}
+                {% include "includes/status.html" with label="Proposed" tone="warning" only %}
+            {% endif %}
+        </div>
+        {% if selected_destination %}
+            {% include "assignments/includes/location.html" with bed=selected_destination title_class="h5 mb-1" only %}
+        {% endif %}
+        {% if form.destination_bed %}
+            {% include "includes/form_field.html" with field=form.destination_bed full_width=True only %}
+        {% endif %}
+        {% if workflow_request %}
+            <dl class="dms-form-grid v8-ticket-facts">
+                {% if workflow_request.requested_move_date %}{% include "includes/detail_field.html" with label="Requested move (destination campus)" value=workflow_request.requested_move_date only %}{% endif %}
+                {% if workflow_request.approved_move_date %}{% include "includes/detail_field.html" with label="Approved move (destination campus)" value=workflow_request.approved_move_date only %}{% endif %}
+                {% if destination_assignment.status == 'RESERVED' %}{% include "includes/detail_field.html" with label="Last move day (campus-local end of day)" value=destination_last_day only %}{% endif %}
+            </dl>
+            {% if workflow_request.cancellation_requested_at %}
+                <p class="text-warning-emphasis small mb-0">Cancellation requested.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+</div>

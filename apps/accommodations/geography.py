@@ -1,10 +1,9 @@
 from functools import lru_cache
 import gzip
-from importlib.resources import files
 import json
 from pathlib import Path
 
-from apps.core.timezones import timezone_choices
+from apps.core.timezones import timezone_countries
 
 
 DATA_DIR = Path(__file__).with_name("geonames_data")
@@ -36,11 +35,7 @@ def places_for_region(country, region):
 
 @lru_cache(maxsize=1)
 def country_timezones():
-    valid = dict(timezone_choices())
     result = {}
-    for line in files("tzdata").joinpath("zoneinfo", "zone.tab").read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            country, _, zone, *_ = line.split("\t")
-            if zone in valid:
-                result.setdefault(country, []).append(zone)
+    for zone, country in timezone_countries().items():
+        result.setdefault(country, []).append(zone)
     return result

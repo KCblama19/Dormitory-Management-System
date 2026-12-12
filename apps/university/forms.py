@@ -1,7 +1,7 @@
 
 from django import forms
 
-from apps.core.forms import StyledFormMixin
+from apps.core.forms import StyledFormMixin, TimezoneSelect
 from apps.core.timezones import timezone_choices
 from apps.university.models import University
 
@@ -11,6 +11,7 @@ class UniversityForm(StyledFormMixin, forms.ModelForm):
 
     default_timezone = forms.ChoiceField(
         label="Default timezone",
+        widget=TimezoneSelect,
         required=False,
         choices=lambda: (("", "No default"), *timezone_choices()),
         help_text="Optional starting suggestion for new campuses.",

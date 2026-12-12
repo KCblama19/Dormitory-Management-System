@@ -1,4 +1,5 @@
 {% extends "layouts/workspace.html" %}
+{% load workspace_tags housing_labels %}
 {% load tz %}
 
 {% block title %}Allocation request{% endblock %}
@@ -12,7 +13,8 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{{ allocation_request.get_request_type_display }} allocation</h1>
-            <p class="dms-page-description">{{ allocation_request.building.name }} · {{ allocation_request.get_status_display }}</p>
+            <p class="dms-page-description">{{ allocation_request.building|housing_building }}</p>
+            {% include "assignments/includes/status.html" with record=allocation_request only %}
         </div>
         <div class="dms-page-actions flex-wrap">
             {% if allocation_request.allocation_strategy == "RECOMMENDED" %}
@@ -42,9 +44,10 @@
     <section class="dms-panel mb-4">
         <div class="dms-panel-header"><h2 class="dms-panel-title">Request details</h2></div>
         <dl class="row g-3 p-3 mb-0">
+            {% include "includes/detail_field.html" with label="Request ID" value=allocation_request.pk only %}
             {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}
             {% include "includes/detail_field.html" with label="Strategy" value=allocation_request.get_allocation_strategy_display only %}
-            {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone|timezone_offset only %}
             {% include "includes/detail_field.html" with label="Expected check-in" value=allocation_request.expected_check_in only %}
             {% include "includes/detail_field.html" with label="Check-in deadline" value=allocation_request.check_in_deadline only %}
             {% include "includes/detail_field.html" with label="Expected checkout" value=allocation_request.expected_check_out only %}
@@ -63,8 +66,8 @@
             {% endif %}
         </dl>
         {% if allocation_request.source == "BOOKING" and allocation_request.booking_request_id %}
-            <p>
-                <a href="{% url 'bookings:staff_booking_detail' allocation_request.building_id allocation_request.booking_request_id %}">Open originating booking</a>
+            <p class="px-3">
+                <a data-record-drawer href="{% url 'bookings:staff_booking_detail' allocation_request.building_id allocation_request.booking_request_id %}">Open originating booking</a>
             </p>
             <p class="px-3 pb-3 mb-0">This request is managed through the booking workflow.</p>
         {% endif %}
@@ -85,15 +88,14 @@
                 <tbody>
                     {% for member in members %}
                         <tr>
-                            <th scope="row">{{ member.student }}</th>
+                            <th scope="row">{{ member.student|housing_student }}</th>
                             <td>
-                                {{ member.get_status_display }}
+                                {% include "assignments/includes/status.html" with record=member only %}
                                 {% if member.reason %}<div class="text-muted">{{ member.reason }}</div>{% endif %}
                             </td>
                             <td>
                                 {% if member.assigned_bed %}
-                                    {% if member.status == "AWAITING_CONFIRMATION" %}Proposed{% else %}Allocated{% endif %}
-                                    · {{ member.assigned_bed.code }}
+                                    {{ member.assigned_bed|housing_bed }}
                                 {% else %}
                                     —
                                 {% endif %}

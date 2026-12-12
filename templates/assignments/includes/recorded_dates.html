@@ -1,0 +1,7 @@
+{% load tz %}
+<div>Reserved {{ assignment.reserved_at|timezone:campus.timezone|date:"j M Y" }}</div>
+{% if assignment.actual_check_in %}<div class="text-muted">Arrived {{ assignment.actual_check_in|timezone:campus.timezone|date:"j M Y" }}</div>{% endif %}
+{% if assignment.actual_check_out %}<div class="text-muted">Departed {{ assignment.actual_check_out|timezone:campus.timezone|date:"j M Y" }}</div>{% endif %}
+{% if assignment.cancelled_at %}<div class="text-muted">Cancelled {{ assignment.cancelled_at|timezone:campus.timezone|date:"j M Y" }}</div>{% endif %}
+{% if assignment.expired_at %}<div class="text-muted">Expired {{ assignment.expired_at|timezone:campus.timezone|date:"j M Y" }}</div>{% endif %}
+{% if assignment.terminated_at %}<div class="text-muted">Terminated {{ assignment.terminated_at|timezone:campus.timezone|date:"j M Y" }}</div>{% endif %}

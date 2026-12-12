@@ -1,15 +1,23 @@
+from copy import copy
+from urllib.parse import urlsplit
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied as HttpForbidden
 from django.core.paginator import Paginator
-from django.db.models import Q
-from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
+from django.db.models import Count, Q
+from django.http import Http404, QueryDict
+from django.shortcuts import get_object_or_404, redirect
+from django.template.loader import render_to_string
+from django.template.response import TemplateResponse
+from django.urls import resolve, reverse
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.views import View
 
+from apps.accommodations.inventory import bed_inventory
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
+from apps.accommodations.presentation import hierarchy_choice_labels
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies.accommodation_policy import AccommodationPolicy as Policy
 from apps.university.models import University
@@ -53,6 +61,38 @@ def scoped_records(model, actor):
     raise ValueError(f"Unsupported accommodation model: {model}")
 
 
+def directory_records(records, model):
+    if model is Bed:
+        return bed_inventory(records)
+    if model is Room:
+        return records.annotate(physical_bed_count=Count(
+            "beds", filter=~Q(beds__status=Bed.Status.RETIRED),
+        ))
+    if model is Building:
+        return records.annotate(physical_bed_count=Count(
+            "floors__rooms__beds", filter=~Q(floors__rooms__beds__status=Bed.Status.RETIRED),
+        ))
+    return records
+
+
+EDIT_ACTIONS = {
+    Campus: ("update", Policy.can_update_campus),
+    Building: ("update", Policy.can_update_building),
+    Floor: ("update", Policy.can_update_floor),
+    Bed: ("update-position", Policy.can_change_bed_position),
+    BedConfiguration: ("update", Policy.can_update_bed_configuration),
+}
+
+SEARCH_PLACEHOLDERS = {
+    Campus: "Search by campus name, code or city",
+    Building: "Search by building name, code or number",
+    Floor: "Search by floor number",
+    Room: "Search by room position or building code",
+    Bed: "Search by bed position or building code",
+    BedConfiguration: "Search by configuration name",
+}
+
+
 class HierarchyView(LoginRequiredMixin, View):
     login_url = "accounts:login"
     model = None
@@ -89,10 +129,12 @@ class DirectoryView(HierarchyView):
             else:
                 parents = scoped_records(self.parent_model, actor)
             if parents is not None:
-                fields[self.parent_field] = forms.ModelChoiceField(
-                    queryset=parents, required=False,
+                field = forms.ModelChoiceField(
+                    queryset=parents, required=False, empty_label=f"All {self.parent_model._meta.verbose_name_plural.lower()}",
                     label=self.parent_model._meta.verbose_name.capitalize(),
                 )
+                hierarchy_choice_labels(field)
+                fields[self.parent_field] = field
 
         status_choices = ()
         if self.model is Floor:
@@ -107,7 +149,10 @@ class DirectoryView(HierarchyView):
                 choices=[("", "All statuses"), *status_choices], required=False,
             )
         if self.search_fields:
-            fields["q"] = forms.CharField(label="Search", required=False, max_length=120)
+            fields["q"] = forms.CharField(
+                label="Search", required=False, max_length=120,
+                widget=forms.TextInput(attrs={"placeholder": SEARCH_PLACEHOLDERS[self.model]}),
+            )
 
         filters = forms.Form(request.GET or None)
         filters.fields.update(fields)
@@ -142,14 +187,30 @@ class DirectoryView(HierarchyView):
         if create_url and parent:
             create_url += f"?{self.parent_field}={parent.pk}"
 
+        records = directory_records(records, self.model)
         page = Paginator(records.order_by(*self.model._meta.ordering, "pk"), 25).get_page(
             request.GET.get("page")
         )
-        return render(request, "accommodation/directory.html", {
+        if self.model in EDIT_ACTIONS:
+            action, policy = EDIT_ACTIONS[self.model]
+            for obj in page:
+                if policy(actor, obj) and (self.model is not Bed or obj.status != Bed.Status.RETIRED):
+                    obj.edit_url = self.url(action, obj)
+
+        parent_url = parent_label = None
+        if parent:
+            parent_label = fields[self.parent_field].label_from_instance(parent)
+            parent_url = (
+                reverse("university:university-list") if self.parent_model is University
+                else reverse(f"accommodation:{self.parent_field}-detail", args=[parent.pk])
+            )
+        return TemplateResponse(request, "accommodation/directory.html", {
             "title": self.plural, "create_url": create_url, "label": self.label,
             "filters": filters, "page_obj": page, "route": self.route,
             "detail_route": f"accommodation:{self.route}-detail",
-            "parent": parent,
+            "parent": parent, "parent_url": parent_url, "parent_label": parent_label,
+            "can_view_campuses": Policy.can_view_campuses(actor),
+            "filtered": any(request.GET.get(name) for name in fields),
         })
 
 
@@ -161,7 +222,8 @@ class RecordFormView(HierarchyView):
     parent_field = None
     record_arg = None
     description = ""
-    submit_label = "Save changes"
+    submit_label = "Save"
+    dialog_enabled = False
 
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -183,24 +245,59 @@ class RecordFormView(HierarchyView):
         )
 
     def get_form(self, data=None):
+        parent = None
+        if self.parent_field:
+            raw_parent = self.request.GET.get(self.parent_field, "")
+            if raw_parent.isascii() and raw_parent.isdecimal() and len(raw_parent) <= 18:
+                parent = int(raw_parent)
         kwargs = {"data": data}
+        if parent:
+            # Resolve the initial parent through the same scope used for POST validation.
+            unbound = self.form_class()
+            queryset = self.parent_choices(unbound.fields[self.parent_field].queryset)
+            self.parent = queryset.filter(pk=parent).first()
+        if self.dialog_origin() and (
+            self.request.method == "POST" or self.request.headers.get("X-Workspace-Dialog") == "1"
+        ):
+            kwargs["prefix"] = "workspace-dialog"
         if self.obj is not None and issubclass(self.form_class, forms.ModelForm):
             kwargs["instance"] = self.obj
         form = self.form_class(**kwargs)
         if self.parent_field:
             field = form.fields[self.parent_field]
             field.queryset = self.parent_choices(field.queryset)
-            raw_parent = self.request.GET.get(self.parent_field, "")
-            if raw_parent.isascii() and raw_parent.isdecimal() and len(raw_parent) <= 18:
-                self.parent = field.queryset.filter(pk=int(raw_parent)).first()
-                if self.parent and data is None:
-                    form.initial[self.parent_field] = self.parent.pk
+            if getattr(self, "parent", None) and data is None:
+                form.initial[self.parent_field] = self.parent.pk
+        for field in form.fields.values():
+            if isinstance(field, forms.ModelChoiceField) and not isinstance(field, forms.ModelMultipleChoiceField):
+                hierarchy_choice_labels(field)
+        if self.parent_field:
+            field = form.fields[self.parent_field]
+            default_labels = {"---------", f"Select {self.parent_field.replace('_', ' ')}"}
+            if field.required and field.empty_label in default_labels:
+                field.empty_label = f"Select a {field.queryset.model._meta.verbose_name.lower()}"
+        override = form.fields.get("bed_configuration_override")
+        if override and override.empty_label == "None":
+            override.empty_label = "Use inherited configuration"
         return form
 
     def parent_choices(self, queryset):
         return queryset
 
-    def render_form(self, form, **extra):
+    def dialog_origin(self):
+        raw = self.request.GET.get("dialog_origin", "")
+        if not self.dialog_enabled or not raw.startswith("/") or len(raw) > 4096:
+            return ""
+        try:
+            origin = urlsplit(raw)
+        except ValueError:
+            return ""
+        allowed = {self.url("list"), self.cancel_url()}
+        if origin.netloc or origin.scheme or origin.fragment or origin.path not in allowed:
+            return ""
+        return origin.geturl()
+
+    def cancel_url(self):
         cancel_url = self.url("detail", self.obj) if self.obj else self.url("list")
         parent = getattr(self, "parent", None)
         if parent is not None:
@@ -211,12 +308,56 @@ class RecordFormView(HierarchyView):
                     f"accommodation:{parent._meta.model_name}-detail", args=[parent.pk]
                 )
             )
-        return render(self.request, "accommodation/form.html", {
+        return cancel_url
+
+    def render_form(self, form, **extra):
+        context = {
             "title": self.title, "description": self.description,
-            "form": form, "record": self.obj, "cancel_url": cancel_url,
+            "form": form, "record": self.obj, "cancel_url": self.cancel_url(),
             "submit_label": self.submit_label,
             **extra,
-        })
+        }
+        origin = self.dialog_origin()
+        response = TemplateResponse(self.request, "accommodation/form.html", context)
+        if origin and form.prefix:
+            query = self.request.GET.copy()
+            dialog_context = {
+                **context, "dialog_size": "compact" if self.model is Bed else "wide",
+                "dialog_fields": "accommodation/form_fields.html",
+                "dialog_action": self.request.path + "?" + query.urlencode(),
+            }
+            if self.request.method == "GET":
+                response = TemplateResponse(self.request, "includes/workspace_form_dialog.html", dialog_context)
+            else:
+                response = self.invalid_dialog(origin, dialog_context) or response
+            add_never_cache_headers(response)
+        if self.dialog_enabled:
+            patch_vary_headers(response, ("X-Workspace-Dialog",))
+        return response
+
+    def invalid_dialog(self, origin, dialog_context):
+        location = urlsplit(origin)
+        match = resolve(location.path)
+        request = copy(self.request)
+        request.method = "GET"
+        request.path = request.path_info = location.path
+        request.GET = QueryDict(location.query)
+        request.resolver_match = match
+        try:
+            response = match.func(request, **match.kwargs)
+        except (Http404, HttpForbidden):
+            return None
+        if response.status_code == 200 and hasattr(response, "context_data"):
+            response.context_data.update(
+                workspace_form_dialog=render_to_string(
+                    "includes/workspace_form_dialog.html", dialog_context, request=self.request,
+                ),
+                workspace_form_origin=origin,
+                workspace_form_url=self.request.path,
+            )
+            response.status_code = 422
+            return response
+        return None
 
     def get(self, request, *args, **kwargs):
         return self.render_form(self.get_form())
@@ -243,4 +384,4 @@ class RecordFormView(HierarchyView):
 
     def success(self, obj):
         messages.success(self.request, f"{self.label.capitalize()} saved.")
-        return redirect(self.url("detail", obj))
+        return redirect(self.dialog_origin() or self.url("detail", obj))

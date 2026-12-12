@@ -137,7 +137,9 @@ class AccountLifecycleTests(TestCase):
 
         self.assertContains(response, "Building staff")
         self.assertContains(response, building.name)
-        self.assertContains(response, campus.timezone)
+        self.assertContains(response, "UTC+8")
+        campus.refresh_from_db()
+        self.assertEqual(campus.timezone, "Asia/Shanghai")
 
         self.assertNotContains(
             response,
@@ -325,4 +327,3 @@ class AccountLifecycleTests(TestCase):
                 password=password,
             )
         )
-        

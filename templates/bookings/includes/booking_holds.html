@@ -1,0 +1,33 @@
+{% load housing_labels workspace_tags %}
+{% if booking_holds %}
+    <section class="dms-panel mb-3" aria-labelledby="booking-holds-heading">
+        <div class="dms-panel-header">
+            <div>
+                <h2 class="dms-panel-title" id="booking-holds-heading">Temporary bed holds</h2>
+                <p class="text-muted mb-0">Booking deadline · {% format_campus_arrival booking.expires_at building.campus %}</p>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table dms-table" aria-labelledby="booking-holds-heading">
+                <thead>
+                    <tr>
+                        <th scope="col">Bed</th>
+                        <th scope="col">Hold status</th>
+                        <th scope="col">Acquired</th>
+                        <th scope="col">Closed</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for hold in booking_holds %}
+                        <tr>
+                            <th scope="row">{{ hold.bed|housing_bed }}</th>
+                            <td><span class="dms-status" data-tone="{% if not hold.closed_at %}warning{% elif hold.closure_reason == 'CONSUMED' %}info{% else %}neutral{% endif %}">{% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}</span></td>
+                            <td>{% format_campus_arrival hold.acquired_at building.campus %}</td>
+                            <td>{% if hold.closed_at %}{% format_campus_arrival hold.closed_at building.campus %}{% else %}—{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+{% endif %}

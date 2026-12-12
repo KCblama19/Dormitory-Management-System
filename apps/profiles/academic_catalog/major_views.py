@@ -19,6 +19,8 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -78,10 +80,12 @@ class MajorListView(MajorAdminMixin, ListView):
         return context
 
 
-class MajorFormView(MajorAdminMixin, FormView):
+class MajorFormView(ProfileFormDialogMixin, MajorAdminMixin, FormView):
     """Validate major details and delegate persistence."""
 
     form_class = MajorDetailsForm
+    dialog_directory = "profiles:major-list"
+    dialog_size = "compact"
     template_name = "profiles/academic_catalog/majors/form.html"
     success_url = reverse_lazy("profiles:major-list")
 

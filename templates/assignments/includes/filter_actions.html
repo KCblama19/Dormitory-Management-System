@@ -1,0 +1,6 @@
+<div class="dms-filter-actions">
+    <button type="submit" class="btn btn-outline-primary">Apply</button>
+    {% if request.GET.q or request.GET.campus or request.GET.building or request.GET.room or request.GET.bed or request.GET.student or request.GET.work or request.GET.request_type or request.GET.source or request.GET.allocation_strategy or request.GET.status %}
+        <a class="btn btn-outline-secondary" href="{{ request.path }}{% if show_history %}?scope=all{% endif %}">Clear filters</a>
+    {% endif %}
+</div>

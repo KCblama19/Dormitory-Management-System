@@ -1,24 +1,39 @@
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef
-from django.shortcuts import render
+from django.db.models import Prefetch
+from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 
+from apps.accommodations.inventory import BED_LEGEND, bed_inventory, bed_state
 from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, Floor, Room
-from apps.accommodations.views.base import HierarchyView, scoped_records
-from apps.assignments.models import Assignment
-from apps.assignments.services.commitment_queries import open_booking_holds
+from apps.accommodations.views.base import HierarchyView, directory_records, scoped_records
+from apps.core.timezones import compact_utc_offset
 from apps.core.policies.accommodation_policy import AccommodationPolicy as Policy
 
 
-def bed_inventory(beds):
-    assignments = Assignment.objects.filter(bed_id=OuterRef("pk"))
-    return beds.annotate(
-        reserved=Exists(assignments.filter(status=Assignment.Status.RESERVED)),
-        occupied=Exists(assignments.filter(status=Assignment.Status.CHECKED_IN)),
-        held=Exists(open_booking_holds().filter(bed_id=OuterRef("pk"))),
-    )
+def group_facts(facts):
+    groups = {"Overview": [], "Configuration": [], "Operations": []}
+    configuration = {
+        "Maximum rooms", "Maximum floors", "Gender configuration", "Gender policy",
+        "Allocation strategy", "Student population", "Configured bed limit",
+        "Building defaults", "Floor overrides", "Room overrides",
+    }
+    operations = {
+        "Floor condition", "Floor restriction", "Restriction", "Restriction note",
+        "Inventory state", "Reservation", "Occupancy", "Booking hold", "Physical beds",
+        "Beds in available condition", "Rooms",
+    }
+    for label, value in facts:
+        if "configuration" in label.lower() or label in configuration:
+            group = "Configuration"
+        elif label in operations:
+            group = "Operations"
+        else:
+            group = "Overview"
+        groups[group].append((label, value))
+    return [(label, values) for label, values in groups.items() if values]
 
 
 class RecordDetailView(HierarchyView):
@@ -41,7 +56,19 @@ class RecordDetailView(HierarchyView):
         elif isinstance(obj, Room):
             facts = self.room_details(obj)
         elif isinstance(obj, Bed):
-            facts = self.bed_details(obj)
+            inventory = bed_inventory(Bed.objects.filter(pk=obj.pk)).get()
+            if request.headers.get("X-Record-Drawer") == "bed":
+                response = TemplateResponse(request, "accommodation/bed_fragment.html", {
+                    "bed": obj,
+                    "inventory": inventory,
+                    "state": bed_state(inventory)[0],
+                    "detail_url": self.url("detail", obj),
+                    "can_manage": Policy.can_manage_bed_operations(request.user, obj),
+                })
+                add_never_cache_headers(response)
+                patch_vary_headers(response, ("X-Record-Drawer",))
+                return response
+            facts = self.bed_details(obj, inventory)
         else:
             facts = self.configuration_details(obj)
             description = (
@@ -50,17 +77,22 @@ class RecordDetailView(HierarchyView):
                 "retain their physical beds when a configured limit changes."
             )
 
-        return render(request, "accommodation/detail.html", {
+        response = TemplateResponse(request, "accommodation/detail.html", {
             "title": str(obj), "description": description, "record": obj,
-            "route": self.route, "facts": facts, "actions": self.actions,
+            "route": self.route, "fact_groups": group_facts(facts), "actions": self.actions,
+            "legend": BED_LEGEND,
             "workspace_campus": self.campus,
             "children": self.children, "parents": self.parents,
             "directory_url": self.url("list"), "directory_label": self.plural,
         })
+        if isinstance(obj, Bed):
+            patch_vary_headers(response, ("X-Record-Drawer",))
+            add_never_cache_headers(response)
+        return response
 
     def action(self, obj, suffix, title, policy, *, confirmation=False):
         if policy(self.actor, obj):
-            self.actions.append((self.url(suffix, obj), title, confirmation))
+            self.actions.append((self.url(suffix, obj), title, confirmation, suffix in {"update", "update-position"}))
 
     def active_actions(self, obj, activate, deactivate):
         self.action(
@@ -70,11 +102,15 @@ class RecordDetailView(HierarchyView):
         )
 
     def child_records(self, obj, model, parent, can_create, *, extra=None):
-        route = model._meta.model_name
+        route = "bed-configuration" if model is BedConfiguration else model._meta.model_name
         query = urlencode({parent: obj.pk})
         records = scoped_records(model, self.actor).filter(**{parent: obj})
-        if model is Bed:
-            records = bed_inventory(records)
+        grid = isinstance(obj, Floor) and self.request.GET.get("view") != "table"
+        if grid:
+            beds = bed_inventory(Bed.objects.all()).order_by("position", "pk")
+            records = records.prefetch_related(Prefetch("beds", queryset=beds, to_attr="inventory_beds"))
+        else:
+            records = directory_records(records, model)
         page = Paginator(records.order_by(*model._meta.ordering, "pk"), 25).get_page(
             self.request.GET.get("page")
         )
@@ -84,7 +120,17 @@ class RecordDetailView(HierarchyView):
             "detail_route": f"accommodation:{route}-detail",
             "route": route,
             "page": page,
+            "view": ("grid" if grid else "table") if isinstance(obj, Floor) else "",
+            "can_view_campuses": self.admin,
         }
+        if grid:
+            for room in page:
+                room.physical_bed_count = sum(bed.status != Bed.Status.RETIRED for bed in room.inventory_beds)
+                for bed in room.inventory_beds:
+                    bed.state_label, bed.state_tone, bed.state_icon = bed_state(bed)
+                room.uncommitted_bed_count = sum(
+                    bed.state_tone == "success" for bed in room.inventory_beds
+                )
         if can_create:
             self.children["create"] = reverse(f"accommodation:{route}-create") + "?" + query
             self.children["create_label"] = f"Add {model._meta.verbose_name}"
@@ -122,7 +168,7 @@ class RecordDetailView(HierarchyView):
         )
         return [
             ("University", campus.university.name), ("Code", campus.code),
-            ("Timezone", campus.timezone), ("Address", campus.address),
+            ("Timezone", compact_utc_offset(campus.timezone)), ("Address", campus.address),
             ("City", campus.city), ("Province", campus.province),
             ("Postal code", campus.postal_code), ("Country", campus.get_country_display()),
             ("Description", campus.description),
@@ -132,11 +178,11 @@ class RecordDetailView(HierarchyView):
         self.campus_parent(building.campus)
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"building": building.pk}),
-            "Assignments", False,
+            "Assignments", False, False,
         ))
         self.actions.append((
             reverse("assignments:allocation-request-list") + "?" + urlencode({"building": building.pk}),
-            "Allocations", False,
+            "Allocations", False, False,
         ))
         if building.is_active and building.campus.is_active and building.campus.university.is_active:
             self.action(building, "setup", "Set up floors and rooms", Policy.can_create_floor)
@@ -148,7 +194,7 @@ class RecordDetailView(HierarchyView):
         )
         return [
             ("Campus", building.campus.name), ("University", building.campus.university.name),
-            ("Campus timezone", building.campus.timezone),
+            ("Campus timezone", compact_utc_offset(building.campus.timezone)),
             ("Code", building.code), ("Building number", building.building_number),
             ("Student population", building.get_student_population_display()),
             ("Gender policy", building.get_gender_policy_display()),
@@ -190,6 +236,7 @@ class RecordDetailView(HierarchyView):
             ("Restriction note", floor.restriction_note),
             ("Bed configuration override", floor.bed_configuration_override),
             ("Effective bed configuration", floor.effective_bed_configuration),
+            ("Configuration source", "Floor override" if floor.bed_configuration_override_id else "Building default"),
             ("Physical beds", Bed.objects.for_floor(floor).exclude(status=Bed.Status.RETIRED).count()),
         ]
 
@@ -197,7 +244,7 @@ class RecordDetailView(HierarchyView):
         self.floor_parent(room.floor)
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"room": room.pk}),
-            "Assignments", False,
+            "Assignments", False, False,
         ))
         self.action(room, "set-bed-configuration", "Reconfigure room", Policy.can_update_room)
         if room.bed_configuration_override_id:
@@ -218,15 +265,17 @@ class RecordDetailView(HierarchyView):
             ("Floor restriction", "Restricted" if room.floor.is_restricted else "Unrestricted"),
             ("Bed configuration override", room.bed_configuration_override),
             ("Effective bed configuration", configuration),
+            ("Configuration source", "Room override" if room.bed_configuration_override_id else
+             "Floor override" if room.floor.bed_configuration_override_id else "Building default"),
             ("Physical beds", beds.exclude(status=Bed.Status.RETIRED).count()),
             ("Beds in available condition", room.operational_capacity),
         ]
 
-    def bed_details(self, bed):
+    def bed_details(self, bed, inventory):
         self.floor_parent(bed.floor)
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"bed": bed.pk}),
-            "Assignments", False,
+            "Assignments", False, False,
         ))
         self.parents.append((reverse("accommodation:room-detail", args=[bed.room_id]), bed.room.full_code))
         if bed.status != Bed.Status.RETIRED:
@@ -242,9 +291,9 @@ class RecordDetailView(HierarchyView):
             }
             for action in choices[bed.status]:
                 self.action(bed, action, labels[action], Policy.can_manage_bed_operations, confirmation=True)
-        inventory = bed_inventory(Bed.objects.filter(pk=bed.pk)).get()
         return [
             ("Position", bed.position), ("Room", bed.room.full_code),
+            ("Inventory state", bed_state(inventory)[0]),
             ("Reservation", "Reserved" if inventory.reserved else "None"),
             ("Occupancy", "Checked in" if inventory.occupied else "None"),
             ("Booking hold", "Open" if inventory.held else "None"),

@@ -269,8 +269,7 @@ class CampusPlacementArrivalTests(TestCase):
         response = self.client.get(self.detail_url)
 
         self.assertContains(response, "09:15:29")
-        self.assertContains(response, "Asia/Shanghai")
-        self.assertContains(response, "UTC+0800")
+        self.assertContains(response, "UTC+8")
         self.assertContains(response, "Correct arrival")
 
     # ---------------------------------------------------------

@@ -124,6 +124,15 @@ def assignment_work_options(actor):
         })
     return options
 
+def visible_source_transfers(transfers, actor):
+    """Restrict destination disclosure on a visible source assignment."""
+    if AssignmentPolicy.is_global_admin(actor) or AssignmentPolicy.is_student_account(actor):
+        return transfers
+    return transfers.filter(
+        destination_bed__room__floor__building_id=F("source_assignment__bed__room__floor__building_id"),
+    )
+
+
 def filter_assignment_work(assignments, item, actor):
     campus_date = Cast(
         Func(F("bed__room__floor__building__campus__timezone"), Now(), function="timezone"),
@@ -148,10 +157,7 @@ def filter_assignment_work(assignments, item, actor):
         source_assignment_id=OuterRef("pk"), status__in=TransferRequest.OPEN_STATUSES,
     )
     if item == "transfers":
-        if not AssignmentPolicy.is_global_admin(actor):
-            open_transfers = open_transfers.filter(
-                destination_bed__room__floor__building_id=OuterRef("bed__room__floor__building_id"),
-            )
+        open_transfers = visible_source_transfers(open_transfers, actor)
         return assignments.filter(checked_in, Exists(open_transfers))
     if item == "extensions":
         pending = AssignmentExtension.objects.filter(

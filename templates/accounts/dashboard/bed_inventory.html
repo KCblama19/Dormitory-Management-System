@@ -1,0 +1,25 @@
+<section class="dms-panel" aria-labelledby="beds-heading">
+    <div class="dms-panel-header">
+        <h2 id="beds-heading" class="dms-panel-title mb-0"><i class="bi bi-layers text-muted me-1" aria-hidden="true"></i> Bed inventory and commitments</h2>
+    </div>
+    <div class="dms-panel-body">
+        {% include "accounts/dashboard/utilization.html" with label="Occupied / physical beds" physical=bed_metrics.physical occupied=bed_metrics.occupied only %}
+        {% if not administrator and not manager %}
+            <div class="dms-kpis dms-kpis-compact dms-dashboard-inventory mt-3">
+                {% include "accounts/dashboard/inventory_metrics.html" %}
+            </div>
+        {% endif %}
+        <ul class="list-inline small mt-3 mb-2">
+            <li class="list-inline-item">Out of service <strong>{{ bed_metrics.out_of_service }}</strong></li>
+            <li class="list-inline-item">Retired <strong>{{ bed_metrics.retired }}</strong></li>
+            <li class="list-inline-item">Available status outside operational hierarchy or configuration <strong>{{ bed_metrics.unavailable_positions }}</strong></li>
+        </ul>
+        <p class="small text-muted mb-0">
+            Physical beds exclude retired records. Occupied and reserved beds have checked-in or reserved assignments. Open holds count until closed.
+            Uncommitted beds are usable configured positions without an assignment or hold. Student eligibility still applies.
+        </p>
+    </div>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'accommodation:bed-list' %}">
+        Open bed directory <i class="bi bi-arrow-right" aria-hidden="true"></i>
+    </a>
+</section>

@@ -6,9 +6,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Exists, OuterRef, Q
-from django.http import Http404
+from django.http import Http404, QueryDict
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, FormView, ListView
@@ -28,7 +29,7 @@ from apps.bookings.forms import (
     SoloBookingForm,
 )
 from apps.bookings.models import BookingHold, BookingParticipant, BookingPeriod, BookingRequest, RoommateGroup
-from apps.bookings.selectors import discover_rooms, open_periods
+from apps.bookings.selectors import discover_rooms, discovery_buildings, open_periods
 from apps.bookings.services.booking_period_service import create_booking_period, update_booking_period
 from apps.bookings.services.booking_service import BookingService
 from apps.bookings.services.roommate_group_service import save_roommate_group
@@ -153,7 +154,28 @@ def _booking_assignments(booking):
     return Assignment.objects.filter(allocation_member__allocation_request__booking_request=booking)
 
 
-class StudentBookingDetailView(StudentBookingMixin, DetailView):
+def _booking_holds(booking):
+    return BookingHold.objects.filter(participant__booking=booking).select_related(
+        "bed__room__floor__building__campus",
+    ).order_by("-acquired_at", "-pk")
+
+
+class BookingTicketMixin:
+    """Render the ticket only after the canonical detail view resolves access."""
+
+    def get_template_names(self):
+        if self.request.headers.get("X-Record-Drawer") == "booking":
+            return ["bookings/includes/ticket_fragment.html"]
+        return super().get_template_names()
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        add_never_cache_headers(response)
+        patch_vary_headers(response, ["X-Record-Drawer"])
+        return response
+
+
+class StudentBookingDetailView(StudentBookingMixin, BookingTicketMixin, DetailView):
     template_name = "bookings/student/booking_detail.html"
     context_object_name = "booking"
     include_invitations = True
@@ -167,7 +189,9 @@ class StudentBookingDetailView(StudentBookingMixin, DetailView):
             can_withdraw=_can_withdraw(self.booking, actor),
             can_respond_to_invitation=_can_respond(self.booking, actor),
             participants=_participants(self.booking),
-            own_assignment=_booking_assignments(self.booking).filter(student__user=actor).first(),
+            own_assignment=_booking_assignments(self.booking).filter(student__user=actor).select_related(
+                "bed__room__floor__building__campus",
+            ).first(),
             **kwargs,
         )
 
@@ -192,6 +216,17 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
     form_class = SoloBookingForm
     heading = "Find a room"
     is_group = False
+
+    @cached_property
+    def browse(self):
+        return self.request.method == "GET" and (
+            self.request.GET.get("stage") == "discover" or (not self.is_group and not self.request.GET)
+        )
+
+    def get_template_names(self):
+        if self.browse:
+            return ["bookings/student/discovery.html"]
+        return super().get_template_names()
 
     @cached_property
     def groups(self):
@@ -224,7 +259,7 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
         return timezone.now()
 
     @cached_property
-    def rooms(self):
+    def compatible_rooms(self):
         if not self.discovery.is_valid():
             return discover_rooms(students=[], check_in=None, now=self.now)
         students = self.roster if self.is_group else [self.request.user.student]
@@ -234,6 +269,32 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
             now=self.now,
             building_search=self.discovery.cleaned_data["building"],
         )
+
+    @cached_property
+    def buildings(self):
+        return discovery_buildings(self.compatible_rooms)
+
+    @cached_property
+    def building_id(self):
+        data = self.request.POST if self.request.method == "POST" else self.request.GET
+        return data.get("building_id", "")
+
+    @cached_property
+    def selected_building(self):
+        if not self.building_id:
+            return None
+        try:
+            return self.buildings.filter(pk=self.building_id).first()
+        except (ValidationError, ValueError, OverflowError):
+            return None
+
+    @cached_property
+    def rooms(self):
+        if not self.building_id:
+            return self.compatible_rooms
+        if self.selected_building is None:
+            return self.compatible_rooms.none()
+        return self.compatible_rooms.filter(floor__building_id=self.selected_building.pk)
 
     @cached_property
     def selected_room(self):
@@ -249,12 +310,14 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
         initial = super().get_initial()
         if self.discovery.is_valid():
             initial.update(self.discovery.cleaned_data)
-            if self.is_group:
+            if self.is_group and self.request.method == "GET":
                 initial["reviewed_roster"] = GroupBookingForm.sign_roster(
                     initial["group_id"], self.roster,
                 )
         if self.selected_room:
             initial["room_id"] = self.selected_room.pk
+            if self.request.method == "GET" and self.request.GET.get("period_id"):
+                initial["period_id"] = self.request.GET["period_id"]
         return initial
 
     def get_form_kwargs(self):
@@ -274,13 +337,38 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
+        form.fields["period_id"].empty_label = "Choose an open period"
         for name in ("room_id", "planned_check_in", "group_id"):
             if name in form.fields:
                 form.fields[name].widget = forms.HiddenInput()
         return form
 
     def get_context_data(self, **kwargs):
-        page = Paginator(self.rooms, 20).get_page(self.request.GET.get("page"))
+        page = Paginator(self.buildings if self.browse else self.rooms, 20).get_page(
+            self.request.GET.get("page"),
+        )
+        selection = QueryDict(mutable=True)
+        selection.update(self.discovery.data)
+        if self.selected_building:
+            selection["building_id"] = self.selected_building.pk
+        if self.browse:
+            selection["stage"] = "select"
+        mode_filters = selection.copy()
+        mode_filters.pop("group_id", None)
+        mode_filters["stage"] = "select"
+        buildings = [] if self.browse else list(self.buildings)
+        room_cards = [
+            (room, range(room.uncommitted_beds), range(room.operational_capacity - room.uncommitted_beds))
+            for room in page
+        ] if not self.browse else []
+        context_building = self.selected_room.floor.building if self.selected_room else self.selected_building
+        if "form" not in kwargs:
+            kwargs["form"] = self.get_form()
+        form = kwargs["form"]
+        review_required = (
+            self.is_group and form.is_bound
+            and form.cleaned_data.get("expected_student_ids") != sorted(student.pk for student in self.roster)
+        )
         return super().get_context_data(
             heading=self.heading,
             discovery=self.discovery,
@@ -290,10 +378,20 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
                 self.request.method == "POST" or "room_id" in self.request.GET
             ),
             roster=self.roster,
-            reviewed_roster=self.get_initial().get("reviewed_roster"),
+            reviewed_roster=form.initial.get("reviewed_roster"),
             group_id=self.discovery["group_id"].value() if self.is_group else None,
             is_group=self.is_group,
             page_obj=page,
+            room_cards=room_cards,
+            buildings=buildings,
+            selected_building=self.selected_building,
+            building_unavailable=bool(self.building_id and not self.selected_building),
+            context_building=context_building,
+            eligible_campuses=list(dict.fromkeys(building.campus.name for building in buildings)),
+            selection=selection,
+            mode_filters=mode_filters,
+            party_size=len(self.roster) if self.is_group else 1,
+            review_required=review_required,
             **kwargs,
         )
 
@@ -362,11 +460,25 @@ def _get_staff_url_object(queryset, pk):
         raise Http404("The requested record was not found.") from exc
 
 
-class StaffBookingEntryView(LoginRequiredMixin, ListView):
+class BookingBuildingChoice(forms.ModelChoiceField):
+    def label_from_instance(self, building):
+        return f"{building.name} · {building.campus.name} · {building.building_number}"
+
+
+class StaffBookingBuildingForm(StyledFormMixin, forms.Form):
+    building_id = BookingBuildingChoice(
+        label="Building", queryset=Building.objects.select_related("campus").order_by(
+            "campus__name", "name", "pk",
+        ),
+        empty_label="Choose a building",
+        widget=forms.Select(attrs={"data-searchable": ""}),
+    )
+
+
+class StaffBookingEntryView(LoginRequiredMixin, FormView):
     login_url = "accounts:login"
     template_name = "bookings/staff/building_list.html"
-    context_object_name = "buildings"
-    paginate_by = 25
+    form_class = StaffBookingBuildingForm
 
     def get(self, request, *args, **kwargs):
         if not BookingPolicy.is_global_admin(request.user):
@@ -374,10 +486,17 @@ class StaffBookingEntryView(LoginRequiredMixin, ListView):
             if not BookingPolicy.works_in_building(request.user, building):
                 raise PermissionDenied("Booking review requires building access.")
             return redirect("bookings:staff_booking_queue", building_pk=building.pk)
+        if "building_id" in request.GET:
+            form = self.get_form()
+            if form.is_valid():
+                return redirect("bookings:staff_booking_queue", building_pk=form.cleaned_data["building_id"].pk)
+            return self.form_invalid(form)
         return super().get(request, *args, **kwargs)
 
-    def get_queryset(self):
-        return Building.objects.select_related("campus").order_by("campus__name", "name", "pk")
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "data": self.request.GET or None}
+
+    http_method_names = ["get", "head", "options"]
 
 
 class StaffBookingMixin(LoginRequiredMixin):
@@ -472,17 +591,63 @@ class StaffBookingQueueView(StaffBookingMixin, ListView):
     def get_queryset(self):
         bookings = self.get_building_bookings()
         if self.section == "history":
-            return bookings.filter(closed_at__isnull=False).order_by("-closed_at", "-pk")
-        status = BOOKING_QUEUE_STATUSES[self.section]
-        return bookings.filter(closed_at__isnull=True, status=status).order_by("submitted_at", "pk")
+            bookings = bookings.filter(closed_at__isnull=False).order_by("-closed_at", "-pk")
+        else:
+            bookings = bookings.filter(
+                closed_at__isnull=True, status=BOOKING_QUEUE_STATUSES[self.section],
+            ).order_by("submitted_at", "pk")
+        if self.filters.is_valid():
+            data = self.filters.cleaned_data
+            if data["q"]:
+                name = Q()
+                for word in data["q"].split():
+                    name &= (
+                        Q(applicant__first_name__icontains=word)
+                        | Q(applicant__middle_name__icontains=word)
+                        | Q(applicant__last_name__icontains=word)
+                    )
+                bookings = bookings.filter(name | Q(applicant__student_id=data["q"]))
+            if data["kind"]:
+                bookings = bookings.filter(roommate_group__isnull=data["kind"] == "individual")
+            if data["period"]:
+                bookings = bookings.filter(period=data["period"])
+        return bookings.annotate(
+            participant_total=Count("participants"),
+            consent_accepted=Count("participants", filter=Q(
+                participants__consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
+            )),
+        )
+
+    @cached_property
+    def filters(self):
+        return BookingQueueFilter(self.request.GET or None, building=self.building)
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            building=self.building, section=self.section, filter_labels=self.filter_labels, **kwargs,
+            building=self.building, section=self.section, filter_labels=self.filter_labels,
+            filters=self.filters, can_choose_building=BookingPolicy.is_global_admin(self.request.user),
+            **kwargs,
         )
 
 
-class StaffBookingDetailView(StaffBookingMixin, DetailView):
+class BookingQueueFilter(StyledFormMixin, forms.Form):
+    q = forms.CharField(label="Applicant or student number", required=False, max_length=150)
+    kind = forms.ChoiceField(label="Request type", required=False, choices=(
+        ("", "All requests"), ("individual", "Individual"), ("group", "Group"),
+    ))
+    period = forms.ModelChoiceField(
+        label="Booking period", required=False, queryset=BookingPeriod.objects.none(),
+        empty_label="All periods",
+    )
+
+    def __init__(self, *args, building, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["period"].queryset = BookingPeriod.objects.filter(building=building).order_by(
+            "-opens_at", "pk",
+        )
+
+
+class StaffBookingDetailView(StaffBookingMixin, BookingTicketMixin, DetailView):
     template_name = "bookings/staff/booking_detail.html"
     context_object_name = "booking"
 
@@ -496,6 +661,7 @@ class StaffBookingDetailView(StaffBookingMixin, DetailView):
         confirm = StaffBookingConfirmView.strategy_permissions.get(strategy)
         return super().get_context_data(
             building=self.building,
+            operations_ticket=True,
             can_review=self.pending_review() and BookingPolicy.can_review_booking(actor, self.building),
             can_prepare=(
                 prepare and prepare(actor, self.building)
@@ -506,7 +672,10 @@ class StaffBookingDetailView(StaffBookingMixin, DetailView):
                 and self.allocation_action(group=self.booking.roommate_group_id is not None)
             ),
             participants=_participants(self.booking),
-            reservations=_booking_assignments(self.booking).select_related("student", "bed"),
+            booking_holds=_booking_holds(self.booking),
+            reservations=_booking_assignments(self.booking).select_related(
+                "student", "bed__room__floor__building__campus",
+            ),
             **kwargs,
         )
 
@@ -520,6 +689,7 @@ class StaffBookingOperationView(StaffBookingMixin, FormView):
             booking=self.booking,
             building=self.building,
             heading=self.heading,
+            booking_holds=_booking_holds(self.booking),
             **kwargs,
         )
 
@@ -861,8 +1031,21 @@ class StudentBookingInvitationView(StudentBookingMixin, FormView):
             raise Http404("This invitation is no longer awaiting your response.")
         return super().get_form_kwargs()
 
+    def get(self, request, *args, **kwargs):
+        if not _can_respond(self.booking, request.user):
+            return redirect(self.get_success_url())
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
-        return super().get_context_data(booking=self.booking, **kwargs)
+        participants = list(_participants(self.booking))
+        return super().get_context_data(
+            booking=self.booking, participants=participants,
+            accepted=sum(
+                member.consent_status == BookingParticipant.ConsentStatus.ACCEPTED
+                for member in participants
+            ),
+            **kwargs,
+        )
 
     def form_valid(self, form):
         try:
@@ -894,8 +1077,11 @@ class StudentRoommateGroupListView(StudentRoommateGroupMixin, ListView):
     paginate_by = 25
 
     def get_queryset(self):
-        return self.get_groups().annotate(
+        return self.get_groups().select_related("organizer").annotate(
             member_count=Count("memberships"),
+            has_live_booking=Exists(BookingRequest.objects.filter(
+                roommate_group_id=OuterRef("pk"), closed_at__isnull=True,
+            )),
         ).order_by("name", "pk")
 
 

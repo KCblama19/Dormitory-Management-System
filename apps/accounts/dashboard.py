@@ -1,11 +1,12 @@
 """Read-only overview data for the authorized workspace."""
 
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models.functions import Lower
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accommodations.models import Bed, Building, Campus
-from apps.assignments.models import AllocationRequest, Assignment
+from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
 from apps.assignments.selectors import (
     assignment_work_options,
     assignments_visible_to,
@@ -16,7 +17,7 @@ from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
     open_booking_holds,
 )
-from apps.bookings.models.booking_models import BookingRequest
+from apps.bookings.models.booking_models import BookingParticipant, BookingRequest
 from apps.bookings.models.roommates_models import RoommateGroup
 from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings
 from apps.core.policies.base import BasePolicy
@@ -42,36 +43,126 @@ def dashboard_context(actor):
 
 
 def student_context(actor, student):
+    now = timezone.now()
     bookings = student_bookings(actor, include_invitations=True).filter(
         closed_at__isnull=True,
     ).order_by("-submitted_at", "-pk")
+    applications = bookings.filter(applicant_id=student.pk)
+    invitations = bookings.exclude(applicant_id=student.pk)
+    actionable_invitations = invitations.filter(
+        status=BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION,
+        my_consent=BookingParticipant.ConsentStatus.PENDING,
+        expires_at__gt=now,
+    )
+    consent = BookingParticipant.ConsentStatus
+    current_bookings = list(bookings.filter(
+        Q(applicant_id=student.pk) | Q(my_consent=consent.ACCEPTED),
+    )[:2])
+    booking = current_bookings[0] if len(current_bookings) == 1 else None
+    if booking:
+        booking_value = "Closure pending" if booking.expires_at <= now else {
+            BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION: "Roommate consent",
+            BookingRequest.Status.PENDING_ADMIN_REVIEW: "Under review",
+            BookingRequest.Status.APPROVED: "Approved",
+        }.get(booking.status, booking.get_status_display())
+    else:
+        booking_value = "Multiple open" if current_bookings else "None"
+    assignments = assignments_visible_to(actor)
+    campus = student.current_campus
+    profile_can_search = (
+        campus is not None
+        and student.admission_status == student.AdmissionStatus.ACCEPTED
+        and student.eligibility_status == student.EligibilityStatus.ELIGIBLE
+        and student.nationality.code
+        and student.gender.code in {"M", "F"}
+    )
+    placements = list(assignments.filter(
+        status__in=(Assignment.Status.CHECKED_IN, Assignment.Status.RESERVED),
+    ).order_by("status", "expected_check_in", "pk"))
+    assignment_url = reverse("assignments:assignment-list")
+    booking_url = reverse("bookings:student_booking_list")
+    readiness_url = reverse("profiles:student-detail", args=[student.pk]) + "#profile-readiness"
+    find_url = reverse("bookings:student_booking_create")
+    if placements:
+        primary_action = ("My accommodation", assignment_url, "bi-house-door")
+    elif booking:
+        primary_action = (
+            "Open booking", reverse("bookings:student_booking_detail", args=[booking.pk]), "bi-calendar-event",
+        )
+    elif current_bookings:
+        primary_action = ("View bookings", booking_url, "bi-calendar-event")
+    elif (invitation := actionable_invitations.order_by("expires_at", "pk").first()):
+        primary_action = (
+            "Respond to invitation",
+            reverse("bookings:student_booking_invitation", args=[invitation.pk]),
+            "bi-envelope",
+        )
+    elif profile_can_search:
+        primary_action = ("Find accommodation", find_url, "bi-compass")
+    else:
+        primary_action = ("Check profile readiness", readiness_url, "bi-person-check")
+
     return {
         "dashboard_role": "Student",
         "greeting_name": student.first_name,
-        "academic_campus": student.current_campus,
-        "placements": assignments_visible_to(actor).filter(
-            status__in=(Assignment.Status.CHECKED_IN, Assignment.Status.RESERVED),
-        ).order_by("status", "expected_check_in", "pk"),
-        "applications": bookings.filter(applicant_id=student.pk)[:PREVIEW_LIMIT],
-        "invitations": bookings.exclude(applicant_id=student.pk)[:PREVIEW_LIMIT],
+        "academic_campus": campus,
+        "student_identifier": student.student_id,
+        "placements": placements,
+        "applications": applications[:PREVIEW_LIMIT],
+        "invitations": invitations[:PREVIEW_LIMIT],
+        "booking_value": booking_value,
+        "current_booking": booking,
+        "has_current_bookings": bool(current_bookings),
+        "invitation_count": actionable_invitations.count(),
+        "transfer_count": TransferRequest.objects.filter(
+            source_assignment__student_id=student.pk, status__in=TransferRequest.OPEN_STATUSES,
+        ).count(),
+        "past_stay_count": assignments.filter(actual_check_out__isnull=False).count(),
+        "profile_can_search": profile_can_search,
+        "readiness_url": readiness_url,
+        "find_url": find_url,
+        "assignment_url": assignment_url,
+        "assignment_history_url": reverse("assignments:assignment-list", query={"scope": "all"}),
+        "primary_action": primary_action,
         "roommate_group_count": RoommateGroup.objects.filter(organizer=student).count(),
-        "snapshot_at": timezone.now(),
+        "snapshot_at": now,
     }
+
+
+def occupancy_beds(beds):
+    assignments = active_housing_assignments().filter(bed_id=OuterRef("pk"))
+    return beds.alias(
+        is_occupied=Exists(assignments.filter(status=Assignment.Status.CHECKED_IN)),
+    )
+
+
+def occupancy_counts():
+    return {
+        "physical": Count("pk", filter=~Q(status=Bed.Status.RETIRED)),
+        "occupied": Count("pk", filter=Q(is_occupied=True)),
+    }
+
+
+def occupancy_comparison(beds, scope_path):
+    """Group occupancy using the same bed-row counts as the headline metric."""
+    return occupancy_beds(beds).annotate(
+        scope_id=F(f"{scope_path}__pk"), scope_name=F(f"{scope_path}__name"),
+    ).values("scope_id", "scope_name").annotate(
+        **occupancy_counts(),
+    ).order_by(Lower("scope_name"), "scope_id")[:PREVIEW_LIMIT]
 
 
 def bed_metrics(beds):
     """Count from bed rows so multiple historical records cannot inflate totals."""
     assignments = active_housing_assignments().filter(bed_id=OuterRef("pk"))
     holds = open_booking_holds().filter(bed_id=OuterRef("pk"))
-    beds = beds.alias(
-        is_occupied=Exists(assignments.filter(status=Assignment.Status.CHECKED_IN)),
+    beds = occupancy_beds(beds).alias(
         is_reserved=Exists(assignments.filter(status=Assignment.Status.RESERVED)),
         is_held=Exists(holds),
     )
     usable = operational_bed_positions(beds).order_by().values("pk")
     return beds.aggregate(
-        physical=Count("pk", filter=~Q(status=Bed.Status.RETIRED)),
-        occupied=Count("pk", filter=Q(is_occupied=True)),
+        **occupancy_counts(),
         reserved=Count("pk", filter=Q(is_reserved=True)),
         held=Count("pk", filter=Q(is_held=True)),
         uncommitted=Count("pk", filter=Q(
@@ -100,6 +191,7 @@ def operations_context(actor, *, building=None, administrator=False):
     assignments = assignments_visible_to(actor)
     work = [
         {
+            "key": key,
             "label": "Arrival reservations through the grace deadline" if key == "arrivals" else label,
             "count": filter_assignment_work(assignments, key, actor).count(),
             "url": reverse("assignments:assignment-list", query={"work": key}),
@@ -150,9 +242,11 @@ def operations_context(actor, *, building=None, administrator=False):
     confirmations = live_stages.filter(
         allocation_request__status=AllocationRequest.Status.AWAITING_CONFIRMATION,
     )
+    preparation_count = preparation.count()
+    confirmation_count = confirmations.count()
     booking_stages = [
-        ("Booking allocations pending preparation", preparation.count()),
-        ("Booking allocations awaiting confirmation", confirmations.count()),
+        ("Booking allocations pending preparation", preparation_count),
+        ("Booking allocations awaiting confirmation", confirmation_count),
         ("Past-deadline open bookings in review or allocation", bookings.filter(
             status__in=(BOOKING_QUEUE_STATUSES["review"], BOOKING_QUEUE_STATUSES["allocation"]),
             expires_at__lte=now,
@@ -165,6 +259,7 @@ def operations_context(actor, *, building=None, administrator=False):
         "expires_at", "pk",
     )[:PREVIEW_LIMIT]
 
+    work_by_key = {item["key"]: item for item in work}
     context = {
         "dashboard_role": (
             "Global administrator" if administrator else "Building manager" if manager else "Building staff"
@@ -172,10 +267,17 @@ def operations_context(actor, *, building=None, administrator=False):
         "dashboard_building": building,
         "greeting_name": actor.first_name if administrator else BasePolicy.active_staff_profile(actor).first_name,
         "administrator": administrator,
+        "manager": manager,
         "can_manage_periods": manager and BookingPolicy.can_manage_periods(actor, building),
         "bed_metrics": bed_metrics(beds),
         "assignment_work": work,
+        "assignment_work_by_key": work_by_key,
         "decision_queues": decisions,
+        "primary_action": (
+            ("Review bookings", decisions[0]["url"], "bi-clipboard-check") if manager
+            else ("Open arrival reservations", work_by_key["arrivals"]["url"], "bi-calendar-check")
+        ) if building else None,
+        "booking_preparation_count": preparation_count,
         "booking_stages": booking_stages,
         "recent_bookings": recent_bookings,
         "recent_proposals": administrative.filter(
@@ -183,6 +285,8 @@ def operations_context(actor, *, building=None, administrator=False):
         ).select_related("building__campus").order_by("-created_at", "pk")[:PREVIEW_LIMIT],
     }
     if administrator:
+        context["campus_occupancy"] = occupancy_comparison(beds, "room__floor__building__campus")
+        context["building_occupancy"] = occupancy_comparison(beds, "room__floor__building")
         context["institution_totals"] = [
             ("Universities", University.objects.count()),
             ("Campuses", Campus.objects.count()),

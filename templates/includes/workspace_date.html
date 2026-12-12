@@ -1,35 +1,4 @@
-{% comment %}
-    Display the current date in the applicable workspace
-    timezone without introducing a JavaScript clock.
-{% endcomment %}
-
-<div
-    class="dms-workspace-date"
-    title="{{ workspace_date.source }}: {{ workspace_date.timezone }}"
->
-
-    <i
-        class="bi bi-calendar3 dms-workspace-date-icon"
-        aria-hidden="true"
-    ></i>
-
-    <div class="dms-workspace-date-content">
-
-        <time
-            class="dms-workspace-date-value"
-            datetime="{{ workspace_date.date|date:'Y-m-d' }}"
-        >
-            {{ workspace_date.date|date:"D, M j" }}<span class="d-none d-sm-inline">, {{ workspace_date.date|date:"Y" }}</span>
-        </time>
-
-        <span class="dms-workspace-date-timezone">
-            {{ workspace_date.timezone }}
-
-            {% if workspace_date.source == "Project default (fallback)" %}
-                (fallback)
-            {% endif %}
-        </span>
-
-    </div>
-
-</div>
+<span class="dms-workspace-date" title="{{ workspace_date.source }} · {{ workspace_date.date|date:'D, j M Y' }} · {{ workspace_date.offset }}">
+    <span class="visually-hidden">{{ workspace_date.source }} · {{ workspace_date.date|date:"D, j M Y" }} · </span>
+    {{ workspace_date.offset }}
+</span>

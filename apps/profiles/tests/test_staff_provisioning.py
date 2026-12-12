@@ -268,8 +268,9 @@ class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
 
                 self.assertContains(
                     response,
-                    "Provision staff",
+                    'aria-label="Add staff"',
                 )
+                self.assertContains(response, "data-workspace-dialog")
                 
     def test_admin_can_provision_manager_in_an_unoccupied_building(self):
 
@@ -1118,4 +1119,3 @@ class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
             staff.building_id,
             self.building.pk,
         )
-        

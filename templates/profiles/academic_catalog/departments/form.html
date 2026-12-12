@@ -38,55 +38,7 @@
 
             {% csrf_token %}
 
-            {% for hidden in form.hidden_fields %}
-                {{ hidden }}
-            {% endfor %}
-
-
-            <section
-                class="dms-form-section"
-                aria-labelledby="department-details-heading"
-            >
-
-                <div class="dms-form-section-heading">
-
-                    <h2 id="department-details-heading">
-                        Department details
-                    </h2>
-
-                    <p>
-                        Define the academic unit responsible
-                        for managing related majors.
-                    </p>
-
-                </div>
-
-
-                {% include "includes/form_errors.html" with form=form only %}
-
-
-                <div class="dms-form-grid">
-
-                    {% include "includes/form_field.html" with field=form.name full_width=True only %}
-
-                    {% include "includes/form_field.html" with field=form.code only %}
-
-                </div>
-
-
-                <div class="d-flex align-items-start gap-2 mt-4 small text-muted">
-
-                    <i class="bi bi-info-circle" aria-hidden="true"></i>
-
-                    <p class="mb-0">
-                        Department activation and deactivation are
-                        managed separately from department details.
-                    </p>
-
-                </div>
-
-            </section>
-
+            {% include "profiles/academic_catalog/departments/form_fields.html" %}
 
             <div class="dms-form-actions">
 
@@ -97,9 +49,7 @@
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary">
-                    Save department
-                </button>
+                {% include "includes/save_button.html" only %}
 
             </div>
 

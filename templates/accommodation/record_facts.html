@@ -1,0 +1,14 @@
+<div class="dms-accommodation-facts mb-4">
+    {% for group, facts in fact_groups %}
+        <section class="dms-panel" aria-labelledby="record-details-{{ forloop.counter }}">
+            <div class="dms-panel-header">
+                <h2 class="dms-panel-title" id="record-details-{{ forloop.counter }}">{{ group }}</h2>
+            </div>
+            <dl class="row g-3 p-3 mb-0">
+                {% for label, value in facts %}
+                    {% include "includes/detail_field.html" with label=label value=value only %}
+                {% endfor %}
+            </dl>
+        </section>
+    {% endfor %}
+</div>

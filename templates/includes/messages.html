@@ -1,35 +1,13 @@
-{% comment %}
-    I render Django's message framework consistently across
-    authenticated pages.
-
-    Django uses "error" for error messages, while Bootstrap
-    uses "danger", so that level requires an explicit mapping.
-{% endcomment %}
-
 {% if messages %}
-
-    <div class="d-grid gap-2 mb-4">
-
+    <div class="dms-feedback" aria-label="Action feedback">
         {% for message in messages %}
-
-            <div
-                class="alert alert-{% if message.level_tag == 'error' %}danger{% elif message.level_tag == 'debug' %}secondary{% else %}{{ message.level_tag|default:'info' }}{% endif %} alert-dismissible fade show mb-0"
-                role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}"
-            >
-
-                {{ message }}
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Dismiss message"
-                ></button>
-
+            <div class="alert alert-{% if message.level_tag == 'error' %}danger{% elif message.level_tag == 'debug' %}secondary{% else %}{{ message.level_tag|default:'info' }}{% endif %} alert-dismissible fade show mb-0"
+                 data-feedback-level="{{ message.level_tag }}"
+                 role="{% if message.level_tag == 'error' or message.level_tag == 'warning' %}alert{% else %}status{% endif %}">
+                <i class="bi {% if message.level_tag == 'success' %}bi-check-circle-fill{% elif message.level_tag == 'error' %}bi-exclamation-circle-fill{% else %}bi-info-circle-fill{% endif %}" aria-hidden="true"></i>
+                <span>{{ message }}</span>
+                <button type="button" class="btn-close" aria-label="Dismiss message" hidden></button>
             </div>
-
         {% endfor %}
-
     </div>
-
 {% endif %}

@@ -1,0 +1,9 @@
+{% if workspace_form_dialog %}
+    <p class="alert alert-danger" data-dialog-fallback>Your changes were not saved.
+        <a href="{{ workspace_form_url }}" class="alert-link">Open the standalone form</a>.
+    </p>
+{% endif %}
+<div data-workspace-dialog-host data-dialog-origin
+     {% if workspace_form_origin %}data-fallback-url="{{ workspace_form_origin }}"{% endif %}>
+    {{ workspace_form_dialog }}
+</div>

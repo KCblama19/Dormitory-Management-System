@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from django import forms
 
+from apps.accommodations.presentation import hierarchy_choice_labels
 from apps.core.forms import StyledFormMixin
 from apps.profiles.bulk_import.defaults import STAFF_DEFAULT_FIELDS, STUDENT_DEFAULT_FIELDS
 from apps.profiles.bulk_import.forms import StaffImportRowForm, StudentImportRowForm
@@ -39,6 +40,10 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
             field = deepcopy(source_fields[name])
             if isinstance(field, forms.DateField):
                 field.widget = forms.DateInput(attrs={"type": "date"})
+            if isinstance(field, forms.ModelChoiceField):
+                hierarchy_choice_labels(field)
+                if field.empty_label == "---------":
+                    field.empty_label = "No default"
             field.required = False
             self.fields[name] = field
         for field in self.fields.values():

@@ -13,6 +13,7 @@
     >
 
     <title>{% block title %}Dormitory Manager{% endblock %} | DMS</title>
+    <link rel="icon" type="image/png" href="{% static 'icons/campusdorm.png' %}">
 
     {% comment %}
        SHARED VENDOR STYLESHEETS
@@ -87,6 +88,9 @@
             defer
         ></script>
     {% endblock %}
+
+    <script src="{% static 'js/timezone-picker.js' %}" defer></script>
+    <script src="{% static 'js/form-feedback.js' %}" defer></script>
 
     {% comment %}
         Layout-specific JavaScript belongs here. 

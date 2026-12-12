@@ -19,6 +19,7 @@
 
             <div>
 
+                <p class="dms-page-eyebrow">Academics</p>
                 <h1 class="dms-page-title">
                     {{ title }}
                 </h1>
@@ -103,7 +104,7 @@
 
         <!-- Placement overview. -->
 
-        <section class="dms-panel mb-3">
+        <section class="dms-panel dms-record-summary mb-3">
 
             <div class="dms-panel-body p-3 p-lg-4">
 
@@ -236,7 +237,7 @@
 
                             {% include "includes/detail_field.html" with label="Campus code" value=placement.campus.code only %}
 
-                            {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone only %}
+                            {% include "includes/detail_field.html" with label="Campus timezone" value=placement.campus.timezone|timezone_offset only %}
 
                             {% include "includes/detail_field.html" with label="City" value=placement.campus.city only %}
 

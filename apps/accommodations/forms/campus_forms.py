@@ -4,7 +4,7 @@ from apps.accommodations.geography import (
     NO_REGION, OTHER, country_timezones, places_for_region, region_choices,
 )
 from apps.accommodations.models.campus.campus_model import Campus
-from apps.core.forms import StyledFormMixin
+from apps.core.forms import StyledFormMixin, TimezoneSelect
 from apps.core.timezones import timezone_choices
 
 
@@ -16,6 +16,7 @@ class CampusForm(StyledFormMixin, forms.ModelForm):
     city = forms.CharField(label="City/locality name (other)", required=False, max_length=100)
     timezone = forms.ChoiceField(
         label="Campus timezone",
+        widget=TimezoneSelect,
         help_text="Used for campus deadlines. Select a timezone or accept the location suggestion.",
     )
 

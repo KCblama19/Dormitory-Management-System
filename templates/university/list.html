@@ -18,6 +18,7 @@
     <header class="dms-page-header">
 
         <div>
+            <p class="dms-page-eyebrow">Institution</p>
             <h1 class="dms-page-title">Universities</h1>
 
             <p class="dms-page-description">
@@ -27,7 +28,7 @@
 
         <div class="dms-page-actions">
 
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" class="btn btn-primary" data-workspace-dialog>
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
                 Add university
             </a>
@@ -42,29 +43,20 @@
         aria-labelledby="university-directory-heading"
     >
 
-        <div class="dms-panel-header">
-
-            <div>
-
-                <h2
-                    class="dms-panel-title"
-                    id="university-directory-heading"
-                >
-                    Institutional directory
-                </h2>
-
-                <p class="dms-panel-description">
-                    Universities and their associated campuses.
-                </p>
-
+        <h2 class="visually-hidden" id="university-directory-heading">Institutional directory</h2>
+        <form method="get" class="dms-filter-bar" role="search" aria-label="Search universities">
+            <div class="dms-search-field dms-directory-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input class="form-control" type="search" name="q" value="{{ request.GET.q }}"
+                       placeholder="Search by name or code" aria-label="Search by name or code">
             </div>
-
-        </div>
-
+            <button type="submit" class="btn btn-outline-secondary">Search</button>
+            {% if request.GET.q %}<a href="{% url 'university:university-list' %}" class="btn btn-outline-secondary">Reset</a>{% endif %}
+        </form>
 
         {% if universities %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="university-directory-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -77,7 +69,7 @@
                             <th scope="col">Website</th>
                             <th scope="col">Campuses</th>
                             <th scope="col">Status</th>
-                            <th scope="col">Actions</th>
+                            <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
 
@@ -166,14 +158,14 @@
 
                                 <td>
 
-                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <div class="d-flex flex-wrap justify-content-end align-items-center gap-2">
 
                                         <a
                                             href="{% url 'university:university-update' university.pk %}"
-                                            class="btn btn-sm btn-outline-secondary"
+                                            class="btn dms-record-action" data-workspace-dialog
                                             aria-label="Edit {{ university.name }}"
                                         >
-                                            Edit
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
                                         </a>
 
 
@@ -244,10 +236,10 @@
 
                                             <a
                                                 href="{% url 'university:university-delete' university.pk %}"
-                                                class="btn btn-sm btn-outline-danger"
+                                                class="btn dms-record-action text-danger" data-workspace-dialog
                                                 aria-label="Delete {{ university.name }}"
                                             >
-                                                Delete
+                                                <i class="bi bi-trash3" aria-hidden="true"></i>
                                             </a>
 
                                         {% endif %}
@@ -275,6 +267,10 @@
 
             </div>
 
+            <div class="dms-directory-count">{{ universities|length }} record{{ universities|length|pluralize }}</div>
+
+        {% elif request.GET.q %}
+            {% include "includes/empty_state.html" with title="No matching universities" description="Try another name or code." icon="bi-search" only %}
         {% else %}
 
             {% include "includes/empty_state.html" with title="No universities yet" description="Add a university before configuring its campuses and accommodation facilities." icon="bi-buildings" action_url=create_url action_label="Add university" only %}
@@ -306,4 +302,10 @@
 
     </div>
 
+    <div data-workspace-dialog-host data-fallback-url="{% url 'university:university-list' %}">
+        {% if reopen_university_form %}
+            <noscript><p><a href="{{ request.path }}">Open the full university form</a></p></noscript>
+            {% include "university/form_dialog.html" %}
+        {% endif %}
+    </div>
 {% endblock %}

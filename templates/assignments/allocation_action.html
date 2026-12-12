@@ -1,5 +1,7 @@
 {% extends "layouts/workspace.html" %}
 
+{% load housing_labels workspace_tags %}
+
 {% block title %}{{ title }}{% endblock %}
 
 {% block workspace_breadcrumbs %}
@@ -11,11 +13,22 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{{ title }}</h1>
-            <p class="dms-page-description">{{ allocation_request.building.name }} · {{ allocation_request.get_status_display }}</p>
+            <p class="dms-page-description">{{ allocation_request.building|housing_building }}</p>
         </div>
     </header>
-    <div class="dms-form-shell">
-        <form method="post" class="dms-panel">
+    <div class="dms-allocation-work">
+        <aside class="dms-panel dms-form-section dms-allocation-context">
+            <h2 class="h5">Request context</h2>
+            {% include "assignments/includes/status.html" with record=allocation_request only %}
+            <dl class="mt-3 mb-0">
+                <dt>Saved strategy</dt><dd>{{ allocation_request.get_allocation_strategy_display }}</dd>
+                <dt>Expected check-in</dt><dd>{{ allocation_request.expected_check_in }}</dd>
+                <dt>Check-in deadline</dt><dd>{{ allocation_request.check_in_deadline|default:"—" }}</dd>
+                <dt>Grace days</dt><dd>{{ allocation_request.grace_period_days }}</dd>
+                <dt>Campus timezone</dt><dd>{{ allocation_request.building.campus.timezone|timezone_offset }}</dd>
+            </dl>
+        </aside>
+        <form method="post" class="dms-panel" data-enhanced-select>
             {% csrf_token %}
             <section class="dms-form-section" aria-label="{{ title }}">
                 {% include "includes/form_errors.html" with form=form only %}
@@ -32,11 +45,17 @@
                 {% if form.snapshot %}
                     {% if reviewed_members %}
                         <p>Approving reserves the beds below after checking that they are still available.</p>
-                        <dl class="row g-3 mb-3">
-                            {% for member in reviewed_members %}
-                                {% include "includes/detail_field.html" with label=member.student value=member.assigned_bed only %}
-                            {% endfor %}
-                        </dl>
+                        <div class="table-responsive mb-3">
+                            <table class="table dms-table mb-0">
+                                <caption class="visually-hidden">Proposed placements awaiting approval</caption>
+                                <thead><tr><th scope="col">Student</th><th scope="col">Proposed bed</th></tr></thead>
+                                <tbody>
+                                    {% for member in reviewed_members %}
+                                        <tr><th scope="row">{{ member.student|housing_student }}</th><td>{{ member.assigned_bed|housing_bed }}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
                     {% else %}
                         <p>There are no proposed beds awaiting approval.</p>
                     {% endif %}

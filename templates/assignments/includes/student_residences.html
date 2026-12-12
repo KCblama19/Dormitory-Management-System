@@ -1,0 +1,63 @@
+{% load tz %}
+<div class="v8-residences">
+    {% for assignment in assignments %}
+        {% with campus=assignment.bed.room.floor.building.campus %}
+            {% url 'assignments:assignment-detail' assignment.pk as detail_url %}
+            <div class="v8-rails">
+                <section class="dms-panel dms-form-section v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="residence-{{ assignment.pk }}">
+                    <div class="v8-ticket-heading">
+                        <h2 class="dms-page-eyebrow m-0" id="residence-{{ assignment.pk }}"><i class="bi {% if assignment.status == 'CHECKED_IN' %}bi-house-door{% elif assignment.transfer_request_id %}bi-arrow-left-right{% else %}bi-calendar-check{% endif %}" aria-hidden="true"></i>
+                            {% if assignment.status == 'CHECKED_IN' %}Current residence{% elif assignment.transfer_request_id %}Transfer destination reservation{% else %}Your reservation{% endif %}
+                        </h2>
+                        {% include "assignments/includes/status.html" with record=assignment only %}
+                    </div>
+                    {% include "assignments/includes/location.html" with bed=assignment.bed title_class="v8-location-title" only %}
+                    <dl class="dms-form-grid v8-ticket-facts">
+                        {% if assignment.status == 'RESERVED' %}
+                            {% include "assignments/includes/arrival_facts.html" with last_check_in_date=assignment.last_check_in_date %}
+                        {% else %}
+                            {% include "includes/detail_field.html" with label="Checked in" value=assignment.actual_check_in|timezone:campus.timezone only %}
+                            {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
+                        {% endif %}
+                    </dl>
+                    {% include "assignments/includes/arrival_state.html" with awaiting_expiry=assignment.awaiting_expiry overdue=assignment.overdue arrival_blocked=assignment.arrival_blocked only %}
+                    <a class="btn btn-primary align-self-start" href="{{ detail_url }}">{% if assignment.status == 'RESERVED' %}View reservation{% else %}View stay and actions{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                </section>
+                {% if assignment.open_extensions or assignment.open_checkouts or assignment.open_transfers %}
+                    <aside class="dms-panel v8-rail" aria-label="Open housing requests">
+                        <div class="dms-panel-header"><h2 class="dms-panel-title">Open housing requests</h2></div>
+                        <ul class="list-group list-group-flush">
+                            {% for extension in assignment.open_extensions %}
+                                <li class="list-group-item p-3"><div class="v8-ticket-heading"><strong>Deadline extension</strong>{% include "assignments/includes/status.html" with record=extension only %}</div><div class="text-muted small">Requested deadline {{ extension.requested_check_in_deadline }}</div></li>
+                            {% endfor %}
+                            {% for checkout in assignment.open_checkouts %}
+                                <li class="list-group-item p-3"><div class="v8-ticket-heading"><strong>Checkout</strong>{% include "assignments/includes/status.html" with record=checkout only %}</div><div class="text-muted small">Requested departure {{ checkout.requested_checkout_date }}</div></li>
+                            {% endfor %}
+                            {% for transfer in assignment.open_transfers %}
+                                <li class="list-group-item p-3">
+                                    <div class="v8-ticket-heading"><strong>Transfer</strong>{% include "assignments/includes/status.html" with record=transfer only %}</div>
+                                    {% include "assignments/includes/location.html" with bed=transfer.destination_bed only %}
+                                    <div class="text-muted small mt-2">{% if transfer.cancellation_requested_at %}Cancellation requested.{% elif transfer.status == 'PENDING' %}Proposed destination. Reservation awaits approval.{% else %}Destination reserved. Current stay continues until the move is confirmed.{% endif %}</div>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                        <div class="p-3"><a href="{{ detail_url }}#housing-requests">View request details <i class="bi bi-chevron-right" aria-hidden="true"></i></a></div>
+                    </aside>
+                {% endif %}
+            </div>
+        {% endwith %}
+    {% empty %}
+        <section class="dms-panel dms-form-section">
+            <h2 class="h5">{% if request.GET.status or request.GET.building or request.GET.room or request.GET.bed %}No matching accommodation{% else %}No current accommodation{% endif %}</h2>
+            {% if request.GET.status or request.GET.building or request.GET.room or request.GET.bed %}
+                <p class="text-muted mb-0">Adjust or reset the filters to see other records.</p>
+            {% else %}
+                <p class="text-muted">You have no current bed reservation or occupied stay.</p>
+                <div class="d-flex gap-2 flex-wrap">
+                    <a class="btn btn-primary" href="{% url 'bookings:student_booking_create' %}"><i class="bi bi-compass" aria-hidden="true"></i> Find accommodation</a>
+                    <a class="btn btn-outline-secondary" href="{% url 'bookings:student_booking_list' %}">My bookings</a>
+                </div>
+            {% endif %}
+        </section>
+    {% endfor %}
+</div>

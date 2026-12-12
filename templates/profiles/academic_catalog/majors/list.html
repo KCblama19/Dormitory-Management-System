@@ -24,16 +24,16 @@
         </div>
 
         <div class="dms-page-actions">
-            <a href="{{ create_url }}" class="btn btn-primary">
+            <a href="{{ create_url }}" data-workspace-dialog aria-haspopup="dialog" aria-label="Add major" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                Add major
+                Add
             </a>
         </div>
 
     </header>
 
 
-    <section class="dms-panel" aria-labelledby="major-heading">
+    <section class="dms-panel dms-directory-panel" aria-labelledby="major-heading">
 
         <div class="dms-panel-header">
             <div>
@@ -48,49 +48,48 @@
         </div>
 
 
-        <div class="dms-table-toolbar">
+        <form
+            method="get"
+            action="{{ list_url }}"
+            class="dms-filter-bar"
+            role="search"
+        >
+            <label for="major-search" class="visually-hidden">
+                Search majors
+            </label>
 
-            <form
-                method="get"
-                action="{{ list_url }}"
-                class="dms-table-filters"
-                role="search"
-            >
-                <label for="major-search" class="visually-hidden">
-                    Search majors
-                </label>
-
+            <div class="dms-search-field dms-directory-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
                 <input
                     type="search"
                     name="q"
                     id="major-search"
-                    class="form-control dms-table-search"
+                    class="form-control"
                     value="{{ search_term }}"
                     placeholder="Search major or department"
                 >
+            </div>
 
-                <button type="submit" class="btn btn-outline-secondary">
-                    Search
-                </button>
+            <button type="submit" class="btn btn-outline-secondary">
+                Search
+            </button>
 
-                {% if search_term %}
-                    <a href="{{ list_url }}" class="btn btn-link">
-                        Clear
-                    </a>
-                {% endif %}
+            {% if search_term %}
+                <a href="{{ list_url }}" class="btn btn-link">
+                    Clear
+                </a>
+            {% endif %}
 
-            </form>
+        </form>
 
-            <span class="small text-muted">
-                {{ paginator.count }} major{{ paginator.count|pluralize }}
-            </span>
-
-        </div>
+        <div class="dms-directory-count">
+            {{ paginator.count }} major{{ paginator.count|pluralize }}
+            </div>
 
 
         {% if majors %}
 
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="major-heading">
 
                 <table
                     class="table table-hover dms-table"
@@ -172,13 +171,10 @@
 
                                     <div class="d-flex flex-wrap align-items-center gap-2">
 
-                                        <a
-                                            href="{% url 'profiles:major-update' major.pk %}"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            aria-label="Edit {{ major.name }}"
-                                        >
-                                            Edit
-                                        </a>
+                                        {% url 'profiles:major-update' major.pk as action_url %}
+                                        {% with label="Edit "|add:major.name %}
+                                            {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-pencil" workspace_dialog=True only %}
+                                        {% endwith %}
 
                                         {% if major.is_active %}
 
@@ -222,19 +218,15 @@
 
                                             {% if not major.program_count %}
 
-                                                <a
-                                                    href="{% url 'profiles:major-delete' major.pk %}"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    aria-label="Delete {{ major.name }}"
-                                                >
-                                                    Delete
-                                                </a>
+                                                {% url 'profiles:major-delete' major.pk as action_url %}
+                                                {% with label="Delete "|add:major.name %}
+                                                    {% include "includes/record_action.html" with action_url=action_url label=label icon="bi-trash" button_class="btn-outline-danger" only %}
+                                                {% endwith %}
 
                                             {% endif %}
 
                                         {% endif %}
-
-                                    </div>
+        </div>
 
                                     {% if not major.is_active and major.program_count %}
                                         <span class="dms-table-secondary">
@@ -286,5 +278,7 @@
         </p>
 
     </div>
+
+    {% include "includes/workspace_form_host.html" %}
 
 {% endblock %}

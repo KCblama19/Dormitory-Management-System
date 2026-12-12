@@ -19,6 +19,8 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import FormView, ListView
 
+from apps.profiles.views.dialogs import ProfileFormDialogMixin
+
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -75,10 +77,12 @@ class DepartmentListView(DepartmentAdminMixin, ListView):
         return context
 
 
-class DepartmentFormView(DepartmentAdminMixin, FormView):
+class DepartmentFormView(ProfileFormDialogMixin, DepartmentAdminMixin, FormView):
     """Validate department details and delegate persistence."""
 
     form_class = DepartmentDetailsForm
+    dialog_directory = "profiles:department-list"
+    dialog_size = "compact"
     template_name = "profiles/academic_catalog/departments/form.html"
     success_url = reverse_lazy("profiles:department-list")
 
