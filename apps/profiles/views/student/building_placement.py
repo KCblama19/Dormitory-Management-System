@@ -6,6 +6,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from apps.accommodations.models import Building
+from apps.assignments.models import Assignment
+from apps.assignments.services.commitment_queries import active_housing_assignments, placement_commitments
+from apps.assignments.lifecycle import local_date
 from apps.core.exceptions import ConflictError, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.profiles.models import Student, StudentBuildingPlacement
@@ -61,6 +64,14 @@ def building_placements(request, pk):
         else:
             messages.success(request, "Building placement decision recorded.")
             return redirect("profiles:student-building-placements", pk=student.pk)
+    occupied = active_housing_assignments().filter(
+        student=student, status=Assignment.Status.CHECKED_IN,
+    ).select_related("bed__room__floor__building__campus").first()
+    mismatched = occupied and not history.effective_on(local_date(occupied)).filter(
+        building_id=occupied.bed.room.floor.building_id,
+    ).exists()
     return render(request, "profiles/students/building_placements.html", {
         "student": student, "form": form, "history": history,
+        "commitments": {key: list(records) for key, records in placement_commitments(student).items()},
+        "occupied": occupied, "occupancy_mismatch": mismatched,
     })

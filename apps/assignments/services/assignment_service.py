@@ -1,4 +1,5 @@
 from datetime import timedelta, date, datetime
+from django.contrib.auth import get_user_model
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # DJANGO EXCEPTIONS
@@ -13,7 +14,6 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 # MODELS IMPORT
-from apps.accommodations.models import Bed, Floor
 from apps.assignments.models import (
     Assignment, 
     AssignmentExtension,
@@ -32,6 +32,9 @@ from apps.core.exceptions import (
 
 # POLICIES
 from apps.core.policies.assignment_policy import AssignmentPolicy
+from apps.assignments.services.housing_validation import (
+    require_building_authorization, validate_housing_bed, validate_housing_student,
+)
 
 
 def _campus_local_date(campus, instant):
@@ -178,7 +181,8 @@ class AssignmentService:
         """Check in a student, recording explicit early approval when needed."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        if not AssignmentPolicy.can_check_in(actor, assignment):
+        actor = get_user_model().objects.filter(pk=actor.pk).first()
+        if actor is None or not AssignmentPolicy.can_check_in(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to check in this student."
             )
@@ -186,10 +190,8 @@ class AssignmentService:
         cls._require_allocation_reservation(assignment)
 
         bed = assignment.bed
-        floor = bed.room.floor
-        building = floor.building
+        building = bed.room.floor.building
         campus = building.campus
-        university = campus.university
 
         # Take the timestamp after locking. A call that waited across
         # midnight must use the new campus-local date.
@@ -210,27 +212,16 @@ class AssignmentService:
                     "You do not have permission to approve early check-in."
                 )
 
-        if (
-            not university.is_active
-            or not campus.is_active
-            or not building.is_active
-            or floor.status != Floor.FloorStatus.ACTIVE
-            or floor.is_restricted
-            or bed.status != Bed.Status.AVAILABLE
-        ):
-            raise ConflictError("The assigned bed is unavailable for check-in.")
-
         student = assignment.student
-
+        validate_housing_student(student, assignment)
+        require_building_authorization(student, building, local_date)
+        member = assignment.allocation_member
         if (
-            student.admission_status != student.AdmissionStatus.ACCEPTED
-            or student.eligibility_status != student.EligibilityStatus.ELIGIBLE
-            or assignment.review_status in {"PENDING", "REJECTED"}
+            member is None or member.student_id != student.pk or member.assigned_bed_id != bed.pk
+            or member.allocation_request.building_id != building.pk or member.status != member.Status.ALLOCATED
         ):
-            raise ConflictError(
-                "The student must be eligible and clear of pending or rejected "
-                "eligibility reviews before check-in."
-            )
+            raise ConflictError("The reservation no longer matches its allocation. Review the allocation before check-in.")
+        validate_housing_bed(student, bed, reservation=assignment)
 
         assignment.status = Assignment.Status.CHECKED_IN
         assignment.actual_check_in = now

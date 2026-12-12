@@ -34,3 +34,13 @@ After the A1 cutover requirements above, apply `bookings.0002_exact_bed_booking`
 A3 has no schema or data migration. Earlier building strategy values remain stored for history. The operational building forms and administrative allocations no longer use that setting. Each new administrative request records the chosen method. Saved proposal actions, A2 exact booking fulfillment and legacy reconciliation continue to use their original request and booking evidence.
 
 The booking replay and Profiles rollback tests confirmed that the earlier migration dependency graph remains compatible. The configured application database was left at its original migration state. The three A1 historical placement cases, unclassified booking periods and unresolved legacy bookings still require authorized institutional review before cutover.
+
+## A4 cutover
+
+Apply `assignments.0004_coordinated_transfer_placement` after the earlier cutover gates. It adds a transfer-specific plan and an optional protected academic-year reference. Existing transfer rows carry empty plans and continue through their original effective-placement workflow. The migration depends on `profiles.0001`, which introduced AcademicYear. Disposable PostgreSQL replay verified the legacy row survives reversal and forward application, and the Profiles rollback to `0013` leaves the transfer migration applied.
+
+A coordinated plan records the reviewed placement identities and versions, exact destination and date. Approval reserves the destination. Physical completion applies any required half-open placement intervals and closes and opens the two physical stays in one transaction. A same-campus move keeps its campus record. A cross-campus move records the selected year and leaves the separate institutional arrival field for explicit evidence.
+
+The date-only model requires a transition date after the source interval starts. A cross-campus transition requires the campuses to share the same local calendar date at completion. Resolve scheduled or conflicting placements first. An already effective destination authorization can be reused after revalidation. A blocked completion leaves the source and destination records available for explicit resolution. Reversing A4 removes the saved plan and year reference, so back up this evidence and resolve open coordinated transfers before any rollback.
+
+All A4 rehearsals used fictional data on disposable databases. The three A1 historical placement decisions, unclassified booking periods and unresolved legacy bookings still require authorized cutover review.

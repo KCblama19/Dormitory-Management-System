@@ -884,7 +884,11 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
                     self.assertEqual(assignment.status, Assignment.Status.RESERVED)
                     self.assertEqual(assignment.allocation_member.allocation_request.booking_request_id, booking.pk)
                     self.assertIsNone(assignment.transfer_request_id)
-                    checked_in = AssignmentService.check_in(actor=self.manager, assignment=assignment, approve_early=True)
+                    # The fixture's building authorization begins on the scheduled day.
+                    # A2 approval must preserve the bed through an actual-date arrival.
+                    arrival = datetime.combine(self.day, time(12), ZoneInfo(self.campus.timezone))
+                    with patch("django.utils.timezone.now", return_value=arrival):
+                        checked_in = AssignmentService.check_in(actor=self.manager, assignment=assignment)
                     self.assertEqual(checked_in.status, Assignment.Status.CHECKED_IN)
                     self.assertEqual(checked_in.bed, held)
                     transaction.set_rollback(True)

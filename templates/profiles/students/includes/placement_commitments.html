@@ -1,0 +1,27 @@
+{% if commitments.reservations or commitments.transfers or commitments.allocations or commitments.bookings %}
+<section class="dms-panel p-3 mb-3">
+    <h2 class="h5">Open housing commitments</h2>
+    <p>Review these records before changing or ending authorization. Resolve them through their existing actions.</p>
+    <ul class="mb-0">
+        {% for record in commitments.reservations %}
+            <li><a href="{% url 'assignments:assignment-detail' record.pk %}">Reservation · {{ record.expected_check_in }}</a></li>
+        {% endfor %}
+        {% for record in commitments.transfers %}
+            <li><a href="{% url 'assignments:assignment-detail' record.source_assignment_id %}">Transfer · {{ record.get_status_display }}</a></li>
+        {% endfor %}
+        {% for record in commitments.allocations %}
+            <li><a href="{% url 'assignments:allocation-request-detail' record.pk %}">Allocation · {{ record.get_status_display }}</a></li>
+        {% endfor %}
+        {% for record in commitments.bookings %}
+            <li><a href="{% url 'bookings:staff_booking_detail' record.booking.room.floor.building_id record.booking_id %}">Booking · {{ record.booking.get_status_display }}</a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% if occupied %}
+<section class="dms-panel p-3 mb-3">
+    <h2 class="h5">Occupied assignment</h2>
+    {% if occupancy_mismatch %}<p>The occupied building and current authorization differ. Verify the placement and physical stay before arranging a move.</p>{% endif %}
+    <a href="{% url 'assignments:assignment-detail' occupied.pk %}">Review current stay</a>
+</section>
+{% endif %}

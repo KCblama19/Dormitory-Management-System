@@ -228,8 +228,17 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
         is_checked_in = assignment.status == Assignment.Status.CHECKED_IN
         ordinary = is_ordinary_reservation(assignment)
         timely = within_grace(assignment)
+        placement_mismatch = False
+        if (is_checked_in or ordinary) and (
+            AssignmentPolicy.is_global_admin(actor) or AssignmentPolicy.works_in_building(actor, building)
+        ):
+            from apps.profiles.models import StudentBuildingPlacement
+            placement_mismatch = not StudentBuildingPlacement.objects.effective_on(local_date(assignment)).filter(
+                campus_placement__student_id=assignment.student_id, building=building,
+            ).exists()
 
         context.update(
+            placement_mismatch=placement_mismatch,
             campus=building.campus,
             last_check_in_date=_last_check_in_date(assignment),
             can_view_staff_details=AllocationPolicy.can_view_allocation_requests(actor, building),

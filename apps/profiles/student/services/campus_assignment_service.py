@@ -474,6 +474,14 @@ class CampusAssignmentService:
         placement first. This operation never releases a bed or
         modifies a physical accommodation assignment.
         """
+        from apps.assignments.services.commitment_queries import placement_commitments
+
+        if any(records.exists() for records in placement_commitments(assignment.student).values()):
+            raise ConflictError(
+                "Resolve the open housing records on the student's building placements page, "
+                "or use a coordinated transfer from the occupied assignment."
+            )
+
         conflicting_placements = (
             assignment.building_placements
             .filter(

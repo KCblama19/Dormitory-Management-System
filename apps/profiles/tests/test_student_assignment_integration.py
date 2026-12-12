@@ -25,6 +25,8 @@ from apps.assignments.models.allocation_request_member import (
     AllocationRequestMember,
 )
 from apps.assignments.models.assignment import Assignment
+from apps.assignments.services.assignment_service import AssignmentService
+from apps.core.exceptions import ConflictError
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.student_service import StudentService
@@ -697,10 +699,20 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_assignments,
         )
         
+    def assert_reservation_blocks_campus_change(self, operation, **values):
+        existing = self.get_student_accommodation_snapshot()
+        campus = self.student.current_campus_assignment
+        with self.assertRaisesMessage(ConflictError, "Resolve the open housing records"):
+            operation(**values)
+        self.assertEqual(self.get_student_accommodation_snapshot(), existing)
+        self.assertEqual(self.student.current_campus_assignment, campus)
+        AssignmentService.cancel_reservation(
+            actor=self.admin, assignment=self.reservation, reason="Explicit resolution before campus decision",
+        )
+
     def test_academic_campus_transfer_preserves_accommodation(self):
         """
-        Academic campus transfer changes institutional placement,
-        not an existing dormitory reservation or bed assignment.
+        Academic campus transfer preserves housing records after explicit resolution.
         """
         enrollment, source = (
             self.prepare_student_academic_context()
@@ -716,6 +728,14 @@ class StudentAssignmentIntegrationTests(TestCase):
             country="CN",
             timezone="Asia/Shanghai",
         )
+
+        values = dict(
+            actor=self.admin, student=self.student, new_campus=destination_campus,
+            academic_year=source.academic_year, start_date=source.start_date + timedelta(days=30),
+            reason="Academic campus relocation", expected_assignment_id=source.pk,
+            expected_updated_at=source.updated_at,
+        )
+        self.assert_reservation_blocks_campus_change(CampusAssignmentService.transfer_student, **values)
 
         original_assignments = (
             self.get_student_accommodation_snapshot()
@@ -734,16 +754,7 @@ class StudentAssignmentIntegrationTests(TestCase):
             .get()
         )
 
-        destination = CampusAssignmentService.transfer_student(
-            actor=self.admin,
-            student=self.student,
-            new_campus=destination_campus,
-            academic_year=source.academic_year,
-            start_date=source.start_date + timedelta(days=30),
-            reason="Academic campus relocation",
-            expected_assignment_id=source.pk,
-            expected_updated_at=source.updated_at,
-        )
+        destination = CampusAssignmentService.transfer_student(**values)
 
         source.refresh_from_db()
         self.student.refresh_from_db()
@@ -792,10 +803,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_eligibility,
         )
 
-        # The original dormitory reservation and bed remain intact.
+        # The cancelled housing record and its original bed remain intact.
         self.assertEqual(
             self.reservation.status,
-            Assignment.Status.RESERVED,
+            Assignment.Status.CANCELLED,
         )
 
         self.assertEqual(
@@ -827,12 +838,17 @@ class StudentAssignmentIntegrationTests(TestCase):
         self,
     ):
         """
-        Ending an academic placement removes the current campus
-        readiness record without terminating existing accommodation.
+        Ending a campus placement requires a separate reservation decision.
         """
         enrollment, placement = (
             self.prepare_student_academic_context()
         )
+
+        values = dict(
+            actor=self.admin, assignment=placement, end_date=placement.start_date + timedelta(days=30),
+            expected_updated_at=placement.updated_at,
+        )
+        self.assert_reservation_blocks_campus_change(CampusAssignmentService.end_assignment, **values)
 
         original_assignments = (
             self.get_student_accommodation_snapshot()
@@ -864,12 +880,7 @@ class StudentAssignmentIntegrationTests(TestCase):
         self.assertTrue(original_readiness["campus"])
         self.assertNotIn("enrollment", original_readiness)
 
-        CampusAssignmentService.end_assignment(
-            actor=self.admin,
-            assignment=placement,
-            end_date=placement.start_date + timedelta(days=30),
-            expected_updated_at=placement.updated_at,
-        )
+        CampusAssignmentService.end_assignment(**values)
 
         placement.refresh_from_db()
         enrollment.refresh_from_db()
@@ -922,10 +933,10 @@ class StudentAssignmentIntegrationTests(TestCase):
             original_account_active,
         )
 
-        # Existing accommodation commitments remain untouched.
+        # The campus decision preserves the previously cancelled housing record.
         self.assertEqual(
             self.reservation.status,
-            Assignment.Status.RESERVED,
+            Assignment.Status.CANCELLED,
         )
 
         self.assertEqual(

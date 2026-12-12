@@ -19,7 +19,7 @@
     </header>
     {% if state_error %}<p class="alert alert-warning" role="alert">{{ state_error }}</p>{% endif %}
 
-    {% if destination_rooms %}
+    {% if show_destination_filters %}
         <form method="get" class="dms-panel dms-filter-bar mb-3" data-enhanced-select aria-label="Filter compatible destinations">
             <div class="dms-form-field">
                 <label for="destination-room">Filter destinations by room</label>
@@ -32,7 +32,11 @@
                     {% endfor %}
                 </select>
             </div>
-            <button class="btn btn-outline-secondary" type="submit">Filter rooms</button>
+            <div class="dms-form-field">
+                <label for="transfer-inventory-date">Planned move date</label>
+                <input id="transfer-inventory-date" class="form-control" type="date" name="requested_move_date" value="{{ destination_date|date:'Y-m-d' }}">
+            </div>
+            <button class="btn btn-outline-secondary" type="submit">Load destinations</button>
         </form>
     {% endif %}
 

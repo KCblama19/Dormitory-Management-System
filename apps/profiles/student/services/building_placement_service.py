@@ -53,18 +53,19 @@ class BuildingPlacementService:
             raise ConflictError("Reload the building placement before changing it.")
         if end_date <= placement.start_date or not reason.strip() or len(reason.strip()) > 255:
             raise ValidationError("Enter a reason and an end date after the placement start.")
-        from apps.assignments.models import AllocationRequestMember, Assignment, TransferRequest
-        from apps.assignments.services.commitment_queries import active_housing_assignments
-        from apps.bookings.models.booking_models import BookingParticipant
+        from apps.assignments.services.commitment_queries import placement_commitments
 
-        if (
-            active_housing_assignments().filter(student=student, status=Assignment.Status.RESERVED).exists()
-            or TransferRequest.objects.filter(source_assignment__student=student, status__in=TransferRequest.OPEN_STATUSES).exists()
-            or AllocationRequestMember.objects.unresolved().filter(student=student).exists()
-            or BookingParticipant.objects.filter(student=student, booking__closed_at__isnull=True).exists()
-        ):
-            raise ConflictError("Resolve the student's open housing commitments before ending building placement.")
-        placement.end_date, placement.ended_by, placement.end_reason = end_date, actor, reason.strip()
+        if any(records.exists() for records in placement_commitments(student).values()):
+            raise ConflictError(
+                "Resolve the open housing records below before ending building placement, "
+                "or use a coordinated transfer from the occupied assignment."
+            )
+        return BuildingPlacementService._close(placement, actor, end_date, reason)
+
+    @staticmethod
+    def _close(placement, actor, day, reason):
+        """Persist the close of a locked, validated authorization."""
+        placement.end_date, placement.ended_by, placement.end_reason = day, actor, reason.strip()
         placement.save(update_fields=["end_date", "ended_by", "end_reason", "updated_at"])
         return placement
 

@@ -5,6 +5,7 @@
     <h1 class="dms-page-title">Building placements</h1>
     <a href="{% url 'profiles:student-detail' student.pk %}">{{ student.full_name }} · {{ student.student_id }}</a>
 </header>
+{% include 'profiles/students/includes/placement_commitments.html' %}
 <form method="post" class="dms-panel p-3 mb-4">
     {% csrf_token %}
     {% include "includes/form_errors.html" with form=form only %}

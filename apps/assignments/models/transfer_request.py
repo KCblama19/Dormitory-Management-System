@@ -103,6 +103,12 @@ class TransferRequest(TimeStampModel):
         ),
     )
 
+    placement_plan = models.JSONField(default=dict, blank=True, editable=False)
+    placement_academic_year = models.ForeignKey(
+        "profiles.AcademicYear", on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name="+",
+    )
+
     approved_move_date = models.DateField(
         null=True,
         blank=True,

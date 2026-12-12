@@ -11,6 +11,7 @@ from apps.accommodations.models import Bed, Building
 from apps.assignments.models import AllocationRequest
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.models import AcademicYear
 
 
 class AllocationScheduleForm(StyledFormMixin, forms.Form):
@@ -279,10 +280,25 @@ class TransferRequestForm(OperationForm):
         required=False,
     )
 
-    def __init__(self, *args, destination_beds, require_move_date=False, **kwargs):
+    authorize_placement = forms.BooleanField(
+        label="Authorize the required institutional placement change at physical completion",
+        required=False,
+        help_text="For a move outside the authorized building, enter the institutional reason above.",
+    )
+    placement_academic_year = forms.ModelChoiceField(
+        label="Destination campus academic year",
+        queryset=AcademicYear.objects.filter(is_active=True).order_by("-start_date", "pk"),
+        required=False,
+        help_text="Required when the move creates a new campus placement.",
+    )
+
+    def __init__(self, *args, destination_beds, require_move_date=False, can_authorize=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["destination_bed"].queryset = destination_beds
         self.fields["requested_move_date"].required = require_move_date
+        if not can_authorize:
+            del self.fields["authorize_placement"]
+            del self.fields["placement_academic_year"]
 
 
 class TransferDecisionForm(OperationForm):

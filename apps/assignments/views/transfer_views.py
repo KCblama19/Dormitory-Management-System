@@ -1,4 +1,6 @@
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.utils.dateparse import parse_date
+from django.utils.functional import cached_property
 
 from apps.assignments.lifecycle import eligible_for_arrival, transfer_action_state
 from apps.assignments.forms import (
@@ -48,14 +50,33 @@ class TransferRequestView(AssignmentActionView):
             return "This assignment already has an open transfer."
         return ""
 
+    @cached_property
+    def destination_date(self):
+        raw = (
+            self.request.POST.get("requested_move_date", "") if self.request.method == "POST"
+            else self.request.GET.get("requested_move_date", "")
+        )
+        try:
+            return parse_date(raw)
+        except ValueError:
+            return None
+
+    @cached_property
+    def destination_beds(self):
+        return transfer_destination_beds(self.request.user, self.assignment, self.destination_date)
+
+    def get_initial(self):
+        return {**super().get_initial(), "requested_move_date": self.destination_date}
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        beds = transfer_destination_beds(self.request.user, self.assignment)
+        beds = self.destination_beds
         room = self.request.GET.get("destination_room", "")
         if room.isascii() and room.isdecimal() and len(room) <= 18:
             beds = beds.filter(room_id=int(room))
         kwargs["destination_beds"] = beds
         kwargs["require_move_date"] = TransferPolicy.is_student_account(self.request.user)
+        kwargs["can_authorize"] = TransferPolicy.is_global_admin(self.request.user)
         return kwargs
 
     def get_context_data(self, **kwargs):
@@ -63,8 +84,10 @@ class TransferRequestView(AssignmentActionView):
         context["transfer_operation"] = True
         if not kwargs.get("state_error"):
             rooms = {}
-            for bed in transfer_destination_beds(self.request.user, self.assignment):
+            for bed in self.destination_beds:
                 rooms.setdefault(bed.room_id, bed.room)
+            context["show_destination_filters"] = True
+            context["destination_date"] = self.destination_date
             context["destination_rooms"] = rooms.values()
             context["selected_room"] = self.request.GET.get("destination_room", "")
             context["selected_destination"] = getattr(context["form"], "cleaned_data", {}).get("destination_bed")
@@ -125,6 +148,9 @@ class TransferDecisionView(TransferWorkflowView):
     success_message = "Transfer decision recorded."
     description = "Approval reserves the destination while the current bed remains occupied. Rejection closes the request."
     action_policy = staticmethod(TransferPolicy.can_approve_transfer)
+
+    def get_initial(self):
+        return {**super().get_initial(), "approved_move_date": self.workflow_request.requested_move_date}
 
     def form_valid(self, form):
         if form.cleaned_data["approve"]:
