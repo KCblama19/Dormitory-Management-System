@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from io import BytesIO, StringIO
 from threading import Barrier
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -202,9 +203,9 @@ class ProfileImportWorkflowTests(TestCase):
         [receipt] = list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
         secret = receipt["temporary_password"]
         envelope = ImportCredential.objects.get(row__batch=batch)
-        self.assertNotIn(secret.encode(), bytes(envelope.ciphertext))
-        self.assertNotIn(secret, str(envelope.row.plan_data))
-        self.assertNotIn(secret, str(envelope.row.input_data))
+        self.assertFalse(secret.encode() in bytes(envelope.ciphertext))
+        self.assertFalse(secret in str(envelope.row.plan_data))
+        self.assertFalse(secret in str(envelope.row.input_data))
         self.assertEqual(ImportCredentialDownload.objects.get(batch=batch).count, 1)
         return receipt["institutional_id"], secret
 
@@ -224,6 +225,45 @@ class ProfileImportWorkflowTests(TestCase):
         self.assert_claim_and_login(identifier, secret)
         url = reverse("profiles:import-credentials", args=[batch.pk])
         self.assertEqual(self.client.post(url, {"password": ADMIN_PASSWORD}).status_code, 409)
+
+    def test_similar_student_and_staff_ids_receive_separate_import_credentials(self):
+        student_csv = (
+            b"student_id,first_name,last_name,date_of_birth,gender,nationality\n"
+            b"STU906,Test,Student,2004-01-01,M,GH\n"
+        )
+        staff_csv = (
+            b"staff_id,first_name,last_name,date_of_birth,gender\n"
+            b"STF906,Test,Employee,2003-01-01,M\n"
+        )
+        receipts = []
+        for kind, content, fields, defaults in (
+            ("students", student_csv, "student_id first_name last_name date_of_birth gender nationality", {}),
+            ("staff", staff_csv, "staff_id first_name last_name date_of_birth gender", {"building_id": self.building.pk}),
+        ):
+            batch, detail = self.stage_web(
+                kind, "fictional.csv", content, {name: name for name in fields.split()}, defaults=defaults,
+            )
+            receipts.append(self.run_receipt(batch, detail))
+
+        (student_id, student_secret), (staff_id, staff_secret) = receipts
+        self.assertEqual((student_id, staff_id), ("STU906", "STF906"))
+        student = Student.objects.get(student_id=student_id).user
+        staff = Staff.objects.get(staff_id=staff_id).user
+        self.assertTrue(student.date_of_birth == date(2004, 1, 1))
+        self.assertTrue(staff.date_of_birth == date(2003, 1, 1))
+        self.assertTrue(student.check_password(student_secret))
+        self.assertTrue(staff.check_password(staff_secret))
+        claim = reverse("accounts:verify-credentials")
+        for identifier, wrong_secret in ((student_id, staff_secret), (staff_id, student_secret)):
+            recipient = Client()
+            response = recipient.post(claim, {"identifier": identifier, "temp_password": wrong_secret})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(b"Invalid institutional ID or temporary password." in response.content)
+            self.assertNotIn("claim_user_id", recipient.session)
+        for account in (student, staff):
+            current = User.objects.get(pk=account.pk)
+            self.assertFalse(current.is_claimed)
+            self.assertTrue(current.password == account.password)
 
     def test_staff_xlsx_explicit_worksheet_and_building_default_then_claim(self):
         workbook = Workbook()
@@ -463,6 +503,7 @@ class ProfileImportWorkflowTests(TestCase):
         manager_client.force_login(manager)
 
         now = timezone.now()
+        today = timezone.localdate(now, ZoneInfo(self.campus.timezone))
         period = create_booking_period(
             actor=self.admin, building_id=self.building.pk, name="Fictional intake",
             academic_year=self.year, opens_at=now - timedelta(hours=1),
@@ -487,7 +528,7 @@ class ProfileImportWorkflowTests(TestCase):
         def checkout(client, reviewer, occupied):
             detail = allocation_url("assignment-detail", occupied.pk)
             self.assertRedirects(client.post(allocation_url("checkout-request", occupied.pk), {
-                "requested_checkout_date": self.today, "reason": "Fictional departure",
+                "requested_checkout_date": today, "reason": "Fictional departure",
             }), detail)
             request = occupied.checkout_requests.get()
             self.assertRedirects(reviewer.post(allocation_url("checkout-decide", occupied.pk, request.pk), {
@@ -507,14 +548,14 @@ class ProfileImportWorkflowTests(TestCase):
                 content = (
                     f"{','.join(fields)}\n"
                     f"{identifier},Fictional,,Boarder,2004-01-01,M,GH,,MAIN,Dormitory A,"
-                    f"{self.today - timedelta(days=2)}\n"
+                    f"{today - timedelta(days=2)}\n"
                 ).encode()
                 batch, detail = self.stage_web(
                     "students", "fictional-accommodation.csv", content, {field: field for field in fields},
                     defaults={
                         "purpose": ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
                         "university_context": self.campus.university_id,
-                        "expected_check_in": self.today,
+                        "expected_check_in": today,
                     },
                 )
                 delivered_id, secret = self.run_receipt(batch, detail)
@@ -539,7 +580,7 @@ class ProfileImportWorkflowTests(TestCase):
 
                 self.assertEqual(source_client.post(allocation_url("allocation-new"), {
                     "building_id": self.building.pk, "method": "AUTOMATIC", "students": [student.pk],
-                    "expected_check_in": self.today, "check_in_deadline": self.today,
+                    "expected_check_in": today, "check_in_deadline": today,
                     "grace_period_days": 2, "action": "reserve",
                 }).status_code, 302)
                 allocated = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
@@ -549,13 +590,13 @@ class ProfileImportWorkflowTests(TestCase):
                 checkout(client, manager_client, allocated)
 
                 self.assertEqual(client.post(reverse("bookings:student_booking_create"), {
-                    "room_id": source_room.pk, "period_id": period.pk, "planned_check_in": self.today,
+                    "room_id": source_room.pk, "period_id": period.pk, "planned_check_in": today,
                     f"bed_{student.pk}": exact_bed.pk,
                 }).status_code, 302)
                 booking = BookingRequest.objects.get(applicant=student)
                 self.assertEqual(BookingHold.objects.get(participant__booking=booking).bed_id, exact_bed.pk)
                 BookingService.approve_solo(
-                    actor=manager, booking_id=booking.pk, check_in_deadline=self.today,
+                    actor=manager, booking_id=booking.pk, check_in_deadline=today,
                 )
                 reserved = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
                 self.assertEqual(reserved.bed_id, exact_bed.pk)
@@ -582,9 +623,9 @@ class ProfileImportWorkflowTests(TestCase):
                 self.assertEqual(reserved.status, Assignment.Status.CHECKED_IN)
                 transfer = TransferService.request_transfer(
                     actor=self.admin, source_assignment=reserved, destination_bed=move_bed,
-                    reason="Fictional campus move", requested_move_date=self.today, authorize_placement=True,
+                    reason="Fictional campus move", requested_move_date=today, authorize_placement=True,
                 )
-                TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.today)
+                TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=today)
                 reserved.refresh_from_db()
                 self.assertEqual(reserved.status, Assignment.Status.CHECKED_IN)
                 self.assertEqual(student.current_campus_assignment.campus, self.campus)

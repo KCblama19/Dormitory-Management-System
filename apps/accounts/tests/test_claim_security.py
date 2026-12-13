@@ -1,13 +1,21 @@
 """Regression tests for institutional account claiming security."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from threading import Barrier
 
-from django.test import TestCase
+from django.db import connections
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.services.claim_service import ClaimService
+from apps.accounts.utils.credentials import generate_temporary_password
+from apps.core.exceptions import ConflictError
+from apps.core.models.gender_model import Gender
+from apps.profiles.provisioning.credential_service import CredentialReissueService
+from apps.profiles.provisioning.service import IdentityProvisioningService
 
 
 class ClaimSecurityTests(TestCase):
@@ -199,3 +207,53 @@ class ClaimSecurityTests(TestCase):
                     "no-store",
                     response.headers.get("Cache-Control", ""),
                 )
+
+
+@skipUnlessDBFeature("has_select_for_update")
+class ClaimReissueConcurrencyTests(TransactionTestCase):
+    def test_activation_and_reissue_cannot_both_commit_against_the_same_credential(self):
+        admin = User.objects.create_superuser(
+            email="claim-race@example.test", password=generate_temporary_password(),
+        )
+        gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        issued = IdentityProvisioningService.provision_student(
+            actor=admin, student_id="STU909", first_name="Fictional", last_name="Student",
+            gender=gender, nationality="LR", date_of_birth=date(2004, 1, 1),
+        )
+        account = issued.account
+        profile = issued.profile
+        auth_hash = account.get_session_auth_hash()
+        token = CredentialReissueService.confirmation_token(profile=profile, account=account)
+        permanent = f"Housing-{generate_temporary_password()}4!"
+        ready = Barrier(2)
+
+        def activate():
+            try:
+                ready.wait(timeout=10)
+                return ClaimService.update_user_password(
+                    user=account, new_password=permanent, expected_auth_hash=auth_hash,
+                )
+            finally:
+                connections.close_all()
+
+        def reissue():
+            try:
+                ready.wait(timeout=10)
+                return CredentialReissueService.reissue(actor=admin, profile=profile, expected_token=token)
+            except ConflictError:
+                return None
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            activation_future = workers.submit(activate)
+            reissue_future = workers.submit(reissue)
+            activation = activation_future.result(timeout=15)
+            replacement = reissue_future.result(timeout=15)
+
+        self.assertEqual(sum(result is not None for result in (activation, replacement)), 1)
+        account.refresh_from_db()
+        self.assertFalse(account.check_password(issued.temporary_password))
+        self.assertEqual(account.is_claimed, activation is not None)
+        expected = permanent if activation is not None else replacement.temporary_password
+        self.assertTrue(account.check_password(expected))
