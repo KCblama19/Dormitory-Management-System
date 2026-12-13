@@ -894,6 +894,45 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertContains(self.client.post(stale, {"approve": "approve"}), "can no longer be extended")
         self.assertRedirects(self.client.post(stale, {"approve": "reject"}), detail)
 
+    def test_reservation_cancellation_releases_only_the_target_bed(self):
+        reservation = self.reserve()
+        other = make_student(
+            "OTHERRES", self.building.campus, self.year, building=self.building, actor=self.admin,
+        )
+        unrelated = self.reserve(other)
+        unrelated_state = Assignment.objects.values().get(pk=unrelated.pk)
+        placement = self.student.current_campus_assignment
+        campus_state = self.student.campus_assignments.values().get(pk=placement.pk)
+        building_state = list(placement.building_placements.values())
+        auth_fields = ("is_active", "is_claimed", "accountStatus", "session_version")
+        account = User.objects.values(*auth_fields).get(pk=self.student.user_id)
+        url = allocation_url("reservation-cancel", reservation.pk)
+        detail = allocation_url("assignment-detail", reservation.pk)
+        data = {"reason": "Fictional cancellation"}
+        self.assertFalse(self.room.available_beds.filter(pk=reservation.bed_id).exists())
+
+        self.client.force_login(other.user)
+        self.assertIn(self.client.get(url).status_code, (403, 404))
+        self.assertIn(self.client.post(url, data).status_code, (403, 404))
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.RESERVED)
+
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(url), "Cancel reservation")
+        self.assertRedirects(self.client.post(url, data), detail)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.CANCELLED)
+        self.assertEqual(reservation.cancelled_by_id, self.manager.pk)
+        self.assertIsNotNone(reservation.cancelled_at)
+        self.assertEqual(reservation.cancellation_reason, data["reason"])
+        self.assertIsNotNone(reservation.allocation_member_id)
+        self.assertTrue(self.room.available_beds.filter(pk=reservation.bed_id).exists())
+        self.assertFalse(self.room.available_beds.filter(pk=unrelated.bed_id).exists())
+        self.assertEqual(Assignment.objects.values().get(pk=unrelated.pk), unrelated_state)
+        self.assertEqual(self.student.campus_assignments.values().get(pk=placement.pk), campus_state)
+        self.assertEqual(list(placement.building_placements.values()), building_state)
+        self.assertEqual(User.objects.values(*auth_fields).get(pk=self.student.user_id), account)
+
     def test_checkout_requires_confirmation_and_open_transfers_block_departure(self):
         source = self.occupied()
         detail = allocation_url("assignment-detail", source.pk)
