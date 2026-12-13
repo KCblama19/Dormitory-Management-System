@@ -44,6 +44,10 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
                 hierarchy_choice_labels(field)
                 if field.empty_label == "---------":
                     field.empty_label = "No default"
+            elif isinstance(field, forms.ChoiceField):
+                # An optional select needs a blank choice so the browser
+                # does not submit a creation default the user never chose.
+                field.choices = [("", "No default"), *field.choices]
             field.required = False
             self.fields[name] = field
         for field in self.fields.values():

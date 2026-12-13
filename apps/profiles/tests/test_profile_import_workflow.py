@@ -108,6 +108,23 @@ class ProfileImportWorkflowTests(TestCase):
     def setUp(self):
         self.client.force_login(self.admin)
 
+    def test_import_configuration_selects_default_to_no_value(self):
+        for kind, names in (
+            ("students", ("admission_status", "eligibility_status")),
+            ("staff", ("role",)),
+        ):
+            with self.subTest(kind=kind):
+                url = reverse("profiles:import-configure", args=[kind])
+                form = self.client.get(url).context["form"]
+                data = {"operation_mode": ImportBatch.OperationMode.UPDATE_ONLY}
+                if kind == "students":
+                    data["purpose"] = ImportBatch.OnboardingPurpose.IDENTITY_ONLY
+                for name in names:
+                    first_value, _ = form.fields[name].choices[0]
+                    self.assertEqual(first_value, "")
+                    data[name] = first_value
+                self.assertEqual(self.client.post(url, data).status_code, 302)
+
     def stage_web(self, kind, filename, content, mapping, *, sheet=None, defaults=None):
         respond = self.client.post(
             reverse("profiles:import-configure", args=[kind]),
