@@ -50,7 +50,10 @@ FIELD_INSTRUCTIONS = {
         "Required when the reference is otherwise ambiguous."
     ),
     "campus_code": "Existing institutional campus code.",
-    "campus_start_date": "Use YYYY-MM-DD.",
+    "campus": "Existing campus name or code. University context scopes the lookup.",
+    "building": "Existing building name or code within the resolved campus.",
+    "building_id": "Legacy internal building ID. Supply its campus and use one building column.",
+    "campus_start_date": "Effective placement start in YYYY-MM-DD. Blank uses the creation default if set.",
     "campus_arrival_date": (
         "Optional actual arrival timestamp. "
         "Enter as text, such as 2026-09-01T09:30:00. "
@@ -142,10 +145,7 @@ def _xlsx_template(
         for field_name in columns:
             instructions.append([
                 field_name,
-                FIELD_INSTRUCTIONS.get(
-                    field_name,
-                    "",
-                ),
+                FIELD_INSTRUCTIONS[field_name],
             ])
 
         instructions.append([
@@ -174,8 +174,9 @@ def _xlsx_template(
 
         instructions.append([
             "Batch defaults",
-            "Common values may be configured during import. "
-            "Do not invent missing institutional information.",
+            "Explicit row values override creation defaults. Default buildings apply "
+            "only to their own campus. Batch reference mappings may link alternate names "
+            "to existing records. A target check-in date checks readiness only.",
         ])
 
         instructions.freeze_panes = "A2"
@@ -215,6 +216,7 @@ def generate_import_template(
     *,
     kind: str,
     file_format: str = "xlsx",
+    advanced: bool = False,
 ) -> bytes:
     """
     Generate an empty institutional roster template.
@@ -224,7 +226,7 @@ def generate_import_template(
     kind = normalize_kind(kind)
     file_format = file_format.strip().lower()
 
-    columns = template_columns(kind)
+    columns = template_columns(kind, advanced=advanced)
 
     if file_format == "csv":
         return _csv_template(columns)
@@ -244,6 +246,7 @@ def template_filename(
     *,
     kind: str,
     file_format: str,
+    advanced: bool = False,
 ) -> str:
     """Return a controlled filename for a template download."""
     kind = normalize_kind(kind)
@@ -254,4 +257,6 @@ def template_filename(
             "Unsupported import template format."
         )
 
-    return f"dms_{kind}_import_template.{file_format}"
+    template_columns(kind, advanced=advanced)
+    variant = "_advanced" if advanced else ""
+    return f"dms_{kind}{variant}_import_template.{file_format}"

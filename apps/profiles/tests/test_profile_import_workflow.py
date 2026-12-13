@@ -18,9 +18,11 @@ from openpyxl import Workbook
 
 from apps.accounts.models import User
 from apps.accommodations.models import BedConfiguration, Building, Campus
+from apps.assignments.models import Assignment
+from apps.bookings.models import BookingHold, BookingRequest
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
-from apps.profiles.bulk_import.batch_service import ImportBatchService
+from apps.profiles.bulk_import.batch_service import ImportBatchService, configuration_digest
 from apps.profiles.bulk_import.credentials import CredentialKeyError, deliver_credentials
 from apps.profiles.bulk_import.execution import process_next_row
 from apps.profiles.bulk_import.models import (
@@ -372,6 +374,124 @@ class ProfileImportWorkflowTests(TestCase):
         self.assertTrue(StudentBuildingPlacement.objects.filter(
             campus_placement__student__student_id="0000000042", building=self.building, start_date=self.today,
         ).exists())
+
+    def test_accommodation_roster_resolves_two_campuses_without_academics(self):
+        other = Campus.objects.create(
+            university=self.campus.university, name="Yingxi Campus", code="YINGXI",
+            address="University Road", city="Taiyuan", province="Shanxi", country="CN",
+            timezone="Asia/Shanghai",
+        )
+        second = Building.objects.create(
+            campus=other, building_number="1", name=self.building.name, code=self.building.code,
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=1, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        content = (
+            "student_id,first_name,last_name,date_of_birth,gender,nationality,campus,building\n"
+            "0000000042,First,Student,2004-01-01,M,GH,明向校区,Dormitory A\n"
+            "0000000043,Second,Student,2004-01-01,M,GH,YINGXI,DORM-A\n"
+        ).encode()
+        fields = {column: column for column in content.decode().splitlines()[0].split(",")}
+        batch, detail = self.stage_web(
+            "students", "fictional-accommodation.csv", content, fields,
+            defaults={
+                "purpose": ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
+                "expected_check_in": self.today + timedelta(days=1),
+                "campus_start_date": self.today, "campus_id": self.campus.pk,
+                "university_context": self.campus.university_id,
+                "reference_mappings": "明向校区 = MAIN",
+            },
+        )
+        preview = self.client.get(detail)
+        for label in ("Main Campus", "Yingxi Campus", "Dormitory A", "Admission Accepted", "Housing eligibility Eligible"):
+            self.assertContains(preview, label)
+        self.assertEqual(batch.valid_rows, 2)
+        confirm(self.admin, batch)
+        call_command("process_profile_imports", stdout=StringIO())
+        batch.refresh_from_db()
+        self.assertEqual(batch.created_rows, 2)
+        for identifier, building in (("0000000042", self.building), ("0000000043", second)):
+            student = Student.objects.get(student_id=identifier)
+            self.assertFalse(student.user.is_claimed)
+            self.assertEqual(student.admission_status, Student.AdmissionStatus.ACCEPTED)
+            self.assertEqual(student.eligibility_status, Student.EligibilityStatus.ELIGIBLE)
+            placement = StudentAssignCampus.objects.get(student=student)
+            self.assertEqual(placement.campus_id, building.campus_id)
+            self.assertIsNone(placement.academic_year_id)
+            self.assertIsNone(placement.campus_arrival_date)
+            self.assertEqual(placement.building_placements.get().building, building)
+        self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(Assignment.objects.exists())
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertFalse(BookingHold.objects.exists())
+
+    def test_update_only_context_resolves_missing_placement_for_restricted_student(self):
+        account = User.objects.create_student(date_of_birth=date(2004, 1, 1), password="FictionalPassword!")
+        account.accountStatus = User.AccountStatus.SUSPENDED
+        account.save(update_fields=["accountStatus"])
+        student = Student.objects.create(
+            user=account, student_id="0000000042", first_name="Test", last_name="Student",
+            gender=self.gender, nationality="GH", admission_status=Student.AdmissionStatus.PENDING,
+            eligibility_status=Student.EligibilityStatus.SUSPENDED,
+        )
+        roster = (
+            "student_id,campus,building,campus_start_date\n"
+            f"0000000042,MAIN,Dormitory A,{self.today}\n"
+        ).encode()
+        config = {
+            "mode": ImportBatch.OperationMode.UPDATE_ONLY,
+            "reference_config": {"university_id": self.campus.university_id},
+        }
+        batch = stage(self.admin, roster, **config)
+        row = batch.rows.get()
+        self.assertEqual(row.planned_action, "UPDATE", row.validation_errors)
+        self.assertEqual(row.plan_data["academic_plan"]["campus_values"]["building_id"], self.building.pk)
+        confirm(self.admin, batch)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        student.refresh_from_db()
+        self.assertEqual(student.admission_status, Student.AdmissionStatus.PENDING)
+        self.assertEqual(student.eligibility_status, Student.EligibilityStatus.SUSPENDED)
+        self.assertEqual(student.user.accountStatus, User.AccountStatus.SUSPENDED)
+        self.assertEqual(stage(self.admin, roster, **config).rows.get().planned_action, "SKIP")
+
+    def test_student_review_requires_current_configuration_and_reference(self):
+        content = (
+            "student_id,first_name,last_name,date_of_birth,gender,nationality,campus,building,campus_start_date\n"
+            f"0000000042,Test,Student,2004-01-01,M,GH,Campus alias,DORM-A,{self.today}\n"
+        ).encode()
+        config = {"university_id": self.campus.university_id, "campus_aliases": {"campus alias": self.campus.pk}}
+        batch = stage(self.admin, content, reference_config=config)
+        self.assertEqual(batch.valid_rows, 1)
+        ImportBatch.objects.filter(pk=batch.pk).update(reference_config={"university_id": self.campus.university_id})
+        with self.assertRaisesMessage(ConflictError, "batch configuration changed"):
+            confirm(self.admin, batch)
+        ImportBatch.objects.filter(pk=batch.pk).update(reference_config=config)
+        confirm(self.admin, batch)
+        Building.objects.filter(pk=self.building.pk).update(name="Renamed while retaining the code")
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertEqual(batch.rows.get().status, ImportBatchRow.Status.FAILED)
+        self.assertFalse(Student.objects.filter(student_id="0000000042").exists())
+
+    def test_a51_student_preview_requires_revalidation(self):
+        batch = stage(self.admin)
+        ImportBatch.objects.filter(pk=batch.pk).update(reviewed_configuration=configuration_digest(batch, legacy=True))
+        with self.assertRaisesMessage(ConflictError, "batch configuration changed"):
+            confirm(self.admin, batch)
+        refreshed = ImportBatchService.validate_batch(
+            actor=self.admin, batch_id=batch.pk, expected_revision=batch.preview_revision,
+        )
+        confirm(self.admin, refreshed)
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertEqual(batch.rows.get().status, ImportBatchRow.Status.CREATED)
+
+    def test_queued_a51_student_review_finishes_without_provisioning(self):
+        batch = stage(self.admin)
+        confirm(self.admin, batch)
+        ImportBatch.objects.filter(pk=batch.pk).update(reviewed_configuration=configuration_digest(batch, legacy=True))
+        self.assertTrue(process_next_row(batch.pk, self.admin))
+        self.assertFalse(process_next_row(batch.pk, self.admin))
+        self.assertEqual(batch.rows.get().status, ImportBatchRow.Status.FAILED)
+        self.assertFalse(Student.objects.filter(student_id="0000000042").exists())
 
     def test_existing_building_policy_change_rejects_reviewed_row(self):
         account = User.objects.create_student(date_of_birth=date(2004, 1, 1), password="FictionalPassword!")

@@ -3,6 +3,7 @@
 
 from dataclasses import replace
 
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django_countries import countries
 
@@ -18,7 +19,7 @@ class ReferenceResolutionError(ValueError):
 
 
 def _has_value(value) -> bool:
-    return value is not None and value != ""
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))
 
 
 def _code(value, field: str) -> str:
@@ -121,47 +122,172 @@ def _resolve_nationality(value) -> str:
     return matches[0]
 
 
-def _resolve_student_campus(data):
-    campus_code = data.pop("campus_code", None)
+def _by_id(queryset, value, field):
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ReferenceResolutionError(f"{field}: Supply a valid institutional ID.")
+    try:
+        return _get_unique(queryset.filter(pk=value), field)
+    except (ValidationError, ValueError, OverflowError) as exc:
+        raise ReferenceResolutionError(f"{field}: Supply a valid institutional ID.") from exc
+
+
+def validate_reference_config(kind, config):
+    """Validate the stored batch configuration before reading any roster rows."""
+    if not isinstance(config, dict) or set(config) - {"university_id", "campus_aliases", "building_aliases"}:
+        raise ReferenceResolutionError("Invalid batch reference configuration.")
+    if kind == "staff" and config:
+        raise ReferenceResolutionError("Batch reference configuration applies only to student imports.")
+
+    def valid_aliases(aliases):
+        return isinstance(aliases, dict) and all(
+            isinstance(label, str) and label and label == label.strip().casefold()
+            and type(pk) is int and pk > 0
+            for label, pk in aliases.items()
+        )
+
+    buildings = config.get("building_aliases", {})
+    if (
+        not valid_aliases(config.get("campus_aliases", {}))
+        or not isinstance(buildings, dict)
+        or not all(
+            isinstance(key, str) and key.isascii() and key.isdecimal() and valid_aliases(aliases)
+            for key, aliases in buildings.items()
+        )
+    ):
+        raise ReferenceResolutionError("Invalid batch reference mappings.")
+    return get_university_context(config)
+
+
+def get_university_context(reference_config):
+    value = reference_config.get("university_id")
+    if value is None:
+        return None
+    university = _by_id(University.objects.all(), value, "university_context")
+    if not university.is_active:
+        raise ReferenceResolutionError("university_context: The selected university is inactive.")
+    return university
+
+
+def _student_reference(data, fields, queryset, aliases, *, default=None):
+    supplied = [field for field in fields if _has_value(data.get(field))]
+    if len(supplied) > 1:
+        raise ReferenceResolutionError(
+            f"{fields[0]}: Supply a name/code or legacy ID, not both. Use one reference column."
+        )
+
+    if supplied:
+        field = supplied[0]
+        value = data[field]
+    elif default is not None:
+        field = fields[-1]
+        value = default
+    else:
+        return None
+
+    if field.endswith("_id"):
+        return _by_id(queryset, value, field)
+
+    text = _code(value, field)
+    alias_id = aliases.get(text.casefold())
+    if alias_id is not None:
+        return _by_id(queryset, alias_id, field)
+
+    match = Q(code__iexact=text)
+    if not field.endswith("_code"):
+        match |= Q(name__iexact=text)
+    return _get_unique(queryset.filter(match), field)
+
+
+CAMPUS_REFERENCE_FIELDS = ("campus", "campus_code", "campus_id")
+BUILDING_REFERENCE_FIELDS = ("building", "building_code", "building_id")
+
+
+def _resolve_student_placement(data, reference_config, default_building, *, require_building=False):
+    university = get_university_context(reference_config)
     university_code = data.pop("university_code", None)
+    if _has_value(university_code):
+        code = _code(university_code, "university_code")
+        explicit = _get_unique(University.objects.filter(code__iexact=code), "university_code")
+        if university and explicit.pk != university.pk:
+            raise ReferenceResolutionError("university_code: The row conflicts with the selected university context.")
+        if not explicit.is_active:
+            raise ReferenceResolutionError("university_code: The selected university is inactive.")
+        university = explicit
 
-    if not _has_value(campus_code):
+    campuses = Campus.objects.select_related("university")
+    if university:
+        campuses = campuses.filter(university=university)
+    campus = _student_reference(
+        data, CAMPUS_REFERENCE_FIELDS, campuses, reference_config.get("campus_aliases", {}),
+    )
+    has_building = any(_has_value(data.get(field)) for field in BUILDING_REFERENCE_FIELDS)
+
+    if campus is None:
+        if has_building or (require_building and default_building is not None):
+            raise ReferenceResolutionError("building: Supply a row campus or select a default campus.")
         if _has_value(university_code):
-            raise ReferenceResolutionError(
-                "university_code: Supply a campus code "
-                "with the university scope."
-            )
-
+            raise ReferenceResolutionError("university_code: Supply a campus with the row university code.")
         return
 
-    if _has_value(data.get("campus_id")):
-        raise ReferenceResolutionError(
-            "campus_code: Supply a campus code or campus ID, "
-            "not both."
-        )
-
-    queryset = Campus.objects.filter(
-        code=_code(campus_code, "campus_code"),
-    ).select_related("university")
-
-    if _has_value(university_code):
-        university = _resolve_university(university_code)
-
-        queryset = queryset.filter(
-            university=university,
-        )
-
-    campus = _get_unique(
-        queryset,
-        "campus_code",
-    )
-
     if not campus.is_active or not campus.university.is_active:
-        raise ReferenceResolutionError(
-            "campus_code: The campus or its university is inactive."
-        )
+        raise ReferenceResolutionError("campus: The campus or its university is inactive.")
 
+    buildings = Building.objects.filter(campus=campus)
+    if default_building is not None and not has_building and not buildings.filter(pk=default_building).exists():
+        if require_building:
+            raise ReferenceResolutionError(
+                "building: The default building belongs to another campus. Supply a building on this row."
+            )
+        default_building = None
+    try:
+        building = _student_reference(
+            data, BUILDING_REFERENCE_FIELDS, buildings,
+            reference_config.get("building_aliases", {}).get(str(campus.pk), {}),
+            default=default_building,
+        )
+    except ReferenceResolutionError as exc:
+        raise ReferenceResolutionError(f"{exc} Choose a building within the resolved campus.") from exc
+
+    if building and not building.is_active:
+        raise ReferenceResolutionError("building: The building is inactive.")
+
+    for field in CAMPUS_REFERENCE_FIELDS + BUILDING_REFERENCE_FIELDS:
+        data.pop(field, None)
     data["campus_id"] = campus.pk
+    if building:
+        data["building_id"] = building.pk
+
+
+def parse_reference_mappings(text, university_id):
+    """Bind batch-local source labels to the records named by the administrator."""
+    config = {"university_id": university_id} if university_id is not None else {}
+    campus_aliases = {}
+    building_aliases = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        source, separator, target = (part.strip() for part in line.partition("="))
+        campus, scope, label = (part.strip() for part in source.partition("|"))
+        if not separator or not campus or not target or (scope and not label):
+            raise ReferenceResolutionError(f"Line {number}: Enter a source label and target separated by =.")
+
+        values = {"campus": campus, "building": target} if scope else {"campus": target}
+        _resolve_student_placement(values, config, None)
+        if scope:
+            aliases = building_aliases.setdefault(str(values["campus_id"]), {})
+            key, pk = label.casefold(), values["building_id"]
+        else:
+            aliases = campus_aliases
+            key, pk = campus.casefold(), values["campus_id"]
+        if key in aliases:
+            raise ReferenceResolutionError(f"Line {number}: Each source label can be mapped only once per scope.")
+        aliases[key] = pk
+
+    if campus_aliases:
+        config["campus_aliases"] = campus_aliases
+    if building_aliases:
+        config["building_aliases"] = building_aliases
+    return config
 
 
 def _resolve_staff_building(data):
@@ -232,6 +358,10 @@ def _resolve_staff_building(data):
 def resolve_row_references(
     kind: str,
     row: ImportRow,
+    *,
+    reference_config=None,
+    default_building=None,
+    require_building=False,
 ) -> ImportRow:
     """
     Convert supported institutional codes into legacy form inputs.
@@ -275,7 +405,9 @@ def resolve_row_references(
                 errors.append(str(exc))
 
         try:
-            _resolve_student_campus(data)
+            _resolve_student_placement(
+                data, reference_config or {}, default_building, require_building=require_building,
+            )
 
         except ReferenceResolutionError as exc:
             errors.append(str(exc))

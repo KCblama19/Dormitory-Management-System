@@ -11,6 +11,8 @@ from apps.profiles.bulk_import.forms import (
     StaffImportRowForm,
     StudentImportRowForm,
 )
+from apps.profiles.bulk_import.models import ImportBatch
+from apps.profiles.bulk_import.references import CAMPUS_REFERENCE_FIELDS
 from apps.profiles.bulk_import.schema import normalize_kind
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.student.models.student_models import Student
@@ -25,6 +27,7 @@ STUDENT_DEFAULT_FIELDS = frozenset({
     "enrollment_start_date",
     "expected_graduation_date",
     "campus_id",
+    "building_id",
     "campus_start_date",
 })
 
@@ -208,6 +211,8 @@ def apply_creation_defaults(
     kind: str,
     values: Mapping,
     defaults: Mapping,
+    *,
+    purpose=ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
 ) -> dict:
     """
     Return creation inputs with missing common values populated.
@@ -243,8 +248,6 @@ def apply_creation_defaults(
 
         return data
 
-    # Admission and housing approval are separate institutional
-    # decisions. Preserve the existing pending system defaults.
     _fill_missing(data, defaults, "admission_status")
     _fill_missing(data, defaults, "eligibility_status")
 
@@ -255,24 +258,15 @@ def apply_creation_defaults(
 
     if is_blank(data.get("eligibility_status")):
         data["eligibility_status"] = (
-            Student.EligibilityStatus.PENDING
+            Student.EligibilityStatus.ELIGIBLE
+            if purpose == ImportBatch.OnboardingPurpose.ACCOMMODATION_READY
+            else Student.EligibilityStatus.PENDING
         )
 
     _fill_missing(data, defaults, "program_code")
 
-    if not _has_explicit_reference(
-        data,
-        (
-            "campus_id",
-            "campus_code",
-            "university_code",
-        ),
-    ):
-        _fill_missing(
-            data,
-            defaults,
-            "campus_id",
-        )
+    if not _has_explicit_reference(data, CAMPUS_REFERENCE_FIELDS):
+        _fill_missing(data, defaults, "campus_id")
 
     has_program = not is_blank(
         data.get("program_code")
@@ -280,7 +274,7 @@ def apply_creation_defaults(
 
     has_campus = _has_explicit_reference(
         data,
-        ("campus_id", "campus_code"),
+        CAMPUS_REFERENCE_FIELDS,
     )
 
     # Academic defaults should not accidentally introduce

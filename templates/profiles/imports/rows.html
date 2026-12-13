@@ -27,6 +27,12 @@
                                     {{ row.institutional_id|default:"Unavailable" }}
                                 {% endif %}
                             </p>
+                            {% if row.resolved_campus %}
+                                <p class="mb-1">{{ row.resolved_campus }}{% if row.resolved_building %} · {{ row.resolved_building }}{% endif %}</p>
+                            {% endif %}
+                            {% if row.admission_label and row.eligibility_label %}
+                                <p class="mb-1 small text-muted">Admission {{ row.admission_label }} · Housing eligibility {{ row.eligibility_label }}</p>
+                            {% endif %}
                             {% if row.result_message %}
                                 <p class="mb-1">{{ row.result_message }}</p>
                             {% endif %}

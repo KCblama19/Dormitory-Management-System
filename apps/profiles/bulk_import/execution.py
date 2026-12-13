@@ -57,7 +57,7 @@ def _lock_references(reviewed):
                         state.get("source_year"), readiness.get("academic_year"))),
         (Program, (values.get("program_code"), state.get("program"))),
         (University, (create.get("university"), state.get("university"),
-                      readiness.get("university"))),
+                      readiness.get("university"), reviewed.get("reference_context"))),
         (Campus, (create.get("campus"), state.get("campus"), readiness.get("campus"))),
         (Building, (values.get("building_id"), state.get("building"), readiness.get("building"))),
         (Gender, (values.get("gender_id"), readiness.get("gender"), gender_change)),
@@ -97,6 +97,7 @@ def _execute_row(actor, batch, row):
         "kind": kind,
         "rows": [source],
         "defaults": batch.batch_defaults,
+        "reference_config": batch.reference_config,
         "purpose": batch.onboarding_purpose,
         "expected_check_in": batch.expected_check_in,
     }
@@ -133,6 +134,7 @@ def _execute_row(actor, batch, row):
             academic_source = ImportRow(row.row_number, current.academic_plan.source_values)
             academic, data, progression = _build_academic_plan(
                 academic_source, profile, account, profile_changes=current.profile_plan.changes,
+                reference_config=batch.reference_config,
             )
             if academic != current.academic_plan:
                 raise ConflictError("Academic data changed after preview.")
@@ -172,12 +174,17 @@ def process_next_row(batch_id, actor):
     batch = ImportBatchService._lock_owned_batch(actor=fresh_actor, batch_id=batch_id)
     if batch.status not in ACTIVE_BATCHES:
         return False
+    legacy_review = (
+        batch.kind == ImportBatch.Kind.STUDENTS
+        and not batch.reference_config
+        and batch.reviewed_configuration == configuration_digest(batch, legacy=True)
+    )
     if (
         batch.confirmed_by_id != fresh_actor.pk
         or not batch.confirmed_at
         or batch.confirmed_revision != batch.preview_revision
         or batch.schema_version != 1
-        or batch.reviewed_configuration != configuration_digest(batch)
+        or (not legacy_review and batch.reviewed_configuration != configuration_digest(batch))
         or (batch.invalid_rows and not batch.partial_approved)
     ):
         raise RuntimeError("Import confirmation is inconsistent. Review the batch before retrying.")
@@ -206,6 +213,8 @@ def process_next_row(batch_id, actor):
 
     try:
         with transaction.atomic():
+            if legacy_review:
+                raise ConflictError("Create a new preview for this student import.")
             row.status, profile = _execute_row(fresh_actor, batch, row)
     except PermissionDenied:
         raise

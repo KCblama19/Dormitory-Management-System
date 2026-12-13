@@ -258,6 +258,7 @@ def _prepare_row(
     purpose: str,
     expected_check_in: date | None,
     duplicate_identifiers: set[str],
+    reference_config: dict | None,
 ) -> PreparedCreationRow:
     """Prepare one creation candidate without modifying the database."""
     identity_field = (
@@ -302,6 +303,7 @@ def _prepare_row(
         kind,
         row.values,
         defaults,
+        purpose=purpose,
     )
 
     errors = _validate_source_types(
@@ -323,6 +325,9 @@ def _prepare_row(
             number=row.number,
             values=effective_values,
         ),
+        reference_config=reference_config,
+        default_building=defaults.get("building_id") if kind == "students" else None,
+        require_building=purpose == ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
     )
 
     if resolved.error:
@@ -421,6 +426,7 @@ def prepare_creation_rows(
     defaults: dict | None = None,
     purpose: str = ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
     expected_check_in: date | None = None,
+    reference_config: dict | None = None,
 ) -> list[PreparedCreationRow]:
     """
     Validate proposed new institutional profiles without provisioning.
@@ -510,6 +516,7 @@ def prepare_creation_rows(
             purpose=purpose,
             expected_check_in=expected_check_in,
             duplicate_identifiers=duplicates,
+            reference_config=reference_config,
         )
         for row in rows
     ]

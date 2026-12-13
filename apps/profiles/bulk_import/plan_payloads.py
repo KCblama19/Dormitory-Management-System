@@ -160,7 +160,7 @@ def serialize_reviewed_plan(
             "The import preview revision is invalid."
         )
 
-    return {
+    payload = {
         "schema_version": PLAN_SCHEMA_VERSION,
         "revision": revision,
         "row_number": plan.number,
@@ -190,6 +190,9 @@ def serialize_reviewed_plan(
         "credential_expected": plan.credential_expected,
         "warnings": _json_value(plan.warnings),
     }
+    if plan.reference_context is not None:
+        payload["reference_context"] = _json_value(plan.reference_context)
+    return payload
 
 
 @sensitive_variables()

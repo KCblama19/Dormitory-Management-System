@@ -38,6 +38,7 @@ from apps.profiles.bulk_import.workflow_forms import (
     RosterUploadForm,
     WorksheetForm,
 )
+from apps.profiles.student.models.student_models import Student
 
 
 def admin_import_view(view):
@@ -270,6 +271,21 @@ def _detail(request, batch, *, error=None, status=200):
         for row in page.object_list:
             values = row.plan_data.get("creation_values") or row.input_data
             row.display_values = decode_source_values(values) if values else {}
+            if batch.kind == ImportBatch.Kind.STUDENTS:
+                creation = row.plan_data.get("creation_state") or {}
+                academic = row.plan_data.get("academic_plan") or {}
+                state = academic.get("expected_state") or {}
+                row.resolved_campus = (creation.get("campus") or state.get("campus") or {}).get("name")
+                validated = creation.get("validated_values", {})
+                building = validated.get("building_id") or state.get("building")
+                row.resolved_building = (building or {}).get("name")
+                if validated.get("admission_status") and validated.get("eligibility_status"):
+                    row.admission_label = Student.AdmissionStatus(validated["admission_status"]).label
+                    row.eligibility_label = Student.EligibilityStatus(validated["eligibility_status"]).label
+                    row.display_values.pop("admission_status", None)
+                    row.display_values.pop("eligibility_status", None)
+                for field in ("campus_id", "building_id"):
+                    row.display_values.pop(field, None)
             row.display_errors = [
                 ("Row" if name == "__all__" else name.replace("_", " ").capitalize(), errors)
                 for name, errors in row.validation_errors.items()
@@ -345,8 +361,9 @@ def _csv_download(filename, headers, rows):
 def template_download(request, kind, file_format):
     kind = _kind_or_404(kind)
     try:
-        filename = template_filename(kind=kind, file_format=file_format)
-        content = generate_import_template(kind=kind, file_format=file_format)
+        advanced = request.GET.get("variant") == "advanced"
+        filename = template_filename(kind=kind, file_format=file_format, advanced=advanced)
+        content = generate_import_template(kind=kind, file_format=file_format, advanced=advanced)
     except ValueError as exc:
         raise Http404 from exc
     content_type = "text/csv; charset=utf-8"

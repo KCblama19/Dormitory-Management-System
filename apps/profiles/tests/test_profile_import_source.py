@@ -31,6 +31,7 @@ from apps.profiles.bulk_import.tabular import (
 )
 
 from apps.profiles.bulk_import.templates import (
+    FIELD_INSTRUCTIONS,
     generate_import_template,
     template_filename,
 )
@@ -498,6 +499,41 @@ class ProfileImportSourceTests(SimpleTestCase):
 
 class ProfileImportTemplateTests(SimpleTestCase):
     """Verify generated templates are safe and structurally usable."""
+
+    def test_standard_and_advanced_student_contracts(self):
+        standard = (
+            "student_id first_name middle_name last_name date_of_birth gender nationality "
+            "account_email campus building campus_start_date"
+        ).split()
+        legacy = (
+            "student_id first_name middle_name last_name date_of_birth gender nationality "
+            "account_email admission_status eligibility_status academic_year program_code "
+            "year_of_study enrollment_start_date expected_graduation_date university_code "
+            "campus_code building_id campus_start_date campus_arrival_date bio"
+        ).split()
+        self.assertEqual(template_columns("students"), tuple(standard))
+        advanced = (*legacy, "campus", "building", "building_code")
+        self.assertEqual(template_columns("students", advanced=True), advanced)
+        self.assertEqual(
+            suggest_column_mapping("students", standard), {column: column for column in standard},
+        )
+        self.assertEqual(
+            suggest_column_mapping("students", advanced), {column: column for column in advanced},
+        )
+        for kind, variant, columns in (
+            ("students", False, tuple(standard)), ("students", True, advanced),
+            ("staff", False, template_columns("staff")),
+        ):
+            with self.subTest(kind=kind, advanced=variant):
+                self.assertTrue(all(FIELD_INSTRUCTIONS.get(column) for column in columns))
+                content = generate_import_template(kind=kind, file_format="xlsx", advanced=variant)
+                workbook = load_workbook(BytesIO(content))
+                try:
+                    self.assertEqual(tuple(cell.value for cell in workbook.active[1]), columns)
+                    self.assertEqual(workbook.active.column_dimensions["A"].number_format, "@")
+                    self.assertEqual(workbook.active.max_row, 1)
+                finally:
+                    workbook.close()
 
     def test_csv_template_uses_expected_headers(self):
         for kind in ("students", "staff"):

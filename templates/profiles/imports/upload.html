@@ -9,7 +9,7 @@
         <h2 class="dms-panel-title mb-2">Roster templates</h2>
         <p class="text-muted">Format institutional IDs as text in your spreadsheet to preserve leading zeros.</p>
         <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-outline-secondary"
+            <a class="btn btn-primary"
                href="{% url 'profiles:import-template' draft.configuration.kind 'xlsx' %}">
                 <i class="bi bi-download me-1" aria-hidden="true"></i> Excel template
             </a>
@@ -17,6 +17,12 @@
                href="{% url 'profiles:import-template' draft.configuration.kind 'csv' %}">
                 <i class="bi bi-download me-1" aria-hidden="true"></i> CSV template
             </a>
+            {% if draft.configuration.kind == "students" %}
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'profiles:import-template' 'students' 'xlsx' %}?variant=advanced">Advanced Excel</a>
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'profiles:import-template' 'students' 'csv' %}?variant=advanced">Advanced CSV</a>
+            {% endif %}
         </div>
     </section>
     <form method="post" enctype="multipart/form-data" class="dms-form-shell">

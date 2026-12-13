@@ -312,6 +312,26 @@ class ProfileImportPreparationTests(TestCase):
 
         self.assertTrue(prepared.readiness.ready)
 
+    def test_default_building_requires_its_own_campus(self):
+        values = self.student_values()
+        values.pop("building_id")
+        defaults = self.ready_defaults(building_id=self.building.pk)
+        prepared = self.prepare(values=values, defaults=defaults)
+        self.assertTrue(prepared.is_valid, prepared.errors)
+        self.assertEqual(prepared.cleaned_data["building_id"], self.building)
+
+        prepared = self.prepare(values={**values, "campus": "NORTH"}, defaults=defaults)
+        self.assertFalse(prepared.is_valid)
+        self.assertIn("default building belongs to another campus", str(prepared.errors))
+
+        prepared = self.prepare(
+            values={**values, "campus": "NORTH"}, defaults=defaults,
+            purpose=ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+        )
+        self.assertTrue(prepared.is_valid, prepared.errors)
+        self.assertEqual(prepared.cleaned_data["campus_id"], self.other_campus)
+        self.assertIsNone(prepared.cleaned_data["building_id"])
+
     def test_invalid_explicit_campus_does_not_use_default(self):
         prepared = self.prepare(
             values=self.student_values(

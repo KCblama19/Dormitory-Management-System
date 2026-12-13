@@ -176,6 +176,9 @@ class ImportBatch(models.Model):
         blank=True,
     )
 
+    # University scope and batch-local mappings are independent of creation defaults.
+    reference_config = models.JSONField(default=dict, blank=True)
+
     # Version the import contract and the preview that the
     # administrator explicitly approves.
     schema_version = models.PositiveSmallIntegerField(

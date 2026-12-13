@@ -15,6 +15,7 @@ from apps.profiles.bulk_import.forms import (
     StudentImportRowForm,
 )
 from apps.profiles.bulk_import.references import (
+    parse_reference_mappings,
     resolve_row_references,
 )
 from apps.profiles.bulk_import.tabular import ImportRow
@@ -366,6 +367,57 @@ class ProfileImportReferenceTests(TestCase):
             form.cleaned_data["student_id"],
             "0000000001",
         )
+
+    def test_batch_aliases_resolve_in_unicode_and_building_scope(self):
+        north_building = self.create_building(
+            campus=self.unique_campus, configuration=self.building.default_bed_configuration,
+        )
+        config = parse_reference_mappings(
+            "明向校区 = Main Campus\nNorth site = NORTH\nMAIN | 一号楼 = DORM-A",
+            self.university.pk,
+        )
+        for campus, building, expected in (
+            (" 明向校区 ", " 一号楼 ", self.building),
+            ("nOrTh SiTe", " dormitory a ", north_building),
+            ("main campus", "dorm-a", self.building),
+        ):
+            with self.subTest(campus=campus, building=building):
+                resolved = resolve_row_references(
+                    "students", ImportRow(2, {"campus": campus, "building": building}),
+                    reference_config=config,
+                )
+                self.assertFalse(resolved.error)
+                self.assertEqual(resolved.values, {"campus_id": expected.campus_id, "building_id": expected.pk})
+
+    def test_conflicting_student_placement_inputs_fail(self):
+        config = {"university_id": self.university.pk}
+        for values, message in (
+            ({"campus": "MAIN", "university_code": "UNI2"}, "conflicts"),
+            ({"campus_id": self.other_campus.pk}, "campus"),
+            ({"campus": "NORTH", "building_id": self.building.pk}, "within the resolved campus"),
+            ({"campus": "MAIN", "building": "DORM-A", "building_code": "DORM-A"}, "one reference"),
+            ({"building": "DORM-A"}, "Supply a row campus"),
+        ):
+            with self.subTest(values=values):
+                row = resolve_row_references("students", ImportRow(2, values), reference_config=config)
+                self.assertIn(message, row.error)
+
+    def test_context_alone_leaves_student_placement_empty(self):
+        row = resolve_row_references(
+            "students", ImportRow(2, {"student_id": "001"}), reference_config={"university_id": self.university.pk},
+        )
+        self.assertEqual(row.values, {"student_id": "001"})
+        self.assertFalse(row.error)
+
+    def test_inactive_student_building_and_university_context_are_rejected(self):
+        self.building.is_active = False
+        self.building.save(update_fields=["is_active"])
+        self.assertIn("inactive", self.resolve(campus_id=self.campus.pk, building_code="DORM-A").error)
+        University.objects.filter(pk=self.university.pk).update(is_active=False)
+        row = resolve_row_references(
+            "students", ImportRow(2, {"campus": "MAIN"}), reference_config={"university_id": self.university.pk},
+        )
+        self.assertIn("inactive", row.error)
 
     def test_previously_invalid_row_is_not_resolved(self):
         original = ImportRow(

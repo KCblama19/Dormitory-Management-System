@@ -25,6 +25,7 @@ from apps.profiles.student.models.building_placement import StudentBuildingPlace
 from apps.profiles.bulk_import.defaults import is_blank
 from apps.profiles.bulk_import.limits import DEFAULT_IMPORT_LIMITS
 from apps.profiles.bulk_import.models import ImportBatch
+from apps.profiles.bulk_import.references import ReferenceResolutionError, validate_reference_config
 from apps.profiles.bulk_import.preparation import (
     prepare_creation_rows,
 )
@@ -94,6 +95,7 @@ class PlannedImportRow:
 
     readiness: AccommodationReadiness | None = None
 
+    reference_context: dict | None = field(default=None, repr=False)
     readiness_state: dict = field(
         default_factory=dict,
         repr=False,
@@ -602,6 +604,7 @@ def _plan_existing(
     operation_mode,
     purpose,
     expected_check_in,
+    reference_config,
 ):
     """
     Plan personal and academic changes against one profile snapshot.
@@ -653,6 +656,7 @@ def _plan_existing(
                 profile,
                 profile.user,
                 profile_changes=profile_plan.changes,
+                reference_config=reference_config,
             )
         )
 
@@ -780,6 +784,7 @@ def plan_import(
     defaults: dict | None = None,
     purpose: str = ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
     expected_check_in: date | None = None,
+    reference_config: dict | None = None,
 ) -> ImportPlan:
     """
     Classify and validate a mapped institutional roster.
@@ -831,6 +836,11 @@ def plan_import(
                 "update-only import."
             ],
         })
+
+    try:
+        university = validate_reference_config(kind, {} if reference_config is None else reference_config)
+    except ReferenceResolutionError as exc:
+        raise ValidationError({"university_context": [str(exc)]}) from exc
 
     # Validate batch configuration before processing existing or
     # new institutional identities.
@@ -974,6 +984,7 @@ def plan_import(
                 operation_mode=operation_mode,
                 purpose=purpose,
                 expected_check_in=expected_check_in,
+                reference_config=reference_config,
             )
 
         except (ValidationError, DjangoValidationError) as exc:
@@ -992,6 +1003,7 @@ def plan_import(
         defaults=defaults,
         purpose=purpose,
         expected_check_in=expected_check_in,
+        reference_config=reference_config,
     )
 
     for row, prepared in zip(
@@ -1017,6 +1029,13 @@ def plan_import(
         results[row.number]
         for row in rows
     ]
+
+    if university:
+        context_snapshot = _reference_snapshot(university)
+        plans = [
+            replace(plan, reference_context=context_snapshot)
+            for plan in plans
+        ]
 
     if kind == "staff":
         plans = _reject_competing_managers(plans)

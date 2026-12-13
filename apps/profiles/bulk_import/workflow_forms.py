@@ -10,6 +10,8 @@ from apps.profiles.bulk_import.defaults import STAFF_DEFAULT_FIELDS, STUDENT_DEF
 from apps.profiles.bulk_import.forms import StaffImportRowForm, StudentImportRowForm
 from apps.profiles.bulk_import.limits import DEFAULT_IMPORT_LIMITS
 from apps.profiles.bulk_import.models import ImportBatch
+from apps.profiles.bulk_import.references import ReferenceResolutionError, parse_reference_mappings
+from apps.university.models import University
 from apps.profiles.bulk_import.schema import allowed_columns, suggest_column_mapping, template_columns
 
 
@@ -17,6 +19,18 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
     operation_mode = forms.ChoiceField(choices=ImportBatch.OperationMode.choices)
     purpose = forms.ChoiceField(
         label="Onboarding purpose", choices=ImportBatch.OnboardingPurpose.choices,
+    )
+    university_context = forms.ModelChoiceField(
+        queryset=University.objects.filter(is_active=True),
+        required=False, empty_label="Any university",
+        help_text="Scopes campus and building lookups across all rows.",
+    )
+    reference_mappings = forms.CharField(
+        required=False, max_length=12000, widget=forms.Textarea(attrs={"rows": 4}),
+        help_text=(
+            "One mapping per line. Enter source campus = existing campus name or code. "
+            "For buildings, enter existing campus | source building = existing building name or code."
+        ),
     )
     expected_check_in = forms.DateField(
         required=False, widget=forms.DateInput(attrs={"type": "date"}),
@@ -34,6 +48,8 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
             source_fields = StaffImportRowForm.base_fields
             del self.fields["purpose"]
             del self.fields["expected_check_in"]
+            del self.fields["university_context"]
+            del self.fields["reference_mappings"]
 
         self.default_names = [name for name in source_fields if name in defaults]
         for name in self.default_names:
@@ -50,9 +66,33 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
                 field.choices = [("", "No default"), *field.choices]
             field.required = False
             self.fields[name] = field
+        self.accommodation_defaults = [
+            "campus_id", "building_id", "campus_start_date", "admission_status", "eligibility_status"
+        ] if kind == "students" else self.default_names
+        self.academic_defaults = [name for name in self.default_names if name not in self.accommodation_defaults]
+        if kind == "students":
+            for name, label in (
+                ("campus_id", "Default campus"), ("building_id", "Default building"),
+                ("campus_start_date", "Placement start date"), ("expected_check_in", "Target check-in date"),
+                ("admission_status", "Default admission"), ("eligibility_status", "Default housing eligibility"),
+            ):
+                self.fields[name].label = label
+            self.fields["campus_start_date"].help_text = "Effective placement date for new rows that omit it."
+            self.fields["expected_check_in"].help_text = (
+                "Required for accommodation-ready imports. Used to check readiness for that day."
+            )
+            self.order_fields([
+                "operation_mode", "purpose", "university_context",
+                "campus_id", "building_id", "campus_start_date", "expected_check_in",
+                "admission_status", "eligibility_status", "reference_mappings", *self.academic_defaults,
+            ])
         for field in self.fields.values():
             css_class = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
             field.widget.attrs["class"] = css_class
+
+    @property
+    def show_advanced(self):
+        return any(self[name].errors for name in self.academic_defaults)
 
     def clean(self):
         cleaned = super().clean()
@@ -73,12 +113,31 @@ class ImportConfigurationForm(StyledFormMixin, forms.Form):
                 value = getattr(value, field.to_field_name or "pk")
             defaults[name] = value
 
+        reference_config = {}
+        if self.kind == "students":
+            university = cleaned.get("university_context")
+            campus = cleaned.get("campus_id")
+            building = cleaned.get("building_id")
+            if university and campus and campus.university_id != university.pk:
+                self.add_error("campus_id", "Select a default campus within the university context.")
+            if university and building and building.campus.university_id != university.pk:
+                self.add_error("building_id", "Select a default building within the university context.")
+            elif campus and building and building.campus_id != campus.pk:
+                self.add_error("building_id", "Select a default building on the default campus.")
+            try:
+                reference_config = parse_reference_mappings(
+                    cleaned.get("reference_mappings", ""), university.pk if university else None,
+                )
+            except ReferenceResolutionError as exc:
+                self.add_error("reference_mappings", str(exc))
+
         cleaned["configuration"] = {
             "kind": self.kind,
             "operation_mode": cleaned.get("operation_mode"),
             "purpose": purpose,
             "expected_check_in": expected,
             "defaults": defaults,
+            "reference_config": reference_config,
         }
         return cleaned
 
