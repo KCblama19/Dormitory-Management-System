@@ -1,6 +1,5 @@
 from datetime import date, datetime
 
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -41,6 +40,7 @@ from apps.core.exceptions import (
 )
 
 # APPLICATION POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.transfer_policy import TransferPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
 
@@ -162,13 +162,6 @@ def _validate_destination(source, destination, *, destination_reservation=None):
     validate_housing_bed(source.student, destination, reservation=destination_reservation)
 
 
-def _fresh_actor(actor):
-    actor = get_user_model().objects.filter(pk=actor.pk).first()
-    if actor is None:
-        raise PermissionDenied("The transfer operator's account is unavailable.")
-    return actor
-
-
 def _validate_move_date(move_date, *, local_date):
     if not isinstance(move_date, date) or isinstance(move_date, datetime):
         raise ValidationError("Supply a calendar date for the move.")
@@ -196,7 +189,7 @@ class TransferService:
         )
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_request_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -253,7 +246,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_approve_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -326,7 +319,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_complete_transfer(
             actor,
             source=source,
@@ -424,7 +417,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_approve_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -452,7 +445,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_request_transfer_cancellation(
             actor, source=source, destination_building=building,
         ):
@@ -489,7 +482,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor)
         if not TransferPolicy.can_cancel_transfer(
             actor, source=source, destination_building=building,
         ):

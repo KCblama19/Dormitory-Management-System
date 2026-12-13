@@ -1,7 +1,6 @@
 """Administrator web workflow and owner-scoped import outputs."""
 
 import csv
-import unicodedata
 from datetime import date, timedelta
 from functools import wraps
 
@@ -22,6 +21,7 @@ from apps.profiles.bulk_import.batch_service import ImportBatchService, _safe_fi
 from apps.profiles.bulk_import.credentials import (
     CredentialKeyError, available_credential_count, deliver_credentials,
 )
+from apps.profiles.bulk_import.csv_export import safe_spreadsheet_cell
 from apps.profiles.bulk_import.models import ImportBatch, ImportBatchRow, ImportUpload
 from apps.profiles.bulk_import.payloads import decode_source_values
 from apps.profiles.bulk_import.retention import UNCONFIRMED, report_available
@@ -330,25 +330,13 @@ def _download(content, content_type, filename):
     return response
 
 
-def _safe_cell(value):
-    if value is None:
-        return ""
-    rendered = str(value)
-    normalized = unicodedata.normalize("NFKC", rendered)
-    for character in normalized:
-        if character.isspace() or unicodedata.category(character).startswith("C"):
-            continue
-        return "'" + rendered if character in "=+-@" else rendered
-    return rendered
-
-
 @sensitive_variables()
 def _csv_download(filename, headers, rows):
     response = _download("\ufeff", "text/csv; charset=utf-8", filename)
     writer = csv.writer(response)
-    writer.writerow(headers)
+    writer.writerow([safe_spreadsheet_cell(header) for header in headers])
     for row in rows:
-        writer.writerow([_safe_cell(value) for value in row])
+        writer.writerow([safe_spreadsheet_cell(value) for value in row])
     return response
 
 

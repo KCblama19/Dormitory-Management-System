@@ -617,10 +617,12 @@ class StaffService:
         user.is_active = (
             account_status == User.AccountStatus.ACTIVE
         )
+        if not user.is_active:
+            user.session_version += 1
 
         try:
             user.save(
-                update_fields=("accountStatus", "is_active"),
+                update_fields=("accountStatus", "is_active", "session_version"),
             )
 
         except DjangoValidationError as exc:

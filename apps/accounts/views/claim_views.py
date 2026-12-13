@@ -11,6 +11,7 @@ must never authorize step 3.
 from django.utils.crypto import constant_time_compare
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from datetime import timedelta
 from uuid import UUID
 
@@ -149,6 +150,7 @@ class ClaimFormView(FormView):
     )
     
     @method_decorator(never_cache)
+    @method_decorator(sensitive_post_parameters())
     def dispatch(self, request, *args, **kwargs):
         """Account claiming is available only outside authenticated sessions."""
         if request.user.is_authenticated:

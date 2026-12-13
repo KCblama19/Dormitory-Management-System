@@ -21,6 +21,7 @@ from apps.core.exceptions import (
 )
 
 # APPLICATION POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.booking_policy import BookingPolicy
 
 
@@ -101,6 +102,7 @@ def _lock_manageable_building(*, actor, building_id):
     except Building.DoesNotExist as exc:
         raise NotFoundError("The building was not found.") from exc
 
+    actor = current_actor(actor)
     if not BookingPolicy.can_manage_periods(actor, building):
         raise PermissionDenied(
             "You do not have permission to manage booking periods for this building."

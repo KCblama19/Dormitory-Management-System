@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand, CommandError
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied
 from apps.core.policies import AcademicPolicy
+from apps.profiles.bulk_import.csv_export import safe_spreadsheet_cell
 from apps.profiles.bulk_import.service import ROW_FORMS, ProfilesImportService
 from apps.profiles.bulk_import.tabular import ImportFileError, read_import_rows
 
@@ -81,16 +82,16 @@ class Command(BaseCommand):
             for result in results:
                 if report_writer:
                     report_writer.writerow((
-                        result.row, _csv_safe(result.identifier), result.status,
-                        _csv_safe(result.message),
+                        result.row, safe_spreadsheet_cell(result.identifier), result.status,
+                        safe_spreadsheet_cell(result.message),
                     ))
                 if credential_writer and result.temporary_password:
                     credential_writer.writerow((
                         result.row, options["kind"],
-                        _csv_safe(result.identifier), result.temporary_password,
+                        safe_spreadsheet_cell(result.identifier), result.temporary_password,
                     ))
                 if result.status == "failed":
-                    self.stderr.write(f"Row {result.row} ({result.identifier}): {result.message}")
+                    self.stderr.write(f"Row {result.row}: validation or import failed.")
 
         counts = Counter(result.status for result in results)
         if dry_run:
@@ -136,10 +137,3 @@ def _open_new_output(path: Path):
         return os.fdopen(descriptor, "w", encoding="utf-8-sig", newline="")
     except OSError as exc:
         raise CommandError(f"Cannot create output file '{path}': {exc}") from exc
-
-
-def _csv_safe(value: str) -> str:
-    """Avoid spreadsheet formula interpretation when opening a report in Excel."""
-    if value and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value

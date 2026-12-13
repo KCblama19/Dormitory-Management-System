@@ -166,7 +166,7 @@ python manage.py runserver
 
 Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Django administration is available at [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/).
 
-The development server and current development settings are not intended for production deployment. Complete application pages are being integrated module by module; some registered routes may still lack their templates.
+Use the [production configuration guide](docs/P13_1_SECURITY_CONFIGURATION_ACCEPTANCE.md#production-configuration) for deployment settings and the [Phase 13 roadmap](docs/PHASE_13_PRODUCTION_READINESS.md) for release gates.
 
 ## Testing and verification
 

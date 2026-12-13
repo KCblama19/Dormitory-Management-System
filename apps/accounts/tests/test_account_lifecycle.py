@@ -166,6 +166,21 @@ class AccountLifecycleTests(TestCase):
             "accounts/claim_account.html",
         )
 
+    def test_restoring_account_does_not_restore_old_sessions(self):
+        self.assert_claim_and_login(user=self.student_user, identifier=self.STUDENT_ID)
+        StudentService.suspend_account(actor=self.admin, student=self.student)
+        # The user makes no request while suspended.
+        StudentService.restore_account(actor=self.admin, student=self.student)
+        dashboard = reverse("accounts:dashboard")
+        self.assertRedirects(
+            self.client.get(dashboard),
+            f"{reverse('accounts:login')}?next={dashboard}",
+            fetch_redirect_response=False,
+        )
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertTrue(self.client.login(username=self.STUDENT_ID, password=self.NEW_PASSWORD))
+        self.assertEqual(self.client.get(dashboard).status_code, 200)
+
     def verify_identity(self) -> None:
         """Complete the server-side identity verification stage."""
         response = self.client.post(

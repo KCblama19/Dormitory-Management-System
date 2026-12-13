@@ -10,6 +10,7 @@ from apps.accounts.models import User
 from apps.accommodations.models import Building, Campus
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
@@ -37,6 +38,7 @@ class CampusAssignmentService:
         building: Building | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
+        actor = current_actor(actor)
         if not AcademicPolicy.can_create_campus_assignment(actor):
             raise PermissionDenied("You do not have permission to assign students to a campus.")
 
@@ -105,6 +107,7 @@ class CampusAssignmentService:
         Existing arrival information is preserved on the original
         record and is never copied to the destination automatically.
         """
+        actor = current_actor(actor)
         if not AcademicPolicy.is_global_admin(actor):
             raise PermissionDenied(
                 "You do not have permission to transfer campus assignments."
@@ -139,6 +142,7 @@ class CampusAssignmentService:
 
         current = candidates[0]
 
+        actor = current_actor(actor)
         if not AcademicPolicy.can_transfer_campus_assignment(
             actor,
             current,
@@ -249,6 +253,7 @@ class CampusAssignmentService:
         actual arrival information. It does not modify enrollment,
         admission, eligibility or accommodation assignments.
         """
+        actor = current_actor(actor)
         if not AcademicPolicy.can_end_campus_assignment(
             actor,
             assignment,
@@ -321,6 +326,7 @@ class CampusAssignmentService:
 
         Historical placements remain eligible for arrival corrections.
         """
+        actor = current_actor(actor)
         if not AcademicPolicy.can_record_campus_arrival(
             actor,
             assignment,

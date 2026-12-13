@@ -7,6 +7,7 @@ from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from django.utils.crypto import salted_hmac
 
 from apps.accounts.manager import UserManager
 
@@ -33,6 +34,7 @@ class User(AbstractUser):
         max_length=20, choices=AccountStatus.choices, default=AccountStatus.ACTIVE
     )
     is_claimed = models.BooleanField(default=False)
+    session_version = models.PositiveBigIntegerField(default=0, editable=False)
     date_of_birth = models.DateField(null=True, blank=True)
 
     USERNAME_FIELD = "username"
@@ -64,6 +66,17 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.get_account_type_display()}: {self.primary_identifier}"
+
+    def _get_session_auth_hash(self, secret=None):
+        # Keep existing sessions valid until a lifecycle transition revokes them.
+        if self.session_version == 0:
+            return super()._get_session_auth_hash(secret=secret)
+        return salted_hmac(
+            "apps.accounts.User.session_auth_hash",
+            f"{self.password}:{self.session_version}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
 
     @property
     def is_student(self):

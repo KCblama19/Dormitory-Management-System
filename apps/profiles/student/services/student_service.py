@@ -670,12 +670,15 @@ class StudentService:
 
         user.accountStatus = target_status
         user.is_active = target_status == User.AccountStatus.ACTIVE
+        if not user.is_active:
+            user.session_version += 1
 
         try:
             user.save(
                 update_fields=[
                     "accountStatus",
                     "is_active",
+                    "session_version",
                 ],
             )
         except DjangoValidationError as exc:

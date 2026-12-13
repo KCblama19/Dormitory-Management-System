@@ -617,6 +617,27 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     def setUpTestData(cls):
         cls.make_lifecycle_fixtures()
 
+    def test_termination_rechecks_demoted_manager_with_cached_profile(self):
+        assignment = self.occupied()
+        profile = self.manager.staff_profile
+        self.assertEqual(profile.role, Staff.Role.BUILDING_MANAGER)
+        Staff.objects.filter(pk=profile.pk).update(role=Staff.Role.BUILDING_STAFF)
+
+        with self.assertRaises(PermissionDenied):
+            AssignmentService.terminate_assignment(
+                actor=self.manager, assignment=assignment,
+                reason="Resident departed", departure_confirmed=True,
+            )
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.CHECKED_IN)
+
+        AssignmentService.terminate_assignment(
+            actor=self.admin, assignment=assignment,
+            reason="Resident departed", departure_confirmed=True,
+        )
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.TERMINATED)
+
     def test_student_current_distinguishes_a_proposal_from_a_destination_reservation(self):
         source = self.occupied()
         transfer = self.transfer(source)

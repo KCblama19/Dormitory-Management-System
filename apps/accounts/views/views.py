@@ -9,6 +9,7 @@ from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import FormView, TemplateView
 
 from apps.accounts.dashboard import dashboard_context
@@ -32,6 +33,7 @@ class LogInView(FormView):
     success_url = reverse_lazy("accounts:dashboard")
 
     @method_decorator(never_cache)
+    @method_decorator(sensitive_post_parameters())
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             return redirect("accounts:dashboard")

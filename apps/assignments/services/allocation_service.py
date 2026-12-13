@@ -1,7 +1,6 @@
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -41,6 +40,7 @@ from apps.core.exceptions import (
 )
 
 # APPLICATION POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.allocation_policy import AllocationPolicy
 
 
@@ -860,9 +860,7 @@ class AllocationService:
             raise ValidationError("Allocation notes must be text.")
 
         students, university, campus, building = _lock_allocation_context(student_ids, building.pk)
-        actor = get_user_model().objects.filter(pk=actor.pk).first()
-        if actor is None:
-            raise PermissionDenied("You do not have permission to start this allocation.")
+        actor = current_actor(actor)
         strategies = AllocationRequest.AllocationStrategy
         can_process = {
             strategies.AUTOMATIC: AllocationPolicy.can_execute_automatic_allocation,
@@ -965,6 +963,7 @@ class AllocationService:
             _request_context(allocation_request.pk)
         )
         is_manual = strategy == AllocationRequest.AllocationStrategy.MANUAL
+        actor = current_actor(actor)
         can_prepare = (
             AllocationPolicy.can_prepare_manual_allocation
             if is_manual
@@ -1042,8 +1041,8 @@ class AllocationService:
         request, members, students, university, campus, building, schedule = (
             _request_context(allocation_request.pk)
         )
-        actor = get_user_model().objects.filter(pk=actor.pk).first()
-        if actor is None or not AllocationPolicy.can_confirm_selection(actor, building, strategy):
+        actor = current_actor(actor)
+        if not AllocationPolicy.can_confirm_selection(actor, building, strategy):
             raise PermissionDenied("You do not have permission to approve this proposal.")
 
         _require_open_proposal(request, strategy)
@@ -1115,6 +1114,7 @@ class AllocationService:
             raise ValidationError("The reason must be text.")
 
         request, members, _, _, _, building, _ = _request_context(request_id)
+        actor = current_actor(actor)
         can_manage = AllocationPolicy.can_approve_allocation(actor, building)
 
         if member_status == AllocationRequestMember.Status.REJECTED:

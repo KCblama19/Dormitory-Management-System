@@ -39,6 +39,7 @@ from apps.core.exceptions import (
 from apps.core.db.locking import get_locked_instance
 
 # POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
 
@@ -52,6 +53,7 @@ class BookingService:
     @transaction.atomic
     def submit_solo(*, actor, room_id, period_id, planned_check_in, bed_id):
         """Submit a one-student booking and hold one bed in the chosen room."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
 
@@ -141,6 +143,7 @@ class BookingService:
         """Approve a solo booking and convert its hold into a reservation."""
         booking, student, building = _lock_solo_booking(booking_id)
     
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -251,6 +254,7 @@ class BookingService:
         """Withdraw a pending solo application and release its hold."""
         booking, applicant, _ = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_withdraw_booking(actor, applicant):
             raise PermissionDenied("You can only withdraw your own booking.")
 
@@ -266,6 +270,7 @@ class BookingService:
         """Record a reviewer rejection and release the hold."""
         booking, _, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -308,6 +313,7 @@ class BookingService:
     @transaction.atomic
     def cancel_legacy_booking(*, actor, booking_id, reason):
         booking, _, building = _lock_booking_context(booking_id)
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied("You cannot reconcile bookings for this building.")
         if booking.participants.filter(selected_bed__isnull=False).exists():
@@ -325,6 +331,7 @@ class BookingService:
         """Prepare the held bed for a Recommended or Manual allocation."""
         booking, student, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to prepare allocations for this building."
@@ -383,6 +390,7 @@ class BookingService:
         """Confirm a reviewed proposal and close the fulfilled booking."""
         booking, student, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to confirm bookings for this building."
@@ -496,6 +504,7 @@ class BookingService:
         *, actor, group_id, room_id, period_id, planned_check_in, expected_student_ids, beds_by_student,
     ):
         """Submit a roommate application and snapshot the students who must consent."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
 
@@ -599,6 +608,7 @@ class BookingService:
     @transaction.atomic
     def respond_to_group_invitation(*, actor, booking_id, accept):
         """Record a roommate's response and hold every bed on final acceptance."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active students can respond to invitations.")
 
@@ -771,6 +781,7 @@ class BookingService:
         """Approve a roommate application and reserve the group's held beds."""
         booking, students, building = _lock_booking_context(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -898,6 +909,7 @@ class BookingService:
         """Confirm every reservation in a reviewed roommate allocation."""
         booking, students, building = _lock_booking_context(booking_id)
 
+        actor = current_actor(actor)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to confirm bookings for this building."
