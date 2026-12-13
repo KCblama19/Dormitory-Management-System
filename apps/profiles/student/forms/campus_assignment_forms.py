@@ -160,7 +160,12 @@ class AssignStudentCampusForm(OperationForm):
 
     student = forms.ModelChoiceField(queryset=Student.objects.all())
     campus = forms.ModelChoiceField(queryset=Campus.objects.active())
-    academic_year = forms.ModelChoiceField(queryset=AcademicYear.objects.active())
+    academic_year = forms.ModelChoiceField(
+        queryset=AcademicYear.objects.active().order_by("-start_date"),
+        required=False,
+        empty_label="No academic year",
+        help_text="Optional classification for this placement.",
+    )
     campus_arrival_date = CampusArrivalField(label="Actual campus arrival", required=False)
     start_date = forms.DateField(
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
@@ -245,16 +250,7 @@ class CreateCampusPlacementForm(AssignStudentCampusForm):
             )
         )
 
-        self.fields["academic_year"].queryset = (
-            AcademicYear.objects.active()
-            .order_by("-start_date")
-        )
-
         self.fields["student"].empty_label = "Select student"
-
-        self.fields["academic_year"].empty_label = (
-            "Select academic year"
-        )
 
         self.fields["start_date"].label = "Placement start date"
 
@@ -269,20 +265,6 @@ class CreateCampusPlacementForm(AssignStudentCampusForm):
             "Optional explanation for assigning the student "
             "to this campus."
         )
-
-        if not self.is_bound:
-            current_year_id = (
-                AcademicYear.objects.active()
-                .current()
-                .values_list("pk", flat=True)
-                .first()
-            )
-
-            if current_year_id is not None:
-                self.initial.setdefault(
-                    "academic_year",
-                    current_year_id,
-                )
 
         if student is not None:
             self._bind_student(student)
@@ -345,7 +327,7 @@ class CampusPlacementTransferForm(CampusTransferDetailsForm):
     """
     Collect an academic campus transfer for a fixed source placement.
 
-    The student and academic year cannot be changed through the form.
+    The student is fixed by the source placement.
     Destination arrival is interpreted using the selected campus's
     local timezone.
     """
@@ -356,6 +338,12 @@ class CampusPlacementTransferForm(CampusTransferDetailsForm):
         label="Destination campus",
         queryset=Campus.objects.none(),
         empty_label="Select destination campus",
+    )
+    academic_year = forms.ModelChoiceField(
+        label="Destination academic year",
+        queryset=AcademicYear.objects.active().order_by("-start_date"),
+        required=False,
+        empty_label="No academic year",
     )
 
     campus_arrival_date = CampusLocalArrivalField(
@@ -486,13 +474,6 @@ class CampusPlacementTransferForm(CampusTransferDetailsForm):
                 None,
                 "Only active campus placements can be transferred. "
                 "Review the student's current placement.",
-            )
-
-        if not self.assignment.academic_year.is_active:
-            self.add_error(
-                None,
-                "A new campus placement cannot be created "
-                "in an inactive academic year.",
             )
 
         campus = cleaned_data.get("new_campus")

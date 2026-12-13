@@ -31,7 +31,11 @@ def history_review_pair(*, actor, kind, primary_id, annual_id, lock=False):
     relationship = "campus_id" if kind == "campus" else "program_id"
     if source["student_id"] != annual["student_id"] or source[relationship] != annual[relationship]:
         raise ConflictError("Different students or relationships require a separate decision.")
-    if source["start_date"] > annual["start_date"] or source["academic_year_id"] == annual["academic_year_id"]:
+    if (
+        source["start_date"] > annual["start_date"]
+        or annual["academic_year_id"] is None
+        or source["academic_year_id"] == annual["academic_year_id"]
+    ):
         raise ConflictError("Review the earlier source record and its later annual record.")
     for row in rows:
         if row["end_date"] or row.get("status", row.get("enrollment_status")) != "ACTIVE":

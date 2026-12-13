@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 
 from apps.accounts.models import User
 from apps.accounts.utils.credentials import generate_temporary_password
-from apps.accommodations.models import Building
+from apps.accommodations.models import Building, Campus
 from apps.core.db.identity_locks import lock_institutional_identifier
 from apps.core.exceptions import (
     ConflictError,
@@ -23,6 +23,7 @@ from apps.core.policies import StaffPolicy, StudentPolicy
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.staff.services.staff_service import StaffService
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
 from apps.profiles.student.services.student_service import StudentService
 
 
@@ -69,6 +70,10 @@ class IdentityProvisioningService:
         admission_status: str = Student.AdmissionStatus.ACCEPTED,
         eligibility_status: str = Student.EligibilityStatus.PENDING,
         temporary_password: str | None = None,
+        campus: Campus | None = None,
+        building: Building | None = None,
+        placement_start_date: date | None = None,
+        placement_reason: str = "",
     ) -> ProvisioningResult[Student]:
         """Create a claimable account and its Student profile."""
 
@@ -76,6 +81,11 @@ class IdentityProvisioningService:
             raise PermissionDenied(
                 "You do not have permission to provision students."
             )
+
+        if campus is None and (building is not None or placement_start_date is not None or placement_reason):
+            raise ValidationError({"campus": ["Select the campus for this placement."]})
+        if campus is not None and placement_start_date is None:
+            raise ValidationError({"placement_start_date": ["Enter the placement start date."]})
 
         try:
             with transaction.atomic():
@@ -109,6 +119,16 @@ class IdentityProvisioningService:
                     admission_status=admission_status,
                     eligibility_status=eligibility_status,
                 )
+
+                if campus is not None:
+                    CampusAssignmentService.assign_student(
+                        actor=actor,
+                        student=student,
+                        campus=campus,
+                        building=building,
+                        start_date=placement_start_date,
+                        reason=placement_reason,
+                    )
 
                 return ProvisioningResult(
                     account=account,

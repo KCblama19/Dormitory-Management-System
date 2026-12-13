@@ -293,10 +293,8 @@ class CampusPlacementCreationTests(TestCase):
             self.student.pk,
         )
 
-        self.assertEqual(
-            form.initial["academic_year"],
-            self.year.pk,
-        )
+        self.assertIsNone(form["academic_year"].value())
+        self.assertFalse(form.fields["academic_year"].required)
 
     def test_global_creation_allows_student_selection(self):
         response = self.client.get(

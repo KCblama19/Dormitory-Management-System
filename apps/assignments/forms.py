@@ -289,7 +289,7 @@ class TransferRequestForm(OperationForm):
         label="Destination campus academic year",
         queryset=AcademicYear.objects.filter(is_active=True).order_by("-start_date", "pk"),
         required=False,
-        help_text="Required when the move creates a new campus placement.",
+        help_text="Optional classification when the move creates a new campus placement.",
     )
 
     def __init__(self, *args, destination_beds, require_move_date=False, can_authorize=False, **kwargs):

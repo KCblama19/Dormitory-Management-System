@@ -66,6 +66,29 @@ class HistoryReviewTests(TransactionTestCase):
         self.assertContains(self.client.post(self.url, post), "changed after review")
         self.assertFalse(AcademicHistoryReview.objects.exists())
 
+    def test_unclassified_continuous_source_is_valid_signed_evidence(self):
+        response = self.client.get(self.url, self.pair)
+        self.assertRedirects(self.client.post(self.url, {
+            **self.pair, "reason": "Verified annual duplicate", "review": response.context["review"],
+        }), self.url)
+        decision = AcademicHistoryReview.objects.get()
+        original_evidence = decision.evidence
+        original_year = self.source.academic_year_id
+        call_command("migrate", "profiles", verbosity=0)
+        try:
+            StudentAssignCampus.objects.filter(pk=self.source.pk).update(academic_year=None)
+            response = self.client.get(self.url, self.pair)
+            self.assertContains(response, "Unclassified academic year")
+            self.assertRedirects(self.client.post(self.url, {
+                **self.pair, "reason": "Verified same source", "review": response.context["review"],
+            }), self.url)
+            decision.refresh_from_db()
+            self.assertEqual(decision.evidence, original_evidence)
+            self.assertEqual(AcademicHistoryReview.objects.count(), 1)
+        finally:
+            StudentAssignCampus.objects.filter(pk=self.source.pk).update(academic_year_id=original_year)
+            call_command("migrate", "profiles", "0013", verbosity=0)
+
     def test_student_cannot_preview_or_apply(self):
         self.client.force_login(self.student.user)
         self.assertEqual(self.client.get(self.url, self.pair).status_code, 403)

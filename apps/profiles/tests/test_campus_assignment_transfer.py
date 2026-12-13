@@ -205,11 +205,10 @@ class CampusPlacementTransferTests(TestCase):
         return data
 
     def get_active_placement(self):
-        """Return the student's sole active placement for this year."""
+        """Return the student's sole active placement."""
         return (
             StudentAssignCampus.objects
             .for_student(self.student)
-            .for_academic_year(self.year)
             .active()
             .get()
         )
@@ -276,7 +275,7 @@ class CampusPlacementTransferTests(TestCase):
         self.assertContains(response, "Asia/Tokyo")
 
         self.assertNotIn("student", form.fields)
-        self.assertNotIn("academic_year", form.fields)
+        self.assertFalse(form.fields["academic_year"].required)
         self.assertNotIn("status", form.fields)
         self.assertNotIn("end_date", form.fields)
 
@@ -313,6 +312,7 @@ class CampusPlacementTransferTests(TestCase):
         )
 
         self.assertEqual(self.source.campus, self.campus)
+        self.assertEqual(self.source.academic_year, self.year)
 
         self.assertEqual(
             self.source.campus_arrival_date,
@@ -326,7 +326,7 @@ class CampusPlacementTransferTests(TestCase):
 
         self.assertEqual(destination.campus, self.destination)
         self.assertEqual(destination.student, self.student)
-        self.assertEqual(destination.academic_year, self.year)
+        self.assertIsNone(destination.academic_year_id)
 
         self.assertEqual(
             destination.reason,
@@ -377,7 +377,7 @@ class CampusPlacementTransferTests(TestCase):
             self.source_arrival,
         )
 
-    def test_transfer_ignores_tampered_ownership_fields(self):
+    def test_transfer_accepts_classification_and_ignores_tampered_ownership_fields(self):
         response = self.client.post(
             self.transfer_url,
             self.transfer_data(
@@ -393,7 +393,9 @@ class CampusPlacementTransferTests(TestCase):
         destination = self.get_active_placement()
 
         self.assertEqual(destination.student, self.student)
-        self.assertEqual(destination.academic_year, self.year)
+        self.assertEqual(destination.academic_year, self.other_year)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.academic_year, self.year)
         self.assertIsNone(destination.end_date)
 
         self.assertFalse(
@@ -484,8 +486,8 @@ class CampusPlacementTransferTests(TestCase):
 
         self.assert_source_unchanged()
 
-    def test_inactive_academic_year_prevents_transfer(self):
-        data = self.transfer_data()
+    def test_inactive_year_is_rejected_when_selected_but_does_not_block_transfer(self):
+        data = self.transfer_data(academic_year=self.year.pk)
 
         # The form was opened before the year became inactive.
         AcademicYear.objects.filter(
@@ -502,11 +504,11 @@ class CampusPlacementTransferTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
-        self.assertTrue(
-            response.context["form"].non_field_errors(),
-        )
-
+        self.assertIn("academic_year", response.context["form"].errors)
         self.assert_source_unchanged()
+        data.pop("academic_year")
+        self.assertEqual(self.client.post(self.transfer_url, data).status_code, 302)
+        self.assertIsNone(self.get_active_placement().academic_year_id)
 
     # ---------------------------------------------------------
     # STALE CONFIRMATION PROTECTION

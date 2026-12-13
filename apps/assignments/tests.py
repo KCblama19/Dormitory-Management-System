@@ -135,6 +135,10 @@ class AllocationWorkflowTests(TestCase):
         return url, data, preview.context["review"]["page"]
 
     def test_workspace_uses_all_three_methods_in_one_building(self):
+        placement = self.first.campus_assignments.get()
+        placement.academic_year = None
+        placement.save(update_fields=["academic_year"])
+        self.assertIsNone(self.first.current_enrollment)
         self.client.force_login(self.staff)
         url, data, rooms = self.recommendation()
         token = rooms[0].options[1]["token"]
@@ -1293,6 +1297,29 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(target.building_id, destination.room.floor.building_id)
         self.assertIsNone(target.campus_placement.campus_arrival_date)
 
+    def test_unclassified_cross_campus_move_preserves_original_year_and_completes(self):
+        source = self.occupied()
+        old = self.student.current_campus_assignment
+        destination = self.transfer_target(cross_campus=True)
+        self.assertIsNone(self.student.current_enrollment)
+        transfer = TransferService.request_transfer(
+            actor=self.admin, source_assignment=source, destination_bed=destination,
+            reason="Verified move", requested_move_date=self.day, authorize_placement=True,
+        )
+        self.assertIsNone(transfer.placement_plan["academic_year"])
+        TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.day)
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.assertEqual(self.student.current_campus_assignment, old)
+        TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        new = self.student.current_campus_assignment
+        old.refresh_from_db()
+        self.assertEqual(old.academic_year_id, self.year.pk)
+        self.assertEqual(old.end_date, new.start_date)
+        self.assertIsNone(new.academic_year_id)
+        self.assertEqual(new.campus_id, destination.room.floor.building.campus_id)
+        self.assertEqual(Assignment.objects.get(transfer_request=transfer).status, Assignment.Status.CHECKED_IN)
+
     def test_coordinated_cancel_after_stale_placement_preserves_source(self):
         source = self.occupied()
         placement = self.student.current_building_placement
@@ -1507,7 +1534,7 @@ class CoordinatedTransferMigrationTests(LifecycleFixtures, TransactionTestCase):
             transaction.set_rollback(True)
 
 class FreshHousingLifecycleTests(TestCase):
-    def test_provision_claim_book_arrive_and_checkout_without_enrollment(self):
+    def test_provision_claim_book_arrive_and_checkout_without_academic_placement_data(self):
         from apps.bookings.services.booking_period_service import create_booking_period
         from apps.profiles.provisioning.service import IdentityProvisioningService
 
@@ -1523,13 +1550,14 @@ class FreshHousingLifecycleTests(TestCase):
         provisioned = IdentityProvisioningService.provision_student(
             actor=admin, student_id="0000000119", first_name="Fictional", last_name="Arrival",
             gender=Gender.objects.get(code="M"), nationality="LR", date_of_birth=dob,
+            eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+            campus=campus, building=building, placement_start_date=day,
+            placement_reason="Verified housing authorization",
         )
         student = provisioned.profile
-        StudentService.set_eligibility(actor=admin, student=student, eligibility_status=Student.EligibilityStatus.ELIGIBLE)
-        placement = CampusAssignmentService.assign_student(
-            actor=admin, student=student, campus=campus, academic_year=year,
-            start_date=day, building=building, reason="Verified housing authorization",
-        )
+        placement = student.campus_assignments.get()
+        self.assertIsNone(placement.academic_year_id)
+        self.assertIsNone(student.current_enrollment)
         self.assertFalse(Assignment.objects.exists())
         self.assertFalse(BookingRequest.objects.exists())
         self.assertFalse(provisioned.account.is_claimed)

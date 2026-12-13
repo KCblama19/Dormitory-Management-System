@@ -79,7 +79,7 @@ class AcademicUpdatePlan:
     row_number: int
     identifier: str
     student_pk: int
-    academic_year_pk: int
+    academic_year_pk: int | None
 
     enrollment_action: str
     campus_action: str
@@ -714,7 +714,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
         row_number=row.number,
         identifier=identifier,
         student_pk=student.pk,
-        academic_year_pk=year.pk,
+        academic_year_pk=year.pk if year is not None else None,
         enrollment_action=enrollment_action,
         campus_action=campus_action,
         progression_source_pk=(
@@ -766,7 +766,8 @@ def _lock_academic_references(data, source):
     """
     year = data["academic_year"]
 
-    years = {year.pk: year}
+    active_year_pk = year.pk if year is not None else None
+    years = {year.pk: year} if year is not None else {}
 
     if source is not None:
         source_year = source.academic_year
@@ -775,7 +776,7 @@ def _lock_academic_references(data, source):
     for pk in sorted(years):
         AcademicYearService.lock_for_reference(
             years[pk],
-            require_active=(pk == year.pk),
+            require_active=(pk == active_year_pk),
         )
 
     program = data["program_code"]

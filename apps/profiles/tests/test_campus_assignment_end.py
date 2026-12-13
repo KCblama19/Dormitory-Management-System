@@ -422,7 +422,8 @@ class CampusPlacementEndTests(TestCase):
             response.context["can_end_placement"],
         )
 
-        self.assertFalse(
+        # Inactive year classification does not restrict placement actions.
+        self.assertTrue(
             response.context["can_transfer_placement"],
         )
 

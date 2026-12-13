@@ -2,9 +2,11 @@
 
 from django import forms
 
+from apps.accommodations.models import Building, Campus
 from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
 from apps.accounts.models import User
 from apps.core.forms import OperationForm, StyledFormMixin
+from apps.profiles.student.forms.campus_assignment_forms import CampusPlacementChoiceField
 from apps.profiles.student.models.student_models import Student
 
 
@@ -208,6 +210,11 @@ class DeleteStudentIdentityForm(OperationForm):
         ),
     )  
     
+class ProvisioningBuildingChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, building):
+        return f"{building} — {building.campus.name} ({building.campus.code})"
+
+
 class StudentProvisioningForm(InstitutionalProvisioningForm):
     """Collect everything required to provision a new student identity."""
 
@@ -236,7 +243,29 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
     eligibility_status = forms.ChoiceField(
         label="Housing eligibility",
         choices=Student.EligibilityStatus.choices,
-        initial=Student.EligibilityStatus.PENDING,
+        initial=Student.EligibilityStatus.ELIGIBLE,
+    )
+
+    campus = CampusPlacementChoiceField(
+        queryset=Campus.objects.active().filter(university__is_active=True)
+        .select_related("university").order_by("university__name", "name", "code"),
+        required=False,
+        empty_label="No campus placement",
+    )
+    building = ProvisioningBuildingChoiceField(
+        queryset=Building.objects.active().filter(campus__is_active=True, campus__university__is_active=True)
+        .select_related("campus").order_by("campus__name", "name", "pk"),
+        required=False,
+        empty_label="No building authorization",
+    )
+    placement_start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    placement_reason = forms.CharField(
+        required=False,
+        max_length=255,
+        help_text="Required when authorizing a building.",
     )
 
     bio = forms.CharField(
@@ -262,5 +291,25 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         "email",
         "admission_status",
         "eligibility_status",
+        "campus",
+        "building",
+        "placement_start_date",
+        "placement_reason",
         "bio",
     )
+
+    def clean(self):
+        data = super().clean()
+        campus = data.get("campus")
+        building = data.get("building")
+        start = data.get("placement_start_date")
+        reason = data.get("placement_reason")
+        if campus and not start:
+            self.add_error("placement_start_date", "Enter the placement start date.")
+        if not campus and (building or start or reason):
+            self.add_error("campus", "Select the campus for this placement.")
+        if campus and building and building.campus_id != campus.pk:
+            self.add_error("building", "Select a building on the chosen campus.")
+        if building and not reason:
+            self.add_error("placement_reason", "Enter the reason for the building authorization.")
+        return data

@@ -44,3 +44,7 @@ A coordinated plan records the reviewed placement identities and versions, exact
 The date-only model requires a transition date after the source interval starts. A cross-campus transition requires the campuses to share the same local calendar date at completion. Resolve scheduled or conflicting placements first. An already effective destination authorization can be reused after revalidation. A blocked completion leaves the source and destination records available for explicit resolution. Reversing A4 removes the saved plan and year reference, so back up this evidence and resolve open coordinated transfers before any rollback.
 
 All A4 rehearsals used fictional data on disposable databases. The three A1 historical placement decisions, unclassified booking periods and unresolved legacy bookings still require authorized cutover review.
+
+## A5.1 cutover
+
+Apply `profiles.0017_optional_campus_placement_academic_year` before enabling unclassified campus placements. The migration drops the placement column's `NOT NULL` constraint and retains the protected foreign key and campus interval constraints. Existing year references and recorded decisions remain in place. Once unclassified placements exist, an old-schema rollback requires an explicit data decision. [A5 architecture](A5_ACCOMMODATION_FIRST_ARCHITECTURE.md)

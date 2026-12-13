@@ -177,9 +177,7 @@ class CampusAssignmentDetailView(
         )
 
         context["is_current_placement"] = (
-            assignment.status
-            == StudentAssignCampus.AssignmentStatus.ACTIVE
-            and assignment.academic_year.is_current
+            StudentAssignCampus.objects.covering_date().filter(pk=assignment.pk).exists()
         )
 
         context["can_transfer_placement"] = (
@@ -189,7 +187,6 @@ class CampusAssignmentDetailView(
             )
             and assignment.status
             == StudentAssignCampus.AssignmentStatus.ACTIVE
-            and assignment.academic_year.is_active
         )
 
         context["can_end_placement"] = (
@@ -451,12 +448,10 @@ class CampusAssignmentTransferView(CampusAssignmentTargetView):
         if (
             assignment.status
             != StudentAssignCampus.AssignmentStatus.ACTIVE
-            or not assignment.academic_year.is_active
         ):
             messages.warning(
                 request,
-                "Only active campus placements in an active "
-                "academic year can be transferred.",
+                "Only active campus placements can be transferred.",
             )
 
             return redirect(
@@ -496,7 +491,7 @@ class CampusAssignmentTransferView(CampusAssignmentTargetView):
         return CampusAssignmentService.transfer_student(
             actor=self.request.user,
             student=assignment.student,
-            academic_year=assignment.academic_year,
+            academic_year=data["academic_year"],
             new_campus=data["new_campus"],
             start_date=data["start_date"],
             campus_arrival_date=data["campus_arrival_date"],
@@ -519,7 +514,6 @@ class CampusAssignmentTransferView(CampusAssignmentTargetView):
         )
 
         return super().assignment_saved(assignment)
-    
 
 class CampusAssignmentEndView(CampusAssignmentTargetView):
     """
@@ -680,4 +674,3 @@ class CampusArrivalView(CampusAssignmentTargetView):
         )
 
         return super().assignment_saved(assignment)
-    

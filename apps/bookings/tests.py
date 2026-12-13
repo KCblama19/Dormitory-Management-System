@@ -377,6 +377,10 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertEqual(BookingRequest.objects.values().get(pk=booking.pk), original)
 
     def test_solo_discovery_submission_and_reservation_navigation(self):
+        placement = self.organizer.campus_assignments.get()
+        placement.academic_year = None
+        placement.save(update_fields=["academic_year"])
+        self.assertIsNone(self.organizer.current_enrollment)
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         url = self.student_url("create")
         page = self.client.get(url, self.data())

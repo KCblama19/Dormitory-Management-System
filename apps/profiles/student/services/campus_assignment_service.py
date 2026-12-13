@@ -30,8 +30,8 @@ class CampusAssignmentService:
         actor: User,
         student: Student,
         campus: Campus,
-        academic_year: AcademicYear,
         start_date: date,
+        academic_year: AcademicYear | None = None,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_campus_timezone: str | None = None,
@@ -44,10 +44,8 @@ class CampusAssignmentService:
 
         CampusAssignmentService._lock_student(student.pk)
         CampusAssignmentService._validate_arrival(campus_arrival_date)
-        academic_year = AcademicYearService.lock_for_reference(
-            academic_year,
-            require_active=True,
-        )
+        if academic_year is not None:
+            academic_year = AcademicYearService.lock_for_reference(academic_year, require_active=True)
         campus = CampusAssignmentService._lock_available_campus(
             campus,
         )
@@ -90,8 +88,8 @@ class CampusAssignmentService:
         actor: User,
         student: Student,
         new_campus: Campus,
-        academic_year: AcademicYear,
         start_date: date,
+        academic_year: AcademicYear | None = None,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_assignment_id: int | None = None,
@@ -186,12 +184,8 @@ class CampusAssignmentService:
             campus_arrival_date,
         )
 
-        # New destination placements require an active academic
-        # year, just like ordinary placement creation.
-        academic_year = AcademicYearService.lock_for_reference(
-            academic_year,
-            require_active=True,
-        )
+        if academic_year is not None:
+            academic_year = AcademicYearService.lock_for_reference(academic_year, require_active=True)
 
         new_campus = (
             CampusAssignmentService._lock_available_campus(
