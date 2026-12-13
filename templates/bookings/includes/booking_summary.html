@@ -6,12 +6,12 @@
         <a class="btn btn-outline-secondary" href="{% if is_group %}#application{% else %}{{ group_url }}{% querystring mode_filters %}{% endif %}"{% if is_group %} aria-current="page"{% endif %}><i class="bi bi-people" aria-hidden="true"></i> Group</a>
     </nav>
     <dl class="booking-summary-facts">
-        <dt>Campus</dt><dd>{{ context_building.campus.name|default:"â€”" }}</dd>
-        <dt>Building</dt><dd>{{ context_building.name|default:"â€”" }}</dd>
-        <dt>Room</dt><dd>{{ selected_room.full_code|default:"â€”" }}</dd>
-        <dt>Planned check-in</dt><dd>{{ discovery.cleaned_data.planned_check_in|date:"j M Y"|default:"â€”" }}</dd>
+        <dt>Campus</dt><dd>{{ context_building.campus.name|default:"—" }}</dd>
+        <dt>Building</dt><dd>{{ context_building.name|default:"—" }}</dd>
+        <dt>Room</dt><dd>{{ selected_room.full_code|default:"—" }}</dd>
+        <dt>Planned check-in</dt><dd>{{ discovery.cleaned_data.planned_check_in|date:"j M Y"|default:"—" }}</dd>
         <dt>Mode</dt><dd>{% if is_group %}Group{% else %}Individual{% endif %}</dd>
-        <dt>Party size</dt><dd>{{ party_size|default:"â€”" }}</dd>
+        <dt>Party size</dt><dd>{{ party_size|default:"—" }}</dd>
     </dl>
 
     {% include "includes/form_errors.html" with form=form only %}
@@ -38,7 +38,7 @@
             {% if form.fields.period_id.queryset %}
                 <ul class="booking-period-windows">
                     {% for period in form.fields.period_id.queryset %}
-                        <li><strong>{{ period.name }} Â· {{ period.academic_year|default:"Unclassified" }}</strong><br>{% format_campus_arrival period.opens_at context_building.campus %} â€“ {% format_campus_arrival period.closes_at context_building.campus %}</li>
+                        <li><strong>{{ period.name }} · {{ period.academic_year|default:"Unclassified" }}</strong><br>{% format_campus_arrival period.opens_at context_building.campus %} – {% format_campus_arrival period.closes_at context_building.campus %}</li>
                     {% endfor %}
                 </ul>
             {% endif %}
@@ -51,7 +51,7 @@
             {% else %}
                 <div class="booking-summary-roster">
                     <h3 class="h6">Booking for</h3>
-                    <p class="mb-0">{{ request.user.student.full_name }} Â· {{ request.user.student.student_id }}</p>
+                    <p class="mb-0">{{ request.user.student.full_name }} · {{ request.user.student.student_id }}</p>
                 </div>
                 <p class="small text-muted">Your selected bed is held while your request is reviewed.</p>
             {% endif %}
@@ -62,7 +62,7 @@
                     <h3 class="h6" id="review-exact-beds">Review selected beds</h3>
                     <ul>
                         {% for student, bed in selection_review %}
-                            <li>{{ student.full_name }} Â· Bed {{ bed.position }}</li>
+                            <li>{{ student.full_name }} · Bed {{ bed.position }}</li>
                         {% endfor %}
                     </ul>
                 </section>

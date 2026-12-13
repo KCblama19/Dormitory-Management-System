@@ -355,6 +355,18 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
     def setUp(self):
         self.client.force_login(self.organizer.user)
 
+    def test_staff_building_picker_preserves_unicode_names_and_separators(self):
+        self.campus.name = "明德校区"
+        self.campus.save(update_fields=["name"])
+        self.campus.refresh_from_db()
+        self.assertEqual(self.campus.name, "明德校区")
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("bookings:staff_booking_entry"))
+        label = f"{self.building.name} · 明德校区 · {self.building.building_number}"
+        self.assertContains(response, label)
+        self.assertNotContains(response, "Â·")
+
     def test_ticket_uses_canonical_permission_scope_and_is_private(self):
         booking = self.submit()
         headers = {"X-Record-Drawer": "booking"}

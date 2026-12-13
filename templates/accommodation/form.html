@@ -45,7 +45,7 @@
                         <p>The following beds will be retired and kept in the inventory history.</p>
                         <ul>
                             {% for bed in impact.excess_beds %}
-                                <li>{{ bed.code }} Â· {{ bed.get_status_display }}</li>
+                                <li>{{ bed.code }} · {{ bed.get_status_display }}</li>
                             {% endfor %}
                         </ul>
                     {% else %}

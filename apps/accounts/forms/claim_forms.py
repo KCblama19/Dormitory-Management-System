@@ -49,12 +49,17 @@ class VerifyUserDOBForm(forms.Form):
         label="Date of birth",
         help_text="Use the date of birth registered with your university.",
         widget=forms.DateInput(
+            format="%Y-%m-%d",
             attrs={
                 "type": "date",
                 "autocomplete": "bday",
             }
         ),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["date_of_birth"].widget.attrs["max"] = timezone.localdate().isoformat()
 
     def clean_date_of_birth(self) -> date:
         """Reject dates of birth that are in the future."""

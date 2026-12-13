@@ -508,7 +508,7 @@ def _get_staff_url_object(queryset, pk):
 
 class BookingBuildingChoice(forms.ModelChoiceField):
     def label_from_instance(self, building):
-        return f"{building.name} Â· {building.campus.name} Â· {building.building_number}"
+        return f"{building.name} · {building.campus.name} · {building.building_number}"
 
 
 class StaffBookingBuildingForm(StyledFormMixin, forms.Form):
