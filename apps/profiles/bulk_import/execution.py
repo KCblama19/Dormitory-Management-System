@@ -30,6 +30,7 @@ from apps.profiles.bulk_import.updates import (
     _require_admin,
 )
 from apps.profiles.models import AcademicYear, Program, Staff, Student
+from apps.profiles.student.services.academic_reference_service import update_academic_reference
 from apps.university.models import University
 
 
@@ -49,12 +50,13 @@ def _lock_references(reviewed):
     readiness = reviewed["readiness_state"]
     academic = reviewed["academic_plan"]
     state = academic["expected_state"] if academic else {}
+    targets = (reviewed.get("academic_reference_plan") or {}).get("targets", {})
     profile = reviewed["profile_plan"]
     gender_change = profile["changes"].get("gender_id") if profile else None
 
     references = (
         (AcademicYear, (values.get("academic_year"), state.get("academic_year"),
-                        state.get("source_year"), readiness.get("academic_year"))),
+                        state.get("source_year"), readiness.get("academic_year"), targets.get("admission_cohort"))),
         (Program, (values.get("program_code"), state.get("program"))),
         (University, (create.get("university"), state.get("university"),
                       readiness.get("university"), reviewed.get("reference_context"))),
@@ -72,6 +74,8 @@ def _lock_references(reviewed):
                 ProgramService.lock_for_enrollment(Program(pk=pk))
         else:
             lock_rows(model, pks, mode="exclusive" if model is Building else "shared")
+        if model is Program and targets.get("reference_program"):
+            lock_rows(Program, [targets["reference_program"]["pk"]], mode="shared")
 
 
 @sensitive_variables()
@@ -152,6 +156,11 @@ def _execute_row(actor, batch, row):
                 apply_changes(actor, profile, changes)
         status = ImportBatchRow.Status.UPDATED
 
+    if current.academic_reference_plan and current.academic_reference_plan["changes"]:
+        update_academic_reference(
+            actor=actor, student=profile, values=current.academic_reference_plan["changes"],
+        )
+
     if kind == "students" and batch.onboarding_purpose == ImportBatch.OnboardingPurpose.ACCOMMODATION_READY:
         student = _get_profile(kind, current.identifier)
         identity_source = ImportRow(number=row.row_number, values={"student_id": current.identifier})
@@ -176,8 +185,13 @@ def process_next_row(batch_id, actor):
         return False
     legacy_review = (
         batch.kind == ImportBatch.Kind.STUDENTS
-        and not batch.reference_config
-        and batch.reviewed_configuration == configuration_digest(batch, legacy=True)
+        and (
+            batch.reviewed_configuration == configuration_digest(batch, student_contract=2)
+            or (
+                not batch.reference_config
+                and batch.reviewed_configuration == configuration_digest(batch, legacy=True)
+            )
+        )
     )
     if (
         batch.confirmed_by_id != fresh_actor.pk

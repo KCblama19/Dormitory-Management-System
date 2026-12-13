@@ -32,6 +32,8 @@ from apps.profiles.student.forms.student_profile_forms import (
 )
 from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.forms.academic_reference_forms import AcademicReferenceForm
+from apps.profiles.student.services.academic_reference_service import academic_reference, update_academic_reference
 from apps.profiles.student.services.student_service import StudentService
 
 from apps.profiles.provisioning.views import (
@@ -457,6 +459,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
         context["current_enrollment"] = (
             self.object.current_enrollment
         )
+        context["academic_reference"] = academic_reference(self.object)
 
         context["current_campus_assignment"] = (
             self.object.current_campus_assignment
@@ -1022,6 +1025,45 @@ class StudentAdmissionConfirmationView(
 
         return context
     
+class StudentAcademicReferenceView(StudentAdminMixin, FormView):
+    template_name = "profiles/students/academic_reference_form.html"
+    form_class = AcademicReferenceForm
+
+    @cached_property
+    def student(self):
+        return get_object_or_404(Student, pk=self.kwargs["pk"])
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "student": self.student,
+            "reference": academic_reference(self.student),
+        }
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(student=self.student, **kwargs)
+
+    def form_valid(self, form):
+        try:
+            update_academic_reference(
+                actor=self.request.user, student=self.student, values=form.reference_values(),
+                expected_version=form.cleaned_data["version"],
+            )
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied from exc
+        except NotFoundError as exc:
+            raise Http404 from exc
+        except (ConflictError, ValidationError) as exc:
+            if isinstance(exc.message, dict):
+                for field, errors in exc.message.items():
+                    form.add_error(field if field in form.fields else None, errors)
+            else:
+                form.add_error(None, exc.message)
+            return self.form_invalid(form)
+        messages.success(self.request, "Academic information saved.")
+        return redirect(reverse("profiles:student-detail", args=[self.student.pk]) + "#academic-information")
+
+
 class StudentDeleteView(StudentAdminMixin, View):
     """Process a protected identity deletion from the student profile."""
 

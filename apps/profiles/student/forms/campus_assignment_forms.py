@@ -161,6 +161,7 @@ class AssignStudentCampusForm(OperationForm):
     student = forms.ModelChoiceField(queryset=Student.objects.all())
     campus = forms.ModelChoiceField(queryset=Campus.objects.active())
     academic_year = forms.ModelChoiceField(
+        label="Campus placement year",
         queryset=AcademicYear.objects.active().order_by("-start_date"),
         required=False,
         empty_label="No academic year",
@@ -340,7 +341,7 @@ class CampusPlacementTransferForm(CampusTransferDetailsForm):
         empty_label="Select destination campus",
     )
     academic_year = forms.ModelChoiceField(
-        label="Destination academic year",
+        label="Destination campus placement year",
         queryset=AcademicYear.objects.active().order_by("-start_date"),
         required=False,
         empty_label="No academic year",

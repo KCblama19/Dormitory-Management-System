@@ -177,7 +177,7 @@ class EnrollmentCreationTests(TestCase):
     # FORM PRESENTATION
     # ---------------------------------------------------------
 
-    def test_profile_creation_form_binds_student_and_current_year(self):
+    def test_profile_creation_form_binds_student_and_requires_explicit_cohort(self):
         response = self.client.get(self.create_url)
 
         self.assertEqual(response.status_code, 200)
@@ -203,10 +203,8 @@ class EnrollmentCreationTests(TestCase):
             self.student.pk,
         )
 
-        self.assertEqual(
-            form.initial["academic_year"],
-            self.academic_year.pk,
-        )
+        self.assertNotIn("academic_year", form.initial)
+        self.assertTrue(form.fields["academic_year"].required)
 
         self.assertNotIn(
             "enrollment_status",
@@ -967,4 +965,3 @@ class EnrollmentCreationTests(TestCase):
             .count(),
             1,
         )
-        

@@ -512,7 +512,10 @@ class ProfileImportTemplateTests(SimpleTestCase):
             "campus_code building_id campus_start_date campus_arrival_date bio"
         ).split()
         self.assertEqual(template_columns("students"), tuple(standard))
-        advanced = (*legacy, "campus", "building", "building_code")
+        advanced = (
+            *legacy, "campus", "building", "building_code", "reference_program",
+            "admission_cohort", "reference_year_of_study", "reference_expected_graduation_date",
+        )
         self.assertEqual(template_columns("students", advanced=True), advanced)
         self.assertEqual(
             suggest_column_mapping("students", standard), {column: column for column in standard},

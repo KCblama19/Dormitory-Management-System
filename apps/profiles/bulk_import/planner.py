@@ -21,6 +21,7 @@ from apps.profiles.bulk_import.academic_updates import (
     AcademicUpdatePlan,
     _build_academic_plan,
 )
+from apps.profiles.bulk_import.academic_references import REFERENCE_COLUMNS, plan_reference
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.profiles.bulk_import.defaults import is_blank
 from apps.profiles.bulk_import.limits import DEFAULT_IMPORT_LIMITS
@@ -96,6 +97,7 @@ class PlannedImportRow:
     readiness: AccommodationReadiness | None = None
 
     reference_context: dict | None = field(default=None, repr=False)
+    academic_reference_plan: dict | None = field(default=None, repr=False)
     readiness_state: dict = field(
         default_factory=dict,
         repr=False,
@@ -453,6 +455,9 @@ def _plan_creation(kind, row, prepared):
         source_values=dict(row.values),
         creation_values=dict(prepared.effective_values),
         creation_state=_creation_snapshot(data, account),
+        academic_reference_plan=(
+            plan_reference(row.values, formal_values=data) if kind == "students" else None
+        ),
         readiness=prepared.readiness,
         warnings=warnings,
         credential_expected=credential_expected,
@@ -631,7 +636,7 @@ def _plan_existing(
         for name, value in row.values.items()
         if (
             kind != "students"
-            or name not in STUDENT_ACADEMIC_FIELDS
+            or name not in (STUDENT_ACADEMIC_FIELDS | set(REFERENCE_COLUMNS))
         )
     }
 
@@ -660,8 +665,10 @@ def _plan_existing(
             )
         )
 
+    reference_plan = plan_reference(row.values, profile) if kind == "students" else None
     has_changes = (
         profile_plan.has_changes
+        or bool(reference_plan and reference_plan["changes"])
         or (
             academic_plan is not None
             and academic_plan.has_changes
@@ -725,6 +732,7 @@ def _plan_existing(
         source_values=dict(row.values),
         profile_plan=profile_plan,
         academic_plan=academic_plan,
+        academic_reference_plan=reference_plan,
         readiness=readiness,
         readiness_state=readiness_state,
         errors=errors,

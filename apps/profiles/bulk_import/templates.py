@@ -45,6 +45,10 @@ FIELD_INSTRUCTIONS = {
     ),
     "enrollment_start_date": "Use YYYY-MM-DD.",
     "expected_graduation_date": "Use YYYY-MM-DD.",
+    "reference_program": "Existing program name or code for basic academic information.",
+    "admission_cohort": "Existing academic year name for institutional admission.",
+    "reference_year_of_study": "Recorded positive year of study for basic academic information.",
+    "reference_expected_graduation_date": "Basic expected graduation in YYYY-MM-DD.",
     "university_code": (
         "Existing university code. "
         "Required when the reference is otherwise ambiguous."

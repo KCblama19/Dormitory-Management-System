@@ -118,7 +118,7 @@ def _history_identifier(value) -> str:
 
 
 
-def configuration_digest(batch, *, legacy=False):
+def configuration_digest(batch, *, legacy=False, student_contract=3):
     configuration = {
         "schema": batch.schema_version,
         "kind": batch.kind,
@@ -129,8 +129,8 @@ def configuration_digest(batch, *, legacy=False):
         "mapping": batch.column_mapping,
     }
     if batch.kind == ImportBatch.Kind.STUDENTS and not legacy:
-        # A5.1 student reviews must be previewed again under this contract.
-        configuration["student_reference_contract"] = 2
+        # Older student reviews must be previewed again under this contract.
+        configuration["student_reference_contract"] = student_contract
         configuration["reference_config"] = batch.reference_config
     return sha256(canonical_plan_json(configuration).encode()).hexdigest()
 

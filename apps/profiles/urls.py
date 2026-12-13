@@ -12,6 +12,7 @@ requests to the intended view without routing conflicts.
 from django.urls import path
 
 from apps.profiles.bulk_import import views as import_views
+from apps.profiles.academic_catalog import import_views as catalog_import_views
 from apps.profiles.views.student.history_review import review_history
 from apps.profiles.views.student.building_placement import building_placements
 
@@ -27,6 +28,7 @@ from apps.profiles.views.student.academic_year_views import (
 # Student views
 from apps.profiles.views.student.student_views import (
     StudentCreateView,
+    StudentAcademicReferenceView,
     StudentDetailView,
     StudentEligibilityView,
     StudentListView,
@@ -115,6 +117,10 @@ app_name = "profiles"
 
 
 urlpatterns = [
+    path("academic-catalog/import/<str:kind>/", catalog_import_views.catalog_import, name="catalog-import"),
+    path("academic-catalog/import/<str:kind>/template/<str:file_format>/",
+         catalog_import_views.catalog_template, name="catalog-import-template"),
+    path("students/<int:pk>/academic-information/", StudentAcademicReferenceView.as_view(), name="student-academic-reference"),
     path("students/<int:pk>/building-placements/", building_placements, name="student-building-placements"),
     path("academic-history/review/", review_history, name="history-review"),
     path("imports/", import_views.history, name="import-history"),

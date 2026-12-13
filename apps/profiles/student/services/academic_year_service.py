@@ -154,6 +154,8 @@ class AcademicYearService:
                 "An academic year with enrollment or campus "
                 "assignment records cannot be deleted."
             )
+        if year.student_admission_references.exists():
+            raise ConflictError("An academic year recorded as an admission cohort cannot be deleted.")
 
         try:
             year.delete()

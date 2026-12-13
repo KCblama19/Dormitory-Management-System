@@ -54,6 +54,16 @@
                                             <dt>{{ field }}</dt>
                                             <dd>{{ change.before|default_if_none:"-" }} &rarr; {{ change.after|default_if_none:"-" }}</dd>
                                         {% endfor %}
+                                        {% with references=row.plan_data.academic_reference_plan.targets %}
+                                            {% if references.reference_program %}
+                                                <dt>Resolved basic program</dt>
+                                                <dd>{{ references.reference_program.name }}</dd>
+                                            {% endif %}
+                                            {% if references.admission_cohort %}
+                                                <dt>Resolved admission cohort</dt>
+                                                <dd>{{ references.admission_cohort.name }}</dd>
+                                            {% endif %}
+                                        {% endwith %}
                                         {% if row.plan_data.academic_plan %}
                                             {% if row.plan_data.academic_plan.enrollment_action %}
                                                 <dt>Enrollment</dt>

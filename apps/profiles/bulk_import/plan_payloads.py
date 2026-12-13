@@ -192,6 +192,8 @@ def serialize_reviewed_plan(
     }
     if plan.reference_context is not None:
         payload["reference_context"] = _json_value(plan.reference_context)
+    if plan.academic_reference_plan is not None:
+        payload["academic_reference_plan"] = _json_value(plan.academic_reference_plan)
     return payload
 
 

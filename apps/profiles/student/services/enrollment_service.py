@@ -12,6 +12,7 @@ from apps.profiles.student.models.enrollment import EnrollmentProgramChange, Enr
 from apps.profiles.student.models.program import Program
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.academic_catalog.program_service import ProgramService
+from apps.profiles.student.services.academic_reference_service import supersede_program_reference
 from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
@@ -87,7 +88,10 @@ class EnrollmentService:
             enrollment_status=enrollment_status,
         )
 
-        return EnrollmentService._save(enrollment)
+        enrollment = EnrollmentService._save(enrollment)
+        if enrollment.is_primary and enrollment.enrollment_status == StudentEnrollment.EnrollmentStatus.ACTIVE:
+            supersede_program_reference(actor=actor, student=student)
+        return enrollment
     
     
     @staticmethod
@@ -494,6 +498,7 @@ class EnrollmentService:
                 )
 
         if enrollment.is_primary:
+            supersede_program_reference(actor=actor, student=enrollment.student)
             return enrollment
 
         # Release the old primary designation before promoting the
@@ -507,10 +512,12 @@ class EnrollmentService:
 
         enrollment.is_primary = True
 
-        return EnrollmentService._save(
+        enrollment = EnrollmentService._save(
             enrollment,
             ("is_primary",),
         )
+        supersede_program_reference(actor=actor, student=enrollment.student)
+        return enrollment
         
         
     @staticmethod

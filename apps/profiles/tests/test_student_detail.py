@@ -286,7 +286,7 @@ class StudentDetailTests(TestCase):
 
         self.assertContains(
             response,
-            "No current primary enrollment",
+            "No academic information recorded",
         )
 
         self.assertContains(

@@ -9,6 +9,14 @@ from apps.profiles.bulk_import.forms import (
 )
 
 
+REFERENCE_COLUMNS = (
+    "reference_program",
+    "admission_cohort",
+    "reference_year_of_study",
+    "reference_expected_graduation_date",
+)
+
+
 STUDENT_TEMPLATE_COLUMNS = (
     "student_id",
     "first_name",
@@ -49,6 +57,7 @@ ADVANCED_STUDENT_TEMPLATE_COLUMNS = (
     "campus",
     "building",
     "building_code",
+    *REFERENCE_COLUMNS,
 )
 
 
@@ -224,7 +233,7 @@ def allowed_columns(kind: str) -> set[str]:
 
     reference_columns = {"university_code", "campus_code", "building_code", "gender"}
     if kind == "students":
-        reference_columns.update(("campus", "building"))
+        reference_columns.update(("campus", "building", *REFERENCE_COLUMNS))
     return reference_columns | set(form_class.base_fields)
 
 

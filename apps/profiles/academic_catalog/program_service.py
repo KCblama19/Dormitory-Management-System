@@ -330,6 +330,8 @@ class ProgramService:
                     "The academic structure of a program with "
                     "enrollment history cannot be changed."
                 )
+            if program.student_academic_references.exists():
+                raise ConflictError("A program referenced by students cannot be restructured.")
 
             ProgramService._require_active_catalog(
                 degree=degrees.get(degree_id),
@@ -439,6 +441,8 @@ class ProgramService:
                 "A program with enrollment history "
                 "cannot be deleted."
             )
+        if program.student_academic_references.exists():
+            return "A program referenced by students cannot be deleted."
 
         return ""
 
