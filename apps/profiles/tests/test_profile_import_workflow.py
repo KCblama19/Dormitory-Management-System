@@ -170,6 +170,7 @@ class ProfileImportWorkflowTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("_auth_user_id", recipient.session)
         self.assertEqual(recipient.get(reverse("profiles:import-history")).status_code, 403)
+        return recipient
 
     def run_receipt(self, batch, detail):
         preview = self.client.get(detail)
@@ -424,6 +425,185 @@ class ProfileImportWorkflowTests(TestCase):
         self.assertFalse(Assignment.objects.exists())
         self.assertFalse(BookingRequest.objects.exists())
         self.assertFalse(BookingHold.objects.exists())
+
+    def test_standard_roster_students_share_housing_workflows_at_each_academic_level(self):
+        from apps.accommodations.models import Floor
+        from apps.accommodations.services.room_service import RoomService
+        from apps.assignments.services.transfer_service import TransferService
+        from apps.assignments.tests import allocation_url, make_staff
+        from apps.bookings.services.booking_period_service import create_booking_period
+        from apps.bookings.services.booking_service import BookingService
+        from apps.profiles.student.services.academic_reference_service import update_academic_reference
+        from apps.profiles.student.services.enrollment_service import EnrollmentService
+
+        destination_campus = Campus.objects.create(
+            university=self.campus.university, code="WEST", name="West Campus",
+            country="CN", timezone=self.campus.timezone,
+        )
+        destination_building = Building.objects.create(
+            campus=destination_campus, building_number="1", code=self.building.code,
+            name=self.building.name, max_floors=1, gender_policy=self.building.gender_policy,
+            student_population=self.building.student_population,
+            default_bed_configuration=self.building.default_bed_configuration,
+        )
+        rooms = [
+            RoomService.create_room(actor=self.admin, floor=Floor.objects.create(
+                building=building, floor_number=1, max_rooms_per_floor=2,
+            ))
+            for building in (self.building, destination_building)
+        ]
+        source_room, destination_room = rooms
+        exact_bed = source_room.beds.get(position=2)
+        move_bed = destination_room.beds.get(position=1)
+        staff = make_staff("A5RSTAFF", self.building, Staff.Role.BUILDING_STAFF)
+        manager = make_staff("A5RMGR", self.building, Staff.Role.BUILDING_MANAGER)
+        source_client = Client()
+        source_client.force_login(staff)
+        manager_client = Client()
+        manager_client.force_login(manager)
+
+        now = timezone.now()
+        period = create_booking_period(
+            actor=self.admin, building_id=self.building.pk, name="Fictional intake",
+            academic_year=self.year, opens_at=now - timedelta(hours=1),
+            closes_at=now + timedelta(hours=1),
+        )
+        previous_year = AcademicYear.objects.create(
+            name="Earlier cohort", start_date=self.today - timedelta(days=400),
+            end_date=self.today - timedelta(days=6),
+        )
+        program = Program.objects.create(
+            code="A5R-EX", name="Fictional exchange", program_type=Program.ProgramType.EXCHANGE,
+            instruction_language=Program.InstructionLanguage.ENGLISH,
+        )
+
+        def snapshot_housing(student):
+            return tuple(list(query.order_by("pk").values()) for query in (
+                student.campus_assignments.all(),
+                StudentBuildingPlacement.objects.filter(campus_placement__student=student),
+                Assignment.objects.filter(student=student),
+            ))
+
+        def checkout(client, reviewer, occupied):
+            detail = allocation_url("assignment-detail", occupied.pk)
+            self.assertRedirects(client.post(allocation_url("checkout-request", occupied.pk), {
+                "requested_checkout_date": self.today, "reason": "Fictional departure",
+            }), detail)
+            request = occupied.checkout_requests.get()
+            self.assertRedirects(reviewer.post(allocation_url("checkout-decide", occupied.pk, request.pk), {
+                "approve": "approve", "departure_confirmed": "yes",
+            }), detail)
+            occupied.refresh_from_db()
+            self.assertEqual(occupied.status, Assignment.Status.CHECKED_OUT)
+            self.assertTrue(occupied.bed.room.available_beds.filter(pk=occupied.bed_id).exists())
+
+        for index, academic_level in enumerate(("none", "basic", "formal"), start=1):
+            with self.subTest(academic_level=academic_level):
+                identifier = f"{index:010}"
+                fields = (
+                    "student_id", "first_name", "middle_name", "last_name", "date_of_birth",
+                    "gender", "nationality", "account_email", "campus", "building", "campus_start_date",
+                )
+                content = (
+                    f"{','.join(fields)}\n"
+                    f"{identifier},Fictional,,Boarder,2004-01-01,M,GH,,MAIN,Dormitory A,"
+                    f"{self.today - timedelta(days=2)}\n"
+                ).encode()
+                batch, detail = self.stage_web(
+                    "students", "fictional-accommodation.csv", content, {field: field for field in fields},
+                    defaults={
+                        "purpose": ImportBatch.OnboardingPurpose.ACCOMMODATION_READY,
+                        "university_context": self.campus.university_id,
+                        "expected_check_in": self.today,
+                    },
+                )
+                delivered_id, secret = self.run_receipt(batch, detail)
+                self.assertEqual(delivered_id, identifier)
+                client = self.assert_claim_and_login(delivered_id, secret)
+                student = Student.objects.get(student_id=identifier)
+                self.assertTrue(student.user.is_claimed)
+                self.assertEqual(student.current_campus_assignment.campus, self.campus)
+                self.assertIsNone(student.current_campus_assignment.academic_year_id)
+                self.assertEqual(student.current_building_placement.building, self.building)
+                self.assertIsNone(student.current_enrollment)
+                self.assertFalse(hasattr(student, "academic_reference"))
+                self.assertFalse(Assignment.objects.filter(student=student).exists())
+
+                if academic_level == "basic":
+                    update_academic_reference(actor=self.admin, student=student, values={"program_id": program.pk})
+                elif academic_level == "formal":
+                    enrollment = EnrollmentService.create_enrollment(
+                        actor=self.admin, student=student, program=program, academic_year=previous_year,
+                        start_date=previous_year.start_date, year_of_study=1,
+                    )
+
+                self.assertEqual(source_client.post(allocation_url("allocation-new"), {
+                    "building_id": self.building.pk, "method": "AUTOMATIC", "students": [student.pk],
+                    "expected_check_in": self.today, "check_in_deadline": self.today,
+                    "grace_period_days": 2, "action": "reserve",
+                }).status_code, 302)
+                allocated = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
+                self.assertEqual(allocated.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
+                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", allocated.pk)),
+                                     allocation_url("assignment-detail", allocated.pk))
+                checkout(client, manager_client, allocated)
+
+                self.assertEqual(client.post(reverse("bookings:student_booking_create"), {
+                    "room_id": source_room.pk, "period_id": period.pk, "planned_check_in": self.today,
+                    f"bed_{student.pk}": exact_bed.pk,
+                }).status_code, 302)
+                booking = BookingRequest.objects.get(applicant=student)
+                self.assertEqual(BookingHold.objects.get(participant__booking=booking).bed_id, exact_bed.pk)
+                BookingService.approve_solo(
+                    actor=manager, booking_id=booking.pk, check_in_deadline=self.today,
+                )
+                reserved = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
+                self.assertEqual(reserved.bed_id, exact_bed.pk)
+                self.assertEqual(reserved.allocation_member.allocation_request.booking_request_id, booking.pk)
+                self.assertFalse(BookingHold.objects.filter(participant__booking=booking, closed_at__isnull=True).exists())
+
+                before = snapshot_housing(student)
+                if academic_level == "basic":
+                    reference = update_academic_reference(
+                        actor=self.admin, student=student, values={"year_of_study": 2},
+                    )
+                    self.assertEqual(reference.year_of_study, 2)
+                elif academic_level == "formal":
+                    enrollment = EnrollmentService.create_progression(
+                        actor=self.admin, source_enrollment=enrollment, program=program,
+                        academic_year=self.year, start_date=self.today, year_of_study=2,
+                    )
+                    self.assertEqual(enrollment.progressions.get().year_of_study, 2)
+                self.assertEqual(snapshot_housing(student), before)
+
+                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", reserved.pk)),
+                                     allocation_url("assignment-detail", reserved.pk))
+                reserved.refresh_from_db()
+                self.assertEqual(reserved.status, Assignment.Status.CHECKED_IN)
+                transfer = TransferService.request_transfer(
+                    actor=self.admin, source_assignment=reserved, destination_bed=move_bed,
+                    reason="Fictional campus move", requested_move_date=self.today, authorize_placement=True,
+                )
+                TransferService.approve_transfer(actor=self.admin, transfer_request=transfer, approved_move_date=self.today)
+                reserved.refresh_from_db()
+                self.assertEqual(reserved.status, Assignment.Status.CHECKED_IN)
+                self.assertEqual(student.current_campus_assignment.campus, self.campus)
+                TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+                reserved.refresh_from_db()
+                self.assertEqual(reserved.status, Assignment.Status.CHECKED_OUT)
+                self.assertEqual(student.current_campus_assignment.campus, destination_campus)
+                self.assertEqual(student.current_building_placement.building, destination_building)
+                moved = Assignment.objects.get(transfer_request=transfer, status=Assignment.Status.CHECKED_IN)
+                self.assertEqual(moved.bed_id, move_bed.pk)
+
+                if academic_level == "formal":
+                    before = snapshot_housing(student)
+                    completed = EnrollmentService.complete_enrollment(
+                        actor=self.admin, enrollment=enrollment, end_date=self.today,
+                    )
+                    self.assertEqual(completed.enrollment_status, StudentEnrollment.EnrollmentStatus.COMPLETED)
+                    self.assertEqual(snapshot_housing(student), before)
+                checkout(client, self.client, moved)
 
     def test_update_only_context_resolves_missing_placement_for_restricted_student(self):
         account = User.objects.create_student(date_of_birth=date(2004, 1, 1), password="FictionalPassword!")
