@@ -48,7 +48,7 @@ class SoloBookingForm(OperationForm):
             label = f"Bed for {student.full_name}" if len(roster) > 1 else "Your bed"
             self.fields[name] = BedChoiceField(
                 queryset=beds, label=label, empty_label="Choose a bed",
-                widget=forms.Select(attrs={"class": "form-select"}),
+                widget=forms.Select(attrs={"class": "form-select", "data-native-select": ""}),
             )
             self.bed_fields[student.pk] = name
 
@@ -83,6 +83,8 @@ class SoloBookingForm(OperationForm):
 
 class BookingApprovalForm(OperationForm):
     """Collect the reservation schedule during booking approval."""
+
+    review_token = forms.CharField(widget=forms.HiddenInput)
 
     check_in_deadline = forms.DateField(
         label="Check-in deadline",
@@ -272,7 +274,6 @@ class BookingInvitationResponseForm(OperationForm):
 
     response = forms.ChoiceField(
         choices=(("accept", "Accept"), ("decline", "Decline")),
-        widget=forms.RadioSelect(attrs={"class": "booking-invitation-choices"}),
     )
     
 class RoommateGroupForm(OperationForm):

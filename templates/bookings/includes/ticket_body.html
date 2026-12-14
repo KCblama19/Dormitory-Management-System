@@ -1,7 +1,9 @@
-{% load housing_labels %}
+{% load housing_labels workspace_tags %}
 <section class="dms-ticket-identity dms-panel dms-form-section mb-3" aria-label="Booking identity">
     {% include "bookings/includes/status.html" %}
-    {% if booking.status == "APPROVED" and not booking.closed_at %}
+    {% if booking.status == "APPROVED" and own_assignment or booking.status == "APPROVED" and reservations %}
+        <p class="small mt-2 mb-0">Reservation confirmed.</p>
+    {% elif booking.status == "APPROVED" and not booking.closed_at %}
         <p class="small text-muted mt-2 mb-0">The reservation is created after allocation is confirmed.</p>
     {% elif booking.status == "PENDING_ADMIN_REVIEW" and not can_review %}
         <p class="small text-muted mt-2 mb-0">A booking reviewer will decide this request.</p>
@@ -10,15 +12,26 @@
     {% if operations_ticket or booking.applicant.user_id == request.user.pk %}
         <div>{{ booking.applicant.student_id }}</div>
     {% endif %}
-    <p class="text-muted mb-0">{% if booking.roommate_group_id %}Group booking{% else %}Individual booking{% endif %} · Ref. {{ booking.pk }}</p>
+    <p class="text-muted mb-0">{% if booking.roommate_group_id %}{{ booking.roommate_group.name }} · Group booking{% else %}Individual booking{% endif %}</p>
 </section>
 {% include "bookings/includes/detail.html" %}
 {% if operations_ticket %}
     {% include "bookings/includes/staff_ticket_record.html" %}
 {% elif own_assignment %}
     <section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-assignment">
-        <h2 class="h5" id="booking-assignment">My assigned bed</h2>
+        <h2 class="h5" id="booking-assignment">My accommodation</h2>
         <p class="mb-1">{{ own_assignment.bed|housing_bed }}</p>
         {% include "assignments/includes/status.html" with record=own_assignment only %}
     </section>
 {% endif %}
+<details class="mb-2">
+    <summary>Booking history and reference</summary>
+    <dl class="booking-summary-facts mt-2 mb-0">
+        <dt>Reference</dt><dd>{{ booking.pk }}</dd>
+        {% with campus=booking.room.floor.building.campus %}
+            <dt>Submitted</dt><dd>{% format_campus_arrival booking.submitted_at campus %}</dd>
+            {% if booking.decided_at %}<dt>Reviewed</dt><dd>{% format_campus_arrival booking.decided_at campus %}</dd>{% endif %}
+            {% if booking.closed_at %}<dt>Closed</dt><dd>{% format_campus_arrival booking.closed_at campus %}</dd>{% endif %}
+        {% endwith %}
+    </dl>
+</details>

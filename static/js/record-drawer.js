@@ -15,6 +15,73 @@
     ]);
     let request;
     let trigger;
+    let deciding = false;
+
+    const queue = document.querySelector("[data-booking-queue]");
+    if (queue) {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem("booking-queue-return"));
+            sessionStorage.removeItem("booking-queue-return");
+            if (saved?.url === location.pathname + location.search) {
+                queue.querySelector("input[type=search]")?.focus({preventScroll: true});
+                window.scrollTo(0, saved.scroll);
+            }
+        } catch { /* Queue navigation still works when browser storage is unavailable. */ }
+    }
+
+    drawer.addEventListener("submit", async (event) => {
+        const form = event.target;
+        if (!form.matches("[data-booking-decision]")) return;
+        event.preventDefault();
+        if (deciding) return;
+        const controller = request;
+        const data = new FormData(form);
+        if (queue) data.set("queue_return", location.pathname + location.search);
+        const button = event.submitter;
+        const error = form.querySelector("[data-decision-error]");
+        error.hidden = true;
+        if (button) button.disabled = true;
+        deciding = true;
+        try {
+            const response = await fetch(form.action, {
+                method: "POST", body: data, mode: "same-origin",
+                headers: {"X-Record-Drawer": "booking-decision"},
+            });
+            if (response.ok && !response.redirected) {
+                const {location: target} = await response.json();
+                if (queue) {
+                    try {
+                        sessionStorage.setItem("booking-queue-return", JSON.stringify({
+                            url: target, scroll: window.scrollY,
+                        }));
+                    } catch { /* The validated queue URL still preserves filters. */ }
+                }
+                window.location.assign(target);
+                return;
+            }
+            if (request !== controller || !drawer.open) return;
+            if (response.status === 422) {
+                const html = new DOMParser().parseFromString(await response.text(), "text/html");
+                const replacement = html.querySelector("template[data-booking-decision-result]")
+                    ?.content.firstElementChild;
+                if (replacement) {
+                    form.closest("details").replaceWith(replacement);
+                    const invalid = replacement.querySelector("[aria-invalid=true]:not([type=hidden])");
+                    (invalid || replacement.querySelector("[data-form-error]") ||
+                        replacement.querySelector("summary")).focus();
+                    return;
+                }
+            }
+            error.textContent = "This decision could not be saved. Open full details to check the current booking and your access.";
+            error.hidden = false;
+        } catch {
+            error.textContent = "Could not verify the result. Check the current booking before trying again.";
+            error.hidden = false;
+        } finally {
+            deciding = false;
+            if (button) button.disabled = false;
+        }
+    });
 
     close.addEventListener("click", () => drawer.close());
     drawer.addEventListener("click", (event) => {

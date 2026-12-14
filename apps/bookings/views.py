@@ -1,4 +1,5 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from urllib.parse import urlsplit
 
 from django import forms
 from django.core import signing
@@ -6,8 +7,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, OuterRef, Q
-from django.http import Http404, QueryDict
+from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.http import Http404, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers, patch_vary_headers
@@ -41,6 +42,7 @@ from apps.core.forms import OperationForm, StyledFormMixin
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings
+from apps.profiles.student.models.academic_year import AcademicYear
 
 
 class StudentBookingMixin(LoginRequiredMixin):
@@ -109,7 +111,7 @@ class StudentBookingListView(StudentBookingMixin, ListView):
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            section=self.section, filter_labels=self.filter_labels, **kwargs,
+            section=self.section, filter_labels=self.filter_labels, now=timezone.now(), **kwargs,
         )
 
 
@@ -128,11 +130,12 @@ def _can_withdraw(booking, actor):
     )
 
 
-def _can_respond(booking, actor):
+def _can_respond(booking, actor, *, check_expiry=True):
     return (
         booking.applicant.user_id != actor.pk
         and booking.roommate_group_id is not None
         and booking.closed_at is None
+        and (not check_expiry or booking.expires_at > timezone.now())
         and booking.status == BookingRequest.Status.AWAITING_STUDENT_CONFIRMATION
         and booking.participants.filter(
             student__user_id=actor.pk,
@@ -144,8 +147,10 @@ def _can_respond(booking, actor):
 def _show_booking_outcome(request, booking):
     if booking.status in (BookingRequest.Status.EXPIRED, BookingRequest.Status.INVALIDATED):
         messages.warning(request, f"Booking outcome: {booking.get_status_display()}. {booking.closure_reason}")
-    elif booking.status == BookingRequest.Status.APPROVED and booking.closed_at:
+    elif booking.status == BookingRequest.Status.APPROVED and _booking_assignments(booking).exists():
         messages.success(request, "Reservation confirmed. Physical check-in is a separate step.")
+    elif booking.status == BookingRequest.Status.PENDING_ADMIN_REVIEW:
+        messages.success(request, "The requested beds are held while the booking awaits review.")
     else:
         messages.success(request, f"Booking updated. Status: {booking.get_status_display()}.")
 
@@ -189,10 +194,12 @@ class StudentBookingDetailView(StudentBookingMixin, BookingTicketMixin, DetailVi
 
     def get_context_data(self, **kwargs):
         actor = self.request.user
+        participants = list(_participants(self.booking))
         return super().get_context_data(
             can_withdraw=_can_withdraw(self.booking, actor),
             can_respond_to_invitation=_can_respond(self.booking, actor),
-            participants=_participants(self.booking),
+            participants=participants,
+            consent_accepted=sum(p.consent_status == BookingParticipant.ConsentStatus.ACCEPTED for p in participants),
             own_assignment=_booking_assignments(self.booking).filter(student__user=actor).select_related(
                 "bed__room__floor__building__campus",
             ).first(),
@@ -366,14 +373,23 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
         mode_filters.pop("group_id", None)
         mode_filters["stage"] = "select"
         buildings = [] if self.browse else list(self.buildings)
-        room_cards = [
-            (room, range(room.uncommitted_beds), range(room.operational_capacity - room.uncommitted_beds))
-            for room in page
-        ] if not self.browse else []
-        context_building = self.selected_room.floor.building if self.selected_room else self.selected_building
+        room_cards = list(page) if not self.browse else []
+        context_building = (
+            self.selected_room.floor.building if self.selected_room else
+            self.selected_building or (buildings[0] if len(buildings) == 1 else None)
+        )
         if "form" not in kwargs:
             kwargs["form"] = self.get_form()
         form = kwargs["form"]
+        selectable = set()
+        if form.bed_choices:
+            selectable = set(form.bed_choices[0].field.queryset.values_list("pk", flat=True))
+        current_step = 3 if kwargs.get("selection_token") else 2 if self.selected_room else 1
+        steps = [
+            {"label": label, "state": "current" if index == current_step else
+             "completed" if index < current_step else "upcoming"}
+            for index, label in enumerate(("Find accommodation", "Choose beds", "Review booking"), 1)
+        ]
         review_required = (
             self.is_group and form.is_bound
             and getattr(form, "cleaned_data", {}).get("expected_student_ids") != sorted(student.pk for student in self.roster)
@@ -384,13 +400,19 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
             discovery_valid=self.discovery.is_valid(),
             selected_room=self.selected_room,
             selected_room_inventory=[
-                (bed.position, bed_state(bed))
+                (bed, ("Available", "success", "bi-check") if bed.pk in selectable else
+                 ("Unavailable", "neutral", "bi-slash-circle") if bed.operational and
+                 not (bed.reserved or bed.occupied or bed.held) else bed_state(bed),
+                 bed.pk in selectable)
                 for bed in bed_inventory(self.selected_room.beds.all()).order_by("position")
             ] if self.selected_room else [],
             selection_unavailable=self.selected_room is None and (
                 self.request.method == "POST" or "room_id" in self.request.GET
             ),
             roster=self.roster,
+            roommate_group=self.discovery.cleaned_data.get("group_id") if self.discovery.is_valid() else None,
+            steps=steps,
+            current_step=current_step,
             reviewed_roster=form.initial.get("reviewed_roster"),
             group_id=self.discovery["group_id"].value() if self.is_group else None,
             is_group=self.is_group,
@@ -425,34 +447,34 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
                 expected_student_ids=data["expected_student_ids"],
                 beds_by_student=data["beds_by_student"],
             )
-            payload = {
-                "actor": str(self.request.user.pk),
-                "room": str(data["room_id"].pk),
-                "period": str(data["period_id"].pk),
-                "date": data["planned_check_in"].isoformat(),
-                "group": str(data["group_id"].pk),
-                "beds": {str(pk): str(bed) for pk, bed in data["beds_by_student"].items()},
-            }
-            salt = "bookings.exact-group-review"
-            if "review_selection" in self.request.POST:
-                beds = {str(bed.pk): bed for bed in form.fields[form.bed_fields[self.roster[0].pk]].queryset}
-                return self.render_to_response(self.get_context_data(
-                    form=form,
-                    selection_token=signing.dumps(payload, salt=salt),
-                    selection_review=[
-                        (student, beds[payload["beds"][str(student.pk)]])
-                        for student in self.roster
-                    ],
-                ))
-            try:
-                reviewed = signing.loads(self.request.POST.get("selection_token", ""), salt=salt)
-            except signing.BadSignature:
-                reviewed = None
-            if reviewed != payload:
-                form.add_error(None, "Review the current bed selection before inviting roommates.")
-                return self.form_invalid(form)
         else:
             booking_values["bed_id"] = data["beds_by_student"][self.request.user.student.pk]
+        payload = {
+            "actor": str(self.request.user.pk),
+            "room": str(data["room_id"].pk),
+            "period": str(data["period_id"].pk),
+            "date": data["planned_check_in"].isoformat(),
+            "group": str(data["group_id"].pk) if self.is_group else None,
+            "beds": {str(pk): str(bed) for pk, bed in data["beds_by_student"].items()},
+        }
+        salt = "bookings.exact-group-review" if self.is_group else "bookings.exact-solo-review"
+        if "edit_selection" in self.request.POST:
+            return self.render_to_response(self.get_context_data(form=form))
+        if "review_selection" in self.request.POST:
+            roster = self.roster if self.is_group else [self.request.user.student]
+            return self.render_to_response(self.get_context_data(
+                form=form,
+                selection_token=signing.dumps(payload, salt=salt),
+                selection_period=data["period_id"],
+                selection_review=[(student, data[form.bed_fields[student.pk]]) for student in roster],
+            ))
+        try:
+            reviewed = signing.loads(self.request.POST.get("selection_token", ""), salt=salt)
+        except signing.BadSignature:
+            reviewed = None
+        if reviewed != payload:
+            form.add_error(None, "Review the current bed selection before submitting.")
+            return self.form_invalid(form)
         try:
             self.created_booking = self.submit_booking(**booking_values)
         except DomainError as exc:
@@ -662,7 +684,11 @@ class StaffBookingQueueView(StaffBookingMixin, ListView):
                 bookings = bookings.filter(roommate_group__isnull=data["kind"] == "individual")
             if data["period"]:
                 bookings = bookings.filter(period=data["period"])
-        return bookings.annotate(
+        requested_bed = BookingParticipant.objects.filter(
+            booking_id=OuterRef("pk"), student_id=OuterRef("applicant_id"),
+        ).values("selected_bed__position")
+        return bookings.select_related("roommate_group").annotate(
+            requested_bed_position=Subquery(requested_bed),
             participant_total=Count("participants"),
             consent_accepted=Count("participants", filter=Q(
                 participants__consent_status=BookingParticipant.ConsentStatus.ACCEPTED,
@@ -677,8 +703,15 @@ class StaffBookingQueueView(StaffBookingMixin, ListView):
         return super().get_context_data(
             building=self.building, section=self.section, filter_labels=self.filter_labels,
             filters=self.filters, can_choose_building=BookingPolicy.is_global_admin(self.request.user),
+            booking_kinds=self.filters.fields["kind"].choices,
+            kind=self.filters["kind"].value() or "",
             **kwargs,
         )
+
+    def paginate_queryset(self, queryset, page_size):
+        paginator = self.get_paginator(queryset, page_size)
+        page = paginator.get_page(self.request.GET.get("page", 1))
+        return paginator, page, page.object_list, page.has_other_pages()
 
 
 class BookingQueueFilter(StyledFormMixin, forms.Form):
@@ -707,16 +740,23 @@ class StaffBookingDetailView(StaffBookingMixin, BookingTicketMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         actor = self.request.user
+        participants = list(_participants(self.booking))
+        can_review = (
+            not self.legacy_booking and self.pending_review()
+            and BookingPolicy.can_review_booking(actor, self.building)
+        )
+        inline = can_review and self.request.headers.get("X-Record-Drawer") == "booking"
         strategy = self.allocation.allocation_strategy if self.allocation else None
         prepare = StaffBookingPrepareView.strategy_permissions.get(strategy)
         confirm = StaffBookingConfirmView.strategy_permissions.get(strategy)
         return super().get_context_data(
             building=self.building,
             operations_ticket=True,
-            can_review=(
-                not self.legacy_booking and self.pending_review()
-                and BookingPolicy.can_review_booking(actor, self.building)
-            ),
+            can_review=can_review,
+            approval_form=BookingApprovalForm(
+                initial=_approval_initial(self.booking, actor, participants),
+            ) if inline else None,
+            rejection_form=BookingReasonForm() if inline else None,
             can_cancel_legacy=(
                 self.legacy_booking and self.booking.closed_at is None
                 and self.booking.status in OPEN_WITHDRAWAL_STATUSES
@@ -731,7 +771,8 @@ class StaffBookingDetailView(StaffBookingMixin, BookingTicketMixin, DetailView):
                 confirm and confirm(actor, self.building)
                 and self.allocation_action(group=self.booking.roommate_group_id is not None)
             ),
-            participants=_participants(self.booking),
+            participants=participants,
+            consent_accepted=sum(p.consent_status == BookingParticipant.ConsentStatus.ACCEPTED for p in participants),
             booking_holds=_booking_holds(self.booking),
             reservations=_booking_assignments(self.booking).select_related(
                 "student", "bed__room__floor__building__campus",
@@ -778,7 +819,54 @@ class StaffBookingOperationView(StaffBookingMixin, FormView):
             kwargs={"building_pk": self.building.pk, "pk": self.booking.pk},
         )
 
+def _approval_initial(booking, actor, participants):
+    return {
+        "check_in_deadline": booking.planned_check_in.isoformat(),
+        "review_token": signing.dumps({
+            "actor": str(actor.pk),
+            "booking": str(booking.pk),
+            "beds": {str(p.student_id): str(p.selected_bed_id) for p in participants},
+        }, salt="bookings.staff-approval"),
+    }
+
+
 class StaffBookingDecisionView(StaffBookingOperationView):
+    @property
+    def inline(self):
+        return self.request.headers.get("X-Record-Drawer") == "booking-decision"
+
+    def form_invalid(self, form):
+        if self.inline:
+            return self.render_to_response(
+                self.get_context_data(form=form), status=422,
+            )
+        return super().form_invalid(form)
+
+    def get_template_names(self):
+        if self.inline:
+            return ["bookings/includes/inline_decision_result.html"]
+        return super().get_template_names()
+
+    def form_valid_response(self, response):
+        if self.inline and response.status_code == 302:
+            return JsonResponse({"location": response.url})
+        return response
+
+    def get_success_url(self):
+        queue = reverse("bookings:staff_booking_queue", args=[self.building.pk])
+        try:
+            target = urlsplit(self.request.POST.get("queue_return", ""))
+        except ValueError:
+            target = None
+        if target and not (target.scheme or target.netloc or target.fragment) and target.path == queue:
+            query = QueryDict(target.query)
+            filters = QueryDict("", mutable=True)
+            for name in ("section", "kind", "q", "period", "page"):
+                if name in query:
+                    filters[name] = query[name]
+            return f"{queue}?{filters.urlencode()}" if filters else queue
+        return super().get_success_url()
+
     def get_form_kwargs(self):
         if not BookingPolicy.can_review_booking(self.request.user, self.building):
             raise PermissionDenied(
@@ -793,6 +881,10 @@ class StaffBookingApproveView(StaffBookingDecisionView):
     form_class = BookingApprovalForm
     heading = "Approve booking"
 
+    @cached_property
+    def review_participants(self):
+        return list(_participants(self.booking))
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         if self.legacy_booking:
@@ -800,18 +892,29 @@ class StaffBookingApproveView(StaffBookingDecisionView):
         return kwargs
 
     def get_initial(self):
-        return {"check_in_deadline": self.booking.planned_check_in.isoformat()}
+        return _approval_initial(self.booking, self.request.user, self.review_participants)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(participants=_participants(self.booking), **kwargs)
+        return super().get_context_data(participants=self.review_participants, **kwargs)
 
     def form_valid(self, form):
+        values = form.cleaned_data.copy()
+        try:
+            reviewed = signing.loads(values.pop("review_token"), salt="bookings.staff-approval")
+        except signing.BadSignature:
+            reviewed = {}
+        if (reviewed.get("actor") != str(self.request.user.pk)
+                or reviewed.get("booking") != str(self.booking.pk)):
+            form.add_error(None, "Reload booking details and review the current bed selection.")
+            return self.form_invalid(form)
         operation = (
             BookingService.approve_group
             if self.booking.roommate_group_id is not None
             else BookingService.approve_solo
         )
-        return self.submit_operation(form, operation, **form.cleaned_data)
+        return self.form_valid_response(self.submit_operation(
+            form, operation, reviewed_beds=reviewed["beds"], **values,
+        ))
 
 
 class StaffBookingRejectView(StaffBookingDecisionView):
@@ -819,11 +922,11 @@ class StaffBookingRejectView(StaffBookingDecisionView):
     heading = "Reject booking"
 
     def form_valid(self, form):
-        return self.submit_operation(
+        return self.form_valid_response(self.submit_operation(
             form,
             BookingService.reject_solo,
             **form.cleaned_data
-        )
+        ))
 
 class StaffBookingLegacyCancelView(StaffBookingOperationView):
     form_class = BookingReasonForm
@@ -1060,6 +1163,13 @@ class StaffBookingPeriodFormView(StaffBookingMixin, FormView):
 class StaffBookingPeriodCreateView(StaffBookingPeriodFormView):
     heading = "Create booking period"
 
+    def get_initial(self):
+        initial = super().get_initial()
+        current = list(AcademicYear.objects.filter(is_current=True, is_active=True)[:2])
+        if len(current) == 1:
+            initial["academic_year"] = current[0].pk
+        return initial
+
     def save_period(self, data):
         return create_booking_period(
             actor=self.request.user,
@@ -1122,7 +1232,7 @@ class StudentBookingInvitationView(StudentBookingMixin, FormView):
         ).exclude(applicant__user_id=self.request.user.pk)
 
     def get_form_kwargs(self):
-        if not _can_respond(self.booking, self.request.user):
+        if not _can_respond(self.booking, self.request.user, check_expiry=False):
             raise Http404("This invitation is no longer awaiting your response.")
         return super().get_form_kwargs()
 
@@ -1130,6 +1240,11 @@ class StudentBookingInvitationView(StudentBookingMixin, FormView):
         if not _can_respond(self.booking, request.user):
             return redirect(self.get_success_url())
         return super().get(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        if not _can_respond(self.booking, self.request.user):
+            return redirect(self.get_success_url())
+        return super().form_invalid(form)
 
     def get_context_data(self, **kwargs):
         participants = list(_participants(self.booking))

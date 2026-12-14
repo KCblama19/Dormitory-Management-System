@@ -8,7 +8,11 @@
             {% endfor %}
             <div class="dms-form-grid" data-enhanced-select>
                 {% for field in form.visible_fields %}
-                    {% include "includes/form_field.html" with field=field full_width=True only %}
+                    {% if compact %}
+                        {% include "includes/form_field.html" with field=field only %}
+                    {% else %}
+                        {% include "includes/form_field.html" with field=field full_width=True only %}
+                    {% endif %}
                 {% endfor %}
             </div>
         </div>

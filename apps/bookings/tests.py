@@ -282,6 +282,10 @@ class BookingFixtures:
     def schedule(self):
         return {"check_in_deadline": self.day.isoformat(), "grace_period_days": 1}
 
+    def reviewed_schedule(self, booking):
+        response = self.client.get(self.staff_url("approve", booking))
+        return {**self.schedule(), "review_token": response.context["form"]["review_token"].value()}
+
     def staff_url(self, action, booking=None):
         args = [self.building.pk]
         if booking:
@@ -396,13 +400,16 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         url = self.student_url("create")
         page = self.client.get(url, self.data())
-        self.assertContains(page, "Search rooms")
+        self.assertContains(page, "Choose beds")
         self.assertContains(page, self.room.full_code)
         self.assertEqual(page.context["selected_room"].uncommitted_beds, 2)
         self.assertContains(page, self.period.name)
-        self.assertContains(page, "UTC+8")
+        preview = self.client.post(url, self.data(review_selection="1"))
+        self.assertContains(preview, "Bed 2")
+        self.assertContains(preview, "UTC+8")
         self.assertFalse(BookingHold.objects.exists())
-        response = self.client.post(url, self.data())
+        self.assertFalse(BookingRequest.objects.exists())
+        response = self.client.post(url, self.data(selection_token=preview.context["selection_token"]))
         booking = BookingRequest.objects.get()
         self.assertRedirects(response, self.student_url("detail", booking))
         self.assertEqual(self.holds(booking).get().bed.position, 2)
@@ -412,7 +419,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertContains(self.client.get(self.staff_url("queue")), self.organizer.full_name)
         approve = self.staff_url("approve", booking)
         self.assertContains(self.client.get(approve), "Check-in deadline")
-        self.assertRedirects(self.client.post(approve, self.schedule()), self.staff_url("detail", booking))
+        self.assertRedirects(self.client.post(approve, self.reviewed_schedule(booking)), self.staff_url("detail", booking))
         booking.refresh_from_db()
         self.assertIsNotNone(booking.closed_at)
         self.assertFalse(self.holds(booking).exists())
@@ -424,6 +431,86 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertContains(detail, "My accommodation")
         self.assertNotContains(detail, "Withdraw booking")
         self.assertContains(self.client.get(self.student_url("list"), {"section": "history"}), self.room.full_code)
+
+    def test_solo_review_preserves_exact_choice_and_rejects_changes(self):
+        url = self.student_url("create")
+        self.assertContains(self.client.post(url, self.data()), "Review the current bed selection")
+        preview = self.client.post(url, self.data(review_selection="1"))
+        token = preview.context["selection_token"]
+        edit = self.client.post(url, self.data(edit_selection="1", selection_token=token))
+        field = f"bed_{self.organizer.pk}"
+        self.assertEqual(edit.context["form"][field].value(), str(self.data()[field]))
+        forged = self.data(selection_token=token)
+        forged[field] = self.room.beds.get(position=1).pk
+        self.assertContains(self.client.post(url, forged), "Review the current bed selection")
+        self.assertFalse(BookingRequest.objects.exists())
+        self.assertFalse(BookingHold.objects.exists())
+
+    def test_drawer_approval_revalidates_snapshot_and_preserves_queue(self):
+        booking = self.submit()
+        self.client.force_login(self.manager)
+        approve = self.staff_url("approve", booking)
+        drawer = self.client.get(self.staff_url("detail", booking), HTTP_X_RECORD_DRAWER="booking")
+        self.assertContains(drawer, "Approve and reserve")
+        self.assertContains(drawer, "<strong>Bed 2</strong> held")
+        token = drawer.context["approval_form"]["review_token"].value()
+        queue = self.staff_url("queue") + "?section=review&kind=individual&q=TEST201&page=1"
+        values = {"review_token": token, "queue_return": queue}
+        header = {"HTTP_X_RECORD_DRAWER": "booking-decision"}
+        invalid = self.client.post(approve, values, **header)
+        self.assertContains(invalid, "This field is required.", status_code=422)
+
+        new_bed = self.room.beds.get(position=1)
+        booking.participants.update(selected_bed=new_bed)
+        self.holds(booking).update(bed=new_bed)
+        values.update(self.schedule())
+        stale = self.client.post(approve, values, **header)
+        self.assertContains(stale, "The held beds changed", status_code=422)
+        self.assertFalse(Assignment.objects.exists())
+        self.assertEqual(self.holds(booking).count(), 1)
+
+        fresh = self.client.get(self.staff_url("detail", booking), HTTP_X_RECORD_DRAWER="booking")
+        values["review_token"] = fresh.context["approval_form"]["review_token"].value()
+        self.assertEqual(self.client.post(approve, values, **header).json()["location"], queue)
+        self.assertFalse(self.client.get(queue).context["bookings"])
+        assignment = Assignment.objects.get()
+        self.assertEqual(assignment.bed, new_bed)
+        self.assertEqual(assignment.status, Assignment.Status.RESERVED)
+        self.assertFalse(self.holds(booking).exists())
+        self.assertEqual(self.client.post(approve, values, **header).status_code, 404)
+
+    def test_inline_rejection_releases_hold_and_rejects_external_return(self):
+        booking = self.submit()
+        self.client.force_login(self.staff)
+        detail = self.staff_url("detail", booking)
+        reject = self.staff_url("reject", booking)
+        self.assertNotContains(self.client.get(detail, HTTP_X_RECORD_DRAWER="booking"), "Confirm rejection")
+        self.assertEqual(self.client.post(reject, HTTP_X_RECORD_DRAWER="booking-decision").status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(detail, HTTP_X_RECORD_DRAWER="booking"), "Confirm rejection")
+        response = self.client.post(
+            reject, {"queue_return": "https://outside.example/"}, HTTP_X_RECORD_DRAWER="booking-decision",
+        )
+        self.assertEqual(response.json()["location"], detail)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingRequest.Status.REJECTED)
+        self.assertFalse(self.holds(booking).exists())
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_expired_invitation_has_no_active_response_action(self):
+        booking = self.submit(group=True)
+        BookingRequest.objects.filter(pk=booking.pk).update(expires_at=timezone.now())
+        self.client.force_login(self.invitee.user)
+        invitation = self.student_url("invitation", booking)
+        detail = self.student_url("detail", booking)
+        self.assertRedirects(self.client.get(invitation), detail)
+        self.assertNotContains(self.client.get(detail), invitation)
+        directory = self.client.get(self.student_url("list"), {"section": "invitations"})
+        self.assertNotContains(directory, invitation)
+        self.assertRedirects(self.client.post(invitation, {"response": "accept"}), detail)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingRequest.Status.EXPIRED)
+        self.assertFalse(self.holds(booking).exists())
 
     def test_open_placement_and_period_can_cross_academic_year_rollover(self):
         intake_year = self.organizer.campus_assignments.get().academic_year
@@ -438,7 +525,10 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.period.save(update_fields=["academic_year", "closes_at"])
         AcademicYearService.set_current(actor=self.admin, academic_year=next_year)
 
-        response = self.client.post(self.student_url("create"), self.data(planned_check_in=arrival.isoformat()))
+        url = self.student_url("create")
+        data = self.data(planned_check_in=arrival.isoformat())
+        review = self.client.post(url, {**data, "review_selection": "1"})
+        response = self.client.post(url, {**data, "selection_token": review.context["selection_token"]})
         self.assertEqual(response.status_code, 302)
         booking = BookingRequest.objects.get()
         self.assertEqual(booking.planned_check_in, arrival)
@@ -611,7 +701,8 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.client.force_login(self.invitee.user)
         self.assertContains(self.client.get(self.student_url("list"), {"section": "invitations"}), "response pending")
         self.assertContains(self.client.get(invitation), "Declining closes")
-        self.assertContains(self.client.get(invitation), 'class="booking-invitation-choices"')
+        self.assertContains(self.client.get(invitation), 'name="response" value="accept"')
+        self.assertContains(self.client.get(invitation), 'name="response" value="decline"')
         self.assertEqual(self.client.post(withdraw).status_code, 404)
         self.assertContains(self.client.get(invitation), "Bed 1")
         self.assertRedirects(self.client.post(invitation, {"response": "accept"}), self.student_url("detail", booking))
@@ -682,7 +773,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.accept(booking)
         self.client.force_login(self.manager)
         url = self.staff_url("approve", booking)
-        self.assertEqual(self.client.post(url, self.schedule()).status_code, 302)
+        self.assertEqual(self.client.post(url, self.reviewed_schedule(booking)).status_code, 302)
         self.assertEqual(self.client.post(url, self.schedule()).status_code, 404)
         self.assertEqual(Assignment.objects.count(), 2)
         self.assertEqual(
@@ -798,7 +889,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertEqual(self.client.get(url).status_code, 403)
         self.assertEqual(self.client.post(url, values).status_code, 403)
         self.client.force_login(self.manager)
-        self.assertContains(self.client.get(url), "Enter times in UTC+8")
+        self.assertContains(self.client.get(url), "Asia/Shanghai (UTC+8)")
         unclassified = {key: value for key, value in values.items() if key != "academic_year"}
         self.assertTrue(self.client.post(url, unclassified).context["form"].errors["academic_year"])
         Campus.objects.filter(pk=self.campus.pk).update(timezone="America/New_York")
@@ -975,12 +1066,12 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
 
         due = self.submit()
         BookingRequest.objects.filter(pk=due.pk).update(expires_at=timezone.now())
-        self.assertContains(self.client.post(self.staff_url("approve", due), self.schedule(), follow=True), "Booking outcome: Expired")
+        self.assertContains(self.client.post(self.staff_url("approve", due), self.reviewed_schedule(due), follow=True), "Booking outcome: Expired")
         self.assertFalse(self.holds(due).exists())
 
         ineligible = self.submit()
         Student.objects.filter(pk=self.organizer.pk).update(eligibility_status=Student.EligibilityStatus.INELIGIBLE)
-        result = self.client.post(self.staff_url("approve", ineligible), self.schedule(), follow=True)
+        result = self.client.post(self.staff_url("approve", ineligible), self.reviewed_schedule(ineligible), follow=True)
         self.assertContains(result, "Booking outcome: Invalidated")
         self.assertFalse(self.holds(ineligible).exists())
         self.assertFalse(Assignment.objects.exists())

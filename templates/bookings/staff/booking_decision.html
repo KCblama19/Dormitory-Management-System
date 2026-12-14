@@ -46,6 +46,12 @@
     </section>
     {% include "bookings/includes/booking_holds.html" %}
     </div>
-    {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label=heading %}
+    {% if form.review_token %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Approve and reserve" %}
+    {% elif heading == "Reject booking" %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Confirm rejection" button_style="danger" %}
+    {% else %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label=heading %}
+    {% endif %}
     </div>
 {% endblock %}

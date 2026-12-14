@@ -1,0 +1,32 @@
+<div data-booking-picker class="mt-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h3 class="h6 mb-0">Exact beds</h3>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Bed selection view" data-booking-views hidden>
+            <button type="button" class="btn btn-outline-secondary" data-booking-view="list" aria-pressed="true" aria-controls="booking-bed-list">List</button>
+            <button type="button" class="btn btn-outline-secondary" data-booking-view="map" aria-pressed="false" aria-controls="booking-bed-map">Map</button>
+        </div>
+    </div>
+    <p class="small text-muted" data-booking-progress aria-live="polite" hidden></p>
+    <div id="booking-bed-list">
+        {% for field in form.bed_choices %}
+            {% include "includes/form_field.html" with field=field only %}
+        {% endfor %}
+    </div>
+    <div id="booking-bed-map" hidden>
+        <p class="small text-muted">Schematic positions for this room</p>
+        <label for="booking-active-participant" class="form-label" {% if not is_group %}hidden{% endif %}>Choose a bed for</label>
+        <select class="form-select mb-2" id="booking-active-participant" data-native-select {% if not is_group %}hidden{% endif %}></select>
+        <ul class="dms-inventory-beds list-unstyled mb-2">
+            {% for bed, state, selectable in selected_room_inventory %}
+                <li>
+                    <button type="button" class="dms-inventory-bed dms-status" data-booking-bed="{{ bed.pk }}" data-tone="{{ state.1 }}"
+                            {% if selectable %}aria-pressed="false"{% else %}disabled{% endif %}>
+                        <i class="bi {{ state.2 }}" aria-hidden="true"></i> <strong>Bed {{ bed.position }}</strong>
+                        <span data-bed-state>{{ state.0 }}</span>
+                    </button>
+                </li>
+            {% endfor %}
+        </ul>
+        <ul class="booking-roster mb-0" data-booking-mapping {% if not is_group %}hidden{% endif %}></ul>
+    </div>
+</div>

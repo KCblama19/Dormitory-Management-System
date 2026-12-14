@@ -589,9 +589,15 @@ class ProfileImportWorkflowTests(TestCase):
                                      allocation_url("assignment-detail", allocated.pk))
                 checkout(client, manager_client, allocated)
 
-                self.assertEqual(client.post(reverse("bookings:student_booking_create"), {
+                booking_url = reverse("bookings:student_booking_create")
+                selection = {
                     "room_id": source_room.pk, "period_id": period.pk, "planned_check_in": today,
                     f"bed_{student.pk}": exact_bed.pk,
+                }
+                review = client.post(booking_url, {**selection, "review_selection": "1"})
+                self.assertContains(review, "Review booking")
+                self.assertEqual(client.post(booking_url, {
+                    **selection, "selection_token": review.context["selection_token"],
                 }).status_code, 302)
                 booking = BookingRequest.objects.get(applicant=student)
                 self.assertEqual(BookingHold.objects.get(participant__booking=booking).bed_id, exact_bed.pk)

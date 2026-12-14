@@ -1,12 +1,20 @@
 <template data-booking-ticket>
-    <div data-ticket-body>{% include "bookings/includes/ticket_body.html" %}</div>
+    <div data-ticket-body>
+        {% include "bookings/includes/ticket_body.html" %}
+        {% if approval_form %}
+            {% url 'bookings:staff_booking_approve' building.pk booking.pk as approve_url %}
+            {% url 'bookings:staff_booking_reject' building.pk booking.pk as reject_url %}
+            {% include "bookings/includes/inline_decision.html" with form=approval_form action=approve_url approval=True %}
+            {% include "bookings/includes/inline_decision.html" with form=rejection_form action=reject_url %}
+        {% endif %}
+    </div>
     <div data-ticket-footer>
         {% if can_confirm %}
             <p class="dms-ticket-action-note">Confirming the reviewed allocation creates the reservation.</p>
-        {% elif can_review or can_withdraw %}
+        {% elif can_withdraw %}
             <p class="dms-ticket-action-note">A decision takes effect after you submit its form.</p>
         {% endif %}
-        {% include "bookings/includes/ticket_actions.html" %}
+        {% if not approval_form %}{% include "bookings/includes/ticket_actions.html" %}{% endif %}
         <a class="btn btn-outline-secondary" href="{{ request.path }}">Open full details <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
     </div>
 </template>

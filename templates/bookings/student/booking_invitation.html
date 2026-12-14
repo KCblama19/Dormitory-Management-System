@@ -15,15 +15,12 @@
         </div>
     </header>
     <div class="booking-layout">
-        <div>
-            <p>Accept to join the application. The final acceptance checks whether all selected beds are still available. Declining closes the group application.</p>
-            {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Submit response" button_style="primary" %}
-        </div>
         <section class="dms-panel dms-form-section align-self-start" aria-labelledby="invitation-room">
             <h2 class="h5" id="invitation-room">{{ booking.room.full_code }}</h2>
             {% with building=booking.room.floor.building %}
                 <p class="text-muted">{{ building.name }} · {{ building.campus.name }}</p>
                 <dl class="booking-summary-facts">
+                    <dt>Roommate group</dt><dd>{{ booking.roommate_group.name }}</dd>
                     <dt>Your requested bed</dt><dd>{% if invited_participant.selected_bed %}Bed {{ invited_participant.selected_bed.position }}{% else %}Legacy invitation · No bed was selected{% endif %}</dd>
                     <dt>Planned check-in</dt><dd>{{ booking.planned_check_in }}</dd>
                     <dt>Response deadline</dt><dd>{% format_campus_arrival booking.expires_at building.campus %}</dd>
@@ -36,5 +33,19 @@
                 {% endfor %}
             </ul>
         </section>
+        <div>
+            <form method="post" class="dms-panel dms-form-section">
+                {% csrf_token %}
+                {% include "includes/form_errors.html" with form=form only %}
+                {{ form.response.errors }}
+                <p>Accept to join the application. The final acceptance checks whether all selected beds are still available.</p>
+                <button type="submit" name="response" value="accept" class="btn btn-primary">Accept invitation</button>
+                <details class="mt-3">
+                    <summary>Decline invitation</summary>
+                    <p class="small mt-2">Declining closes the group application for everyone.</p>
+                    <button type="submit" name="response" value="decline" class="btn btn-danger">Confirm decline</button>
+                </details>
+            </form>
+        </div>
     </div>
 {% endblock %}

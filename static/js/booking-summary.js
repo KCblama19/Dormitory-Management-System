@@ -15,3 +15,70 @@
     window.addEventListener("resize", adjustPosition);
     adjustPosition();
 })();
+
+(() => {
+    const picker = document.querySelector("[data-booking-picker]");
+    if (!picker) return;
+    const list = picker.querySelector("#booking-bed-list");
+    const map = picker.querySelector("#booking-bed-map");
+    const selects = [...list.querySelectorAll("select")];
+    if (!selects.length) return;
+    const toggles = [...picker.querySelectorAll("[data-booking-view]")];
+    const tiles = [...map.querySelectorAll("[data-booking-bed]:not(:disabled)")];
+    const participant = map.querySelector("#booking-active-participant");
+    const progress = picker.querySelector("[data-booking-progress]");
+    const mapping = picker.querySelector("[data-booking-mapping]");
+
+    selects.forEach((field, index) => {
+        const label = field.labels[0].textContent.trim().replace(/^Bed for |:$/g, "");
+        participant.add(new Option(label, index));
+    });
+
+    const render = () => {
+        const active = selects[participant.selectedIndex];
+        const chosen = new Set(selects.map(field => field.value).filter(Boolean));
+        selects.forEach(field => {
+            [...field.options].forEach(option => {
+                option.disabled = Boolean(option.value && option.value !== field.value && chosen.has(option.value));
+            });
+        });
+        tiles.forEach(tile => {
+            const value = tile.dataset.bookingBed;
+            const selected = active.value === value;
+            const taken = !selected && chosen.has(value);
+            tile.setAttribute("aria-pressed", String(selected));
+            tile.setAttribute("aria-disabled", String(taken));
+            tile.querySelector("[data-bed-state]").textContent =
+                selected ? "Selected" : taken ? "Selected for a roommate" : "Available";
+            tile.querySelector("i").className = selected || taken ? "bi bi-check-circle-fill" : "bi bi-check";
+        });
+        progress.textContent = `${chosen.size} of ${selects.length} beds selected`;
+        mapping.replaceChildren(...selects.map((field, index) => {
+            const row = document.createElement("li");
+            const bed = field.value ? field.selectedOptions[0].text : "Choose a bed";
+            row.textContent = `${participant.options[index].text} · ${bed}`;
+            return row;
+        }));
+    };
+
+    const show = (view) => {
+        list.hidden = view !== "list";
+        map.hidden = view !== "map";
+        toggles.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.bookingView === view)));
+    };
+    toggles.forEach(button => button.addEventListener("click", () => show(button.dataset.bookingView)));
+    participant.addEventListener("change", render);
+    selects.forEach(field => field.addEventListener("change", render));
+    list.addEventListener("invalid", () => show("list"), true);
+    tiles.forEach(tile => tile.addEventListener("click", () => {
+        const active = selects[participant.selectedIndex];
+        if (tile.getAttribute("aria-disabled") === "true") return;
+        const option = [...active.options].find(choice => choice.value === tile.dataset.bookingBed);
+        if (!option || option.disabled) return;
+        active.value = active.value === option.value ? "" : option.value;
+        render();
+    }));
+    picker.querySelector("[data-booking-views]").hidden = false;
+    progress.hidden = false;
+    render();
+})();

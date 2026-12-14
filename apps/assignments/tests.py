@@ -1851,10 +1851,14 @@ class FreshHousingLifecycleTests(TestCase):
             opens_at=now - timedelta(hours=1), closes_at=now + timedelta(hours=1),
         )
         create = reverse("bookings:student_booking_create")
-        response = self.client.post(create, {
+        selection = {
             "room_id": room.pk, "period_id": period.pk, "planned_check_in": day,
             f"bed_{student.pk}": bed.pk,
-        })
+        }
+        review = self.client.post(create, {**selection, "review_selection": "1"})
+        self.assertContains(review, "Review booking")
+        self.assertFalse(BookingHold.objects.exists())
+        response = self.client.post(create, {**selection, "selection_token": review.context["selection_token"]})
         self.assertEqual(response.status_code, 302)
         booking = BookingRequest.objects.get()
         self.assertEqual(BookingHold.objects.get(participant__booking=booking).bed_id, bed.pk)

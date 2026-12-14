@@ -139,6 +139,7 @@ class BookingService:
         expected_check_out=None,
         grace_period_days=0,
         decision_notes="",
+        reviewed_beds=None,
     ):
         """Approve a solo booking and convert its hold into a reservation."""
         booking, student, building = _lock_solo_booking(booking_id)
@@ -215,7 +216,7 @@ class BookingService:
         except BookingHold.DoesNotExist as exc:
             raise ConflictError("This booking no longer has an open hold.") from exc
     
-        _require_reviewed_holds(booking, {student.pk: hold.bed_id})
+        _require_reviewed_holds(booking, {student.pk: hold.bed_id}, reviewed_beds)
         gender = next(iter(students_by_gender))
         AllocationService._fulfill_locked_booking(
             actor=actor,
@@ -777,6 +778,7 @@ class BookingService:
         expected_check_out=None,
         grace_period_days=0,
         decision_notes="",
+        reviewed_beds=None,
     ):
         """Approve a roommate application and reserve the group's held beds."""
         booking, students, building = _lock_booking_context(booking_id)
@@ -869,7 +871,7 @@ class BookingService:
             raise ConflictError("The group no longer has one open hold per roommate.")
 
         _require_reviewed_holds(
-            booking, {student_id: bed.pk for student_id, bed in beds_by_student.items()},
+            booking, {student_id: bed.pk for student_id, bed in beds_by_student.items()}, reviewed_beds,
         )
         AllocationService._fulfill_locked_booking(
             actor=actor,
@@ -1049,7 +1051,7 @@ def _lock_exact_beds(building, room_id, selection, genders):
         return beds
 
 
-def _require_reviewed_holds(booking, held_ids):
+def _require_reviewed_holds(booking, held_ids, reviewed_beds=None):
     participants = booking.participants.all()
     reviewed = dict(participants.values_list("student_id", "selected_bed_id"))
     if not reviewed or None in reviewed.values():
@@ -1058,6 +1060,10 @@ def _require_reviewed_holds(booking, held_ids):
         raise ConflictError("Every participant must accept the selected bed before approval.")
     if reviewed != held_ids:
         raise ConflictError("The open holds do not match the reviewed bed selection.")
+    if reviewed_beds is not None and reviewed_beds != {
+        str(student_id): str(bed_id) for student_id, bed_id in held_ids.items()
+    }:
+        raise ConflictError("The held beds changed. Reload booking details and review the current selection.")
 
 
 def _lock_booking_context(booking_id):

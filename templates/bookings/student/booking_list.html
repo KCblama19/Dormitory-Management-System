@@ -40,10 +40,7 @@
                                     {{ booking.room }} · {% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}
                                 </a>
                                 {% if booking.applicant.user_id != request.user.pk %}
-                                    <div class="small text-muted">Invitation{% if booking.my_consent == "PENDING" and not booking.closed_at %} · response pending{% endif %}</div>
-                                    {% if booking.my_consent == "PENDING" and booking.status == "AWAITING_STUDENT_CONFIRMATION" and not booking.closed_at %}
-                                        <a class="small" href="{% url 'bookings:student_booking_invitation' booking.pk %}">Respond to invitation</a>
-                                    {% endif %}
+                                    <div class="small text-muted">Invitation{% if booking.my_consent == "PENDING" and not booking.closed_at and booking.expires_at > now %} · response pending{% endif %}</div>
                                 {% endif %}
                             </th>
                             <td>{{ booking.room.floor.building.name }}<div class="small text-muted">{{ booking.room.floor.building.campus.name }}</div></td>
@@ -58,7 +55,12 @@
                                     {% endif %}
                                 {% endwith %}
                             </td>
-                            <td><a data-record-drawer href="{{ booking_url }}" class="btn btn-sm btn-outline-secondary text-nowrap">View details<span class="visually-hidden"> for {{ booking.room.full_code }}</span></a></td>
+                            <td>
+                                {% if booking.my_consent == "PENDING" and booking.status == "AWAITING_STUDENT_CONFIRMATION" and not booking.closed_at and booking.expires_at > now and booking.applicant.user_id != request.user.pk %}
+                                    <a class="btn btn-sm btn-primary" href="{% url 'bookings:student_booking_invitation' booking.pk %}">Respond<span class="visually-hidden"> to invitation for {{ booking.room.full_code }}</span></a>
+                                {% endif %}
+                                <a data-record-drawer href="{{ booking_url }}" class="btn btn-sm btn-outline-secondary text-nowrap">View details<span class="visually-hidden"> for {{ booking.room.full_code }}</span></a>
+                            </td>
                         </tr>
                     {% endfor %}
                 </tbody>
