@@ -117,6 +117,8 @@ class HierarchyTests(TestCase):
             "province": "Shanxi", "country": "CN", "timezone": "Asia/Shanghai",
         })
         campus = university.campuses.get()
+        campus_detail = self.client.get(accommodation_url("campus-detail", campus))
+        self.assertContains(campus_detail, reverse("accommodation:building-create", query={"campus": campus.pk}))
         self.assertContains(self.client.get(accommodation_url("campus-list"), {
             "university": university.pk, "status": "active", "q": "Garden",
         }), campus.name)
@@ -132,6 +134,9 @@ class HierarchyTests(TestCase):
             "default_bed_configuration": configuration.pk,
         })
         building = campus.buildings.get()
+        building_detail = self.client.get(accommodation_url("building-detail", building))
+        self.assertContains(building_detail, "Add another building")
+        self.assertContains(building_detail, accommodation_url("building-setup", building))
         self.post_and_follow("floor-create", {"building": building.pk, "max_rooms_per_floor": 2})
         floor = building.floors.get()
         response = self.client.get(accommodation_url("room-create"), {"floor": floor.pk})
@@ -343,7 +348,7 @@ class HierarchyTests(TestCase):
             response = self.client.get(url)
         self.assertContains(response, accommodation_url("bed-detail", self.bed))
         self.assertNotContains(response, self.other_room.full_code)
-        self.assertContains(response, "Inventory view, not a physical floor plan.")
+        self.assertContains(response, "Schematic room layout ordered by room position.")
 
         Floor.objects.filter(pk=self.floor.pk).update(max_rooms_per_floor=28)
         for _ in range(25):
@@ -356,6 +361,33 @@ class HierarchyTests(TestCase):
         table = self.client.get(url, {"view": "table", "page": 2})
         self.assertContains(table, "Physical beds")
         self.assertNotContains(table, 'class="dms-inventory-room"')
+
+    def test_floor_map_and_table_apply_the_same_scoped_bed_filters(self):
+        foreign_bed = self.other_room.beds.first()
+        self.room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
+        second_floor = Floor.objects.create(building=self.building, floor_number=3, max_rooms_per_floor=2)
+        self.client.force_login(self.make_staff("D3-STAFF"))
+        url = accommodation_url("floor-detail", self.floor)
+        for view in ("grid", "table"):
+            with self.subTest(view=view), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url, {
+                    "view": view, "room": self.room.pk, "condition": Bed.Status.MAINTENANCE,
+                })
+                data = response.context["children"]
+                room = data["page"][0]
+                self.assertEqual([(bed.position, bed.state_label) for bed in room.inventory_beds], [(2, "Unavailable")])
+                self.assertEqual((room.physical_bed_count, room.uncommitted_bed_count), (1, 0))
+                self.assertNotContains(response, accommodation_url("bed-detail", foreign_bed))
+                self.assertIn(
+                    f"{accommodation_url('floor-detail', second_floor)}?view={view}&condition={Bed.Status.MAINTENANCE}",
+                    [link for _, link in data["floor_links"]],
+                )
+            writes = ("INSERT", "UPDATE", "DELETE")
+            self.assertFalse(any(query["sql"].lstrip().upper().startswith(writes) for query in queries))
+        response = self.client.get(url, {"room": self.other_room.pk, "view": "table"})
+        self.assertIn("room", response.context["children"]["filters"].errors)
+        self.assertFalse(response.context["children"]["page"])
+        self.assertEqual(self.client.get(accommodation_url("floor-detail", self.other_floor)).status_code, 404)
 
     def test_location_filters_disambiguate_duplicate_buildings_and_preserve_ids(self):
         self.client.force_login(self.admin)

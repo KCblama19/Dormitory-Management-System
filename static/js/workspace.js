@@ -202,21 +202,23 @@ if (dialogHost && window.bootstrap) {
         }
     });
 
-    dialogHost.addEventListener("submit", event => {
-        const form = event.target;
-        if (!form.matches("[data-workspace-record-form]")) return;
-        if (form.dataset.submitting) {
-            event.preventDefault();
-            return;
-        }
-        form.dataset.submitting = "true";
-        form.setAttribute("aria-busy", "true");
-    });
+}
 
-    window.addEventListener("pageshow", () => {
-        const form = dialogHost.querySelector("[data-submitting]");
-        if (!form) return;
+const guardedForms = "[data-workspace-record-form], [data-prevent-repeat-submit]";
+document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.matches(guardedForms) || event.defaultPrevented) return;
+    if (form.dataset.submitting) {
+        event.preventDefault();
+        return;
+    }
+    form.dataset.submitting = "true";
+    form.setAttribute("aria-busy", "true");
+});
+
+window.addEventListener("pageshow", () => {
+    for (const form of document.querySelectorAll(`:is(${guardedForms})[data-submitting]`)) {
         delete form.dataset.submitting;
         form.removeAttribute("aria-busy");
-    });
-}
+    }
+});

@@ -1,0 +1,24 @@
+<div class="table-responsive" tabindex="0" role="region" aria-label="Floor inventory table">
+    <table class="table dms-table mb-0">
+        <thead>
+            <tr>
+                <th scope="col">Room</th>
+                <th scope="col" class="text-end">Configured</th>
+                <th scope="col" class="text-end">Physical beds</th>
+                <th scope="col" class="text-end">Uncommitted</th>
+                <th scope="col">Beds and states</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for room in page %}
+                <tr data-record-row>
+                    <th scope="row"><a href="{% url 'accommodation:room-detail' room.pk %}" data-record-link>{{ room.full_code }}</a></th>
+                    <td class="text-end">{{ room.effective_bed_configuration.bed_count }}</td>
+                    <td class="text-end">{{ room.physical_bed_count }}</td>
+                    <td class="text-end">{{ room.uncommitted_bed_count }}</td>
+                    <td>{% include "accommodation/inventory_beds.html" with room=room show_state=True only %}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

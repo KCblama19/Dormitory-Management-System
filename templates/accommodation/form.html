@@ -20,7 +20,7 @@
     </header>
 
     <div class="{% if not setup and not generation %}dms-form-shell{% endif %}">
-        <form method="post" class="dms-panel">
+        <form method="post" class="dms-panel" data-prevent-repeat-submit>
             {% csrf_token %}
             <section class="dms-form-section" aria-label="{{ title }}">
                 {% if impact or setup or generation %}

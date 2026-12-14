@@ -1229,11 +1229,27 @@ select[data-timezone-picker][hidden] { display: none; }
     gap: .5rem;
 }
 
-.dms-inventory-switch,
 .dms-floor-inventory {
     padding: .85rem 1rem;
 }
 
+.dms-inventory-location,
+.dms-inventory-filters {
+    margin-block-end: var(--dms-space-3);
+}
+.dms-inventory-location {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--dms-space-2) var(--dms-space-4);
+    overflow-wrap: anywhere;
+}
+.dms-inventory-switch {
+    margin-block-end: var(--dms-space-3);
+}
+.dms-floor-inventory .dms-table .dms-inventory-beds {
+    min-inline-size: 12rem;
+}
 .dms-inventory-switch .btn[aria-current="page"] {
     color: var(--dms-primary);
     background: var(--dms-primary-soft);

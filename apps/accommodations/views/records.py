@@ -1,7 +1,8 @@
 from urllib.parse import urlencode
 
+from django import forms
 from django.core.paginator import Paginator
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers, patch_vary_headers
@@ -11,6 +12,29 @@ from apps.accommodations.models import Bed, BedConfiguration, Building, Campus, 
 from apps.accommodations.views.base import HierarchyView, directory_records, scoped_records
 from apps.core.timezones import compact_utc_offset
 from apps.core.policies.accommodation_policy import AccommodationPolicy as Policy
+
+
+class FloorInventoryFilters(forms.Form):
+    q = forms.CharField(label="Search positions", required=False, max_length=120,
+                        widget=forms.TextInput(attrs={"class": "form-control"}))
+    room = forms.ModelChoiceField(
+        queryset=Room.objects.none(), required=False, empty_label="All rooms",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    condition = forms.ChoiceField(
+        choices=[("", "All conditions"), *Bed.Status.choices], required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    commitment = forms.ChoiceField(
+        choices=[("", "All commitments"), ("occupied", "Occupied"),
+                 ("reserved", "Reserved"), ("held", "Held")],
+        required=False, widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    def __init__(self, data, *, rooms):
+        super().__init__(data)
+        self.fields["room"].queryset = rooms
+        self.fields["room"].label_from_instance = lambda room: room.full_code
 
 
 def group_facts(facts):
@@ -45,6 +69,7 @@ class RecordDetailView(HierarchyView):
         self.campus = None
         self.admin = Policy.is_global_admin(request.user)
         self.actor = request.user
+        self.continuation = None
         description = None
 
         if isinstance(obj, Campus):
@@ -84,6 +109,7 @@ class RecordDetailView(HierarchyView):
             "workspace_campus": self.campus,
             "children": self.children, "parents": self.parents,
             "directory_url": self.url("list"), "directory_label": self.plural,
+            "continuation": self.continuation,
         })
         if isinstance(obj, Bed):
             patch_vary_headers(response, ("X-Record-Drawer",))
@@ -105,10 +131,9 @@ class RecordDetailView(HierarchyView):
         route = "bed-configuration" if model is BedConfiguration else model._meta.model_name
         query = urlencode({parent: obj.pk})
         records = scoped_records(model, self.actor).filter(**{parent: obj})
-        grid = isinstance(obj, Floor) and self.request.GET.get("view") != "table"
-        if grid:
-            beds = bed_inventory(Bed.objects.all()).order_by("position", "pk")
-            records = records.prefetch_related(Prefetch("beds", queryset=beds, to_attr="inventory_beds"))
+        inventory = self.floor_inventory(obj, records) if isinstance(obj, Floor) else {}
+        if inventory:
+            records = inventory.pop("rooms")
         else:
             records = directory_records(records, model)
         page = Paginator(records.order_by(*model._meta.ordering, "pk"), 25).get_page(
@@ -120,10 +145,10 @@ class RecordDetailView(HierarchyView):
             "detail_route": f"accommodation:{route}-detail",
             "route": route,
             "page": page,
-            "view": ("grid" if grid else "table") if isinstance(obj, Floor) else "",
             "can_view_campuses": self.admin,
+            **inventory,
         }
-        if grid:
+        if inventory:
             for room in page:
                 room.physical_bed_count = sum(bed.status != Bed.Status.RETIRED for bed in room.inventory_beds)
                 for bed in room.inventory_beds:
@@ -136,6 +161,61 @@ class RecordDetailView(HierarchyView):
             self.children["create_label"] = f"Add {model._meta.verbose_name}"
             if extra:
                 self.children["extra"] = reverse(f"accommodation:{route}-{extra}") + "?" + query
+
+    def floor_inventory(self, floor, rooms):
+        filters = FloorInventoryFilters(self.request.GET, rooms=rooms)
+        beds = bed_inventory(Bed.objects.for_floor(floor)).order_by("position", "pk")
+        view = "table" if self.request.GET.get("view") == "table" else "grid"
+        match = "room" if self.request.GET.get("match") == "room" else "bed"
+        filters.fields["q"].label = "Search room positions" if match == "room" else "Search bed positions"
+        floor_query = {"view": view}
+        if filters.is_valid():
+            if room := filters.cleaned_data["room"]:
+                rooms = rooms.filter(pk=room.pk)
+            condition = filters.cleaned_data["condition"]
+            commitment = filters.cleaned_data["commitment"]
+            search = filters.cleaned_data["q"]
+            if search:
+                floor_query.update(q=search, match=match)
+                if match == "room":
+                    rooms = rooms.filter(Q(position__icontains=search) | Q(floor__building__code__icontains=search))
+                else:
+                    beds = beds.filter(Q(position__icontains=search) | Q(room__floor__building__code__icontains=search))
+            if condition:
+                beds = beds.filter(status=condition)
+                floor_query["condition"] = condition
+            if commitment:
+                beds = beds.filter(**{commitment: True})
+                floor_query["commitment"] = commitment
+            if condition or commitment or (search and match == "bed"):
+                rooms = rooms.filter(pk__in=beds.order_by().values("room_id"))
+        else:
+            rooms = rooms.none()
+        # Page rooms before prefetching their matching beds in either view.
+        rooms = rooms.prefetch_related(Prefetch("beds", queryset=beds, to_attr="inventory_beds"))
+        current_query = {**floor_query}
+        if room := filters.cleaned_data.get("room"):
+            current_query["room"] = room.pk
+        if page := self.request.GET.get("page"):
+            current_query["page"] = page
+        floor_links = [
+            (candidate, self.url("detail", candidate) + "?" + urlencode(
+                current_query if candidate.pk == floor.pk else floor_query,
+            ))
+            for candidate in Floor.objects.filter(building=floor.building).order_by("floor_number", "pk")
+        ]
+        return {
+            "rooms": rooms, "view": view, "filters": filters, "floor_links": floor_links, "match": match,
+            "filtered": any(self.request.GET.get(name) for name in filters.fields),
+            "bed_directory": reverse("accommodation:bed-list", query={
+                "floor": floor.pk,
+                **({"room": filters.cleaned_data["room"].pk} if filters.cleaned_data.get("room") else {}),
+                **({"status": floor_query["condition"]} if "condition" in floor_query else {}),
+                **({"commitment": floor_query["commitment"]} if "commitment" in floor_query else {}),
+                **({"q": floor_query["q"]} if "q" in floor_query and match == "bed" else {}),
+            }),
+            "choose_floor": reverse("accommodation:floor-list", query={"building": floor.building_id}),
+        }
 
     def campus_parent(self, campus):
         self.campus = campus
@@ -176,6 +256,8 @@ class RecordDetailView(HierarchyView):
 
     def building_details(self, building):
         self.campus_parent(building.campus)
+        if building.campus.is_active and building.campus.university.is_active and Policy.can_create_building(self.actor):
+            self.continuation = reverse("accommodation:building-create", query={"campus": building.campus_id})
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"building": building.pk}),
             "Assignments", False, False,
@@ -241,6 +323,10 @@ class RecordDetailView(HierarchyView):
 
     def room_details(self, room):
         self.floor_parent(room.floor)
+        self.actions.append((
+            reverse("accommodation:floor-detail", args=[room.floor_id], query={"view": "grid", "room": room.pk}),
+            "Inventory map", False, False,
+        ))
         self.actions.append((
             reverse("assignments:assignment-list") + "?" + urlencode({"room": room.pk}),
             "Assignments", False, False,

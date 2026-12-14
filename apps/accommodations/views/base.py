@@ -122,11 +122,16 @@ class DirectoryView(HierarchyView):
         selected = {}
         fields = {}
         for name, model, ancestors in (
-            ("building", Building, {}),
+            ("campus", Campus, {}),
+            ("building", Building, {"campus": "campus"}),
             ("floor", Floor, {"building": "building"}),
             ("room", Room, {"building": "floor__building", "floor": "floor"}),
         ):
+            if name == "campus" and (self.model is not Floor or not Policy.is_global_admin(actor)):
+                continue
             if name == "building" and not Policy.is_global_admin(actor):
+                if self.model is Floor:
+                    break
                 continue
             records = scoped_records(model, actor).filter(**{
                 path: selected[parent] for parent, path in ancestors.items() if parent in selected
@@ -149,7 +154,7 @@ class DirectoryView(HierarchyView):
         records = self.records()
         actor = request.user
         fields = {}
-        if self.model in {Room, Bed}:
+        if self.model in {Floor, Room, Bed}:
             fields.update(self.inventory_filters())
         elif self.parent_field:
             if self.parent_model is University:
@@ -190,18 +195,20 @@ class DirectoryView(HierarchyView):
                 widget=forms.TextInput(attrs={"placeholder": SEARCH_PLACEHOLDERS[self.model]}),
             )
 
-        filters = forms.Form(request.GET or None)
+        filters = forms.Form(request.GET)
         filters.fields.update(fields)
         for field in filters.fields.values():
             css_class = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
             field.widget.attrs["class"] = css_class
 
-        parent = None
+        parent = Policy.managed_building(actor) if self.model is Floor and "building" not in fields else None
         if filters.is_bound:
             if filters.is_valid():
-                parent = filters.cleaned_data.get(self.parent_field)
+                parent = filters.cleaned_data.get(self.parent_field) or parent
                 if parent:
                     records = records.filter(**{self.parent_field: parent})
+                if self.model is Floor and (campus := filters.cleaned_data.get("campus")):
+                    records = records.filter(building__campus=campus)
                 if self.model in {Room, Bed}:
                     floor_path = "floor" if self.model is Room else "room__floor"
                     if building := filters.cleaned_data.get("building"):
@@ -230,7 +237,7 @@ class DirectoryView(HierarchyView):
             create_url += f"?{self.parent_field}={parent.pk}"
 
         records = directory_records(records, self.model)
-        if self.model is Bed and filters.is_bound and not filters.errors:
+        if self.model is Bed and not filters.errors:
             if commitment := filters.cleaned_data.get("commitment"):
                 records = records.filter(**{commitment: True})
         page = Paginator(records.order_by(*self.model._meta.ordering, "pk"), 25).get_page(
@@ -244,17 +251,42 @@ class DirectoryView(HierarchyView):
 
         parent_url = parent_label = None
         if parent:
-            parent_label = fields[self.parent_field].label_from_instance(parent)
+            parent_field = fields.get(self.parent_field)
+            parent_label = parent_field.label_from_instance(parent) if parent_field else parent.name
             parent_url = (
                 reverse("university:university-list") if self.parent_model is University
                 else reverse(f"accommodation:{self.parent_field}-detail", args=[parent.pk])
             )
+        inventory_url = None
+        if self.model in {Room, Bed}:
+            values = filters.cleaned_data
+            floor = parent.floor if isinstance(parent, Room) else values.get("floor")
+            if floor:
+                query = {"view": "grid"}
+                if values.get("q"):
+                    query.update(q=values["q"], match=self.route)
+                if isinstance(parent, Room):
+                    query["room"] = parent.pk
+                if self.model is Bed:
+                    query.update({
+                        key: value for key, value in (
+                            ("condition", values.get("status")),
+                            ("commitment", values.get("commitment")),
+                        ) if value
+                    })
+                inventory_url = reverse("accommodation:floor-detail", args=[floor.pk], query=query)
+            else:
+                building = values.get("building")
+                inventory_url = reverse(
+                    "accommodation:floor-list", query={"building": building.pk} if building else None,
+                )
         return TemplateResponse(request, "accommodation/directory.html", {
             "title": self.plural, "create_url": create_url, "label": self.label,
             "filters": filters, "page_obj": page, "route": self.route,
             "detail_route": f"accommodation:{self.route}-detail",
             "parent": parent, "parent_url": parent_url, "parent_label": parent_label,
             "can_view_campuses": Policy.can_view_campuses(actor),
+            "inventory_url": inventory_url,
             "filtered": any(request.GET.get(name) for name in fields),
         })
 
@@ -269,6 +301,7 @@ class RecordFormView(HierarchyView):
     description = ""
     submit_label = "Save"
     dialog_enabled = False
+    create_detail = False
 
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -429,4 +462,5 @@ class RecordFormView(HierarchyView):
 
     def success(self, obj):
         messages.success(self.request, f"{self.label.capitalize()} saved.")
-        return redirect(self.dialog_origin() or self.url("detail", obj))
+        origin = None if self.create_detail else self.dialog_origin()
+        return redirect(origin or self.url("detail", obj))

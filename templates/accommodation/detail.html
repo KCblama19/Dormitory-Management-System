@@ -16,6 +16,9 @@
             {% endif %}
         </div>
         <div class="dms-page-actions flex-wrap">
+            {% if continuation %}
+                <a href="{{ continuation }}" class="btn btn-outline-secondary">Add another building</a>
+            {% endif %}
             {% for url, label, confirmation, dialog in actions %}
                 {% if confirmation %}
                     <a
@@ -82,24 +85,17 @@
                 <h2 class="dms-panel-title" id="child-records">{% if children.view %}Room inventory{% else %}{{ children.label }}{% endif %} <span class="text-muted small">({{ children.page.paginator.count }})</span></h2>
                 <div class="d-flex flex-wrap gap-2">
                     <a href="{{ children.directory }}" class="btn btn-outline-secondary">Browse {{ children.label|lower }}</a>
+                    {% if children.bed_directory %}<a href="{{ children.bed_directory }}" class="btn btn-outline-secondary">Browse beds</a>{% endif %}
                     {% if children.extra %}
                         <a href="{{ children.extra }}" class="btn btn-outline-primary">Generate rooms</a>
                     {% endif %}
                     {% if children.create %}
                         <a href="{{ children.create }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog"
-                           aria-label="{{ children.create_label }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</a>
+                           aria-label="{{ children.create_label }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {% if route == "campus" %}{{ children.create_label }}{% else %}Add{% endif %}</a>
                     {% endif %}
                 </div>
             </div>
             {% if children.view %}
-                <nav class="dms-inventory-switch" aria-label="Room inventory view">
-                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='grid' %}"
-                       {% if children.view == 'grid' %}aria-current="page"{% endif %}>Room and bed overview</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='table' %}"
-                       {% if children.view == 'table' %}aria-current="page"{% endif %}>Room table</a>
-                </nav>
-            {% endif %}
-            {% if children.view == "grid" %}
                 {% include "accommodation/floor_inventory.html" with page=children.page %}
             {% else %}
                 {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route %}

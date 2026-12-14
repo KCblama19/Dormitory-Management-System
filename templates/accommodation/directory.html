@@ -12,16 +12,21 @@
             <h1 class="dms-page-title">{{ title }}</h1>
             {% if parent %}
                 <p class="dms-page-description">Inventory for <a href="{{ parent_url }}">{{ parent_label }}</a>.</p>
+            {% elif route == "floor" %}
+                <p class="dms-page-description">Choose a floor to inspect its rooms and beds.</p>
             {% else %}
                 <p class="dms-page-description">Browse {{ title|lower }} within your workspace.</p>
             {% endif %}
         </div>
-        {% if create_url %}
-            <div class="dms-page-actions">
+        {% if create_url or inventory_url %}
+            <div class="dms-page-actions flex-wrap">
+                {% if inventory_url %}<a href="{{ inventory_url }}" class="btn btn-outline-secondary">Inventory map</a>{% endif %}
+                {% if create_url %}
                 <a href="{{ create_url }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog" aria-label="Add {{ label }}">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
                     Add
                 </a>
+                {% endif %}
             </div>
         {% endif %}
     </header>
