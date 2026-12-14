@@ -1,0 +1,9 @@
+<dl class="dms-allocation-facts">
+    <div><dt>Campus</dt><dd>{{ selected_building.campus.name }}</dd></div>
+    <div><dt>Building</dt><dd>{{ selected_building.name }} · {{ selected_building.code }}</dd></div>
+    {% if not review.choose_method %}<div><dt>Method</dt><dd>{{ review.method.label }}</dd></div>{% endif %}
+    <div><dt>Students</dt><dd>{{ review.students|length }}</dd></div>
+    <div><dt>Expected arrival</dt><dd>{{ form.cleaned_data.expected_check_in|date:"M j, Y" }}</dd></div>
+    <div><dt>Check in by</dt><dd>{{ form.cleaned_data.check_in_deadline|date:"M j, Y" }}{% if form.cleaned_data.grace_period_days %} + {{ form.cleaned_data.grace_period_days }} grace day{{ form.cleaned_data.grace_period_days|pluralize }}{% endif %}</dd></div>
+    {% if form.cleaned_data.expected_check_out %}<div><dt>Expected departure</dt><dd>{{ form.cleaned_data.expected_check_out|date:"M j, Y" }}</dd></div>{% endif %}
+</dl>

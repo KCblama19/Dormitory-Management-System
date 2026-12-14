@@ -22,14 +22,14 @@
                     <a class="btn btn-outline-secondary" href="{% url 'assignments:recommended-allocation-refresh' allocation_request.pk %}">Refresh recommendation</a>
                 {% endif %}
                 {% if can_approve %}
-                    <a class="btn btn-primary" href="{% url 'assignments:recommended-allocation-confirm' allocation_request.pk %}">Review and approve</a>
+                    <a class="btn btn-primary" data-record-drawer="allocation-proposal" href="{% url 'assignments:recommended-allocation-confirm' allocation_request.pk %}">Review and approve</a>
                 {% endif %}
             {% elif allocation_request.allocation_strategy == "MANUAL" %}
                 {% if can_prepare %}
                     <a class="btn btn-outline-secondary" href="{% url 'assignments:manual-allocation-revise' allocation_request.pk %}">Revise proposal</a>
                 {% endif %}
                 {% if can_approve %}
-                    <a class="btn btn-primary" href="{% url 'assignments:manual-allocation-approve' allocation_request.pk %}">Review and approve</a>
+                    <a class="btn btn-primary" data-record-drawer="allocation-proposal" href="{% url 'assignments:manual-allocation-approve' allocation_request.pk %}">Review and approve</a>
                 {% endif %}
             {% endif %}
             {% if can_reject %}
@@ -42,27 +42,16 @@
     </header>
 
     <section class="dms-panel mb-4">
-        <div class="dms-panel-header"><h2 class="dms-panel-title">Request details</h2></div>
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Accommodation summary</h2></div>
         <dl class="row g-3 p-3 mb-0">
-            {% include "includes/detail_field.html" with label="Request ID" value=allocation_request.pk only %}
-            {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}
             {% include "includes/detail_field.html" with label="Method" value=allocation_request.get_allocation_strategy_display only %}
             {% include "includes/detail_field.html" with label="Campus timezone" value=allocation_request.building.campus.timezone|timezone_offset only %}
-            {% include "includes/detail_field.html" with label="Expected check-in" value=allocation_request.expected_check_in only %}
-            {% include "includes/detail_field.html" with label="Check-in deadline" value=allocation_request.check_in_deadline only %}
-            {% include "includes/detail_field.html" with label="Expected checkout" value=allocation_request.expected_check_out only %}
+            {% include "includes/detail_field.html" with label="Expected arrival" value=allocation_request.expected_check_in only %}
+            {% include "includes/detail_field.html" with label="Check in by" value=allocation_request.check_in_deadline only %}
+            {% include "includes/detail_field.html" with label="Expected departure" value=allocation_request.expected_check_out only %}
             {% include "includes/detail_field.html" with label="Grace days" value=allocation_request.grace_period_days|stringformat:"d" only %}
             {% if allocation_request.request_type == "GROUP" %}
-                {% include "includes/detail_field.html" with label="Partial consent" value=allocation_request.allow_partial|yesno:"Granted,Not granted" only %}
-            {% endif %}
-            {% include "includes/detail_field.html" with label="Requested by" value=allocation_request.requested_by only %}
-            {% include "includes/detail_field.html" with label="Created" value=allocation_request.created_at|timezone:allocation_request.building.campus.timezone only %}
-            {% if allocation_request.decided_at %}
-                {% include "includes/detail_field.html" with label="Decided by" value=allocation_request.decided_by only %}
-                {% include "includes/detail_field.html" with label="Decided at" value=allocation_request.decided_at|timezone:allocation_request.building.campus.timezone only %}
-            {% endif %}
-            {% if allocation_request.notes %}
-                {% include "includes/detail_field.html" with label="Notes" value=allocation_request.notes only %}
+                {% include "includes/detail_field.html" with label="Partial allocation agreed" value=allocation_request.allow_partial|yesno:"Granted,Not granted" only %}
             {% endif %}
         </dl>
         {% if allocation_request.source == "BOOKING" and allocation_request.booking_request_id %}
@@ -74,7 +63,7 @@
     </section>
 
     <section class="dms-panel">
-        <div class="dms-panel-header"><h2 class="dms-panel-title">Members</h2></div>
+        <div class="dms-panel-header"><h2 class="dms-panel-title">Students and beds</h2></div>
         <div class="table-responsive">
             <table class="table dms-table mb-0">
                 <thead>
@@ -88,14 +77,14 @@
                 <tbody>
                     {% for member in members %}
                         <tr>
-                            <th scope="row">{{ member.student|housing_student }}</th>
+                            <th scope="row">{{ member.student.full_name }}<br><small>{{ member.student.student_id }}</small></th>
                             <td>
                                 {% include "assignments/includes/status.html" with record=member only %}
                                 {% if member.reason %}<div class="text-muted">{{ member.reason }}</div>{% endif %}
                             </td>
                             <td>
                                 {% if member.assigned_bed %}
-                                    {{ member.assigned_bed|housing_bed }}
+                                    Floor {{ member.assigned_bed.room.floor.floor_number }} · Room {{ member.assigned_bed.room.room_number }}<br>Bed {{ member.assigned_bed.position }}
                                 {% else %}
                                     —
                                 {% endif %}
@@ -117,4 +106,20 @@
             </table>
         </div>
     </section>
+    <details class="dms-panel dms-form-section mt-3">
+        <summary class="fw-semibold">Request history and notes</summary>
+        <dl class="row g-3 mt-1 mb-0">
+            {% include "includes/detail_field.html" with label="Request ID" value=allocation_request.pk only %}
+            {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}
+            {% include "includes/detail_field.html" with label="Requested by" value=allocation_request.requested_by only %}
+            {% include "includes/detail_field.html" with label="Created" value=allocation_request.created_at|timezone:allocation_request.building.campus.timezone only %}
+            {% if allocation_request.decided_at %}
+                {% include "includes/detail_field.html" with label="Decided by" value=allocation_request.decided_by only %}
+                {% include "includes/detail_field.html" with label="Decided at" value=allocation_request.decided_at|timezone:allocation_request.building.campus.timezone only %}
+            {% endif %}
+            {% if allocation_request.notes %}
+                {% include "includes/detail_field.html" with label="Notes" value=allocation_request.notes only %}
+            {% endif %}
+        </dl>
+    </details>
 {% endblock %}

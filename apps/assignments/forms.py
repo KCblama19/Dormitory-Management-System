@@ -73,8 +73,7 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 
     students = StudentMultipleChoiceField(
         queryset=Student.objects.none(),
-        help_text="Select one student or all members of the group.",
-        widget=forms.SelectMultiple(attrs={"size": 8}),
+        widget=forms.MultipleHiddenInput,
     )
     method = forms.ChoiceField(choices=AllocationRequest.AllocationStrategy.choices)
     floor_preference = forms.ChoiceField(required=False, choices=[
@@ -83,6 +82,13 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
     ])
     preferred_floor = forms.IntegerField(required=False, min_value=0, max_value=32767)
     preferred_capacity = forms.IntegerField(required=False, min_value=1, max_value=32767)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["expected_check_in"].label = "Expected arrival"
+        self.fields["check_in_deadline"].label = "Check in by"
+        self.fields["expected_check_out"].label = "Expected departure"
+        self.fields["grace_period_days"].label = "Grace days"
 
     def clean_students(self):
         students = self.cleaned_data["students"]
@@ -106,13 +112,33 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 class AllocationBedMappingForm(StyledFormMixin, forms.Form):
     """Bind an exact room mapping to the reviewed roster."""
 
-    def __init__(self, *args, students, beds, allow_partial, **kwargs):
+    def __init__(self, *args, students, beds, allow_partial, compatible_students, **kwargs):
         super().__init__(*args, **kwargs)
+        self.allow_partial = allow_partial
+        empty_label = "Leave unassigned" if allow_partial else "Select a bed"
+        empty_choices = [("", empty_label)]
+        choices = [*empty_choices, *((pk, f"Bed {position}") for pk, position in beds.values_list("pk", "position"))]
         for student in students:
-            self.fields[f"bed_{student.pk}"] = BedChoiceField(
-                label=student_label(student), queryset=beds, required=not allow_partial,
-                empty_label="Leave unassigned" if allow_partial else "Select a bed",
+            compatible = student.pk in compatible_students
+            field = self.fields[f"bed_{student.pk}"] = BedChoiceField(
+                label=student_label(student), queryset=beds if compatible else beds.none(), required=not allow_partial,
+                empty_label=empty_label,
+                widget=forms.Select(attrs={"class": "form-select"}),
             )
+            field.choices = choices if compatible else empty_choices
+            field.student = student
+
+    def clean(self):
+        data = super().clean()
+        beds = [bed.pk for bed in data.values() if bed is not None]
+        if len(beds) != len(set(beds)):
+            raise forms.ValidationError("Select a distinct bed for each student.")
+        if not beds and self.allow_partial and not self.errors:
+            raise forms.ValidationError("Select at least one bed.")
+        genders = {self.fields[name].student.gender_id for name, bed in data.items() if bed is not None}
+        if len(genders) > 1:
+            raise forms.ValidationError("Students sharing this room must have compatible genders.")
+        return data
 
     def selection(self, students):
         return {

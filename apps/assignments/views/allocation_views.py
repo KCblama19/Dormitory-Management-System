@@ -6,9 +6,11 @@ from django.core import signing
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
+from django.utils.cache import patch_vary_headers
 
 
 from apps.accommodations.models import Building
+from apps.accommodations.inventory import bed_inventory, bed_state
 from apps.assignments.forms import (
     AdministrativeAllocationForm,
     AllocationBedMappingForm,
@@ -156,6 +158,9 @@ class AllocationRequestListView(
             eligible = eligible.filter(pk=entry_building.pk)
         context["entry_building"] = entry_building
         context["can_allocate"] = eligible.exists()
+        context["can_review_proposals"] = AllocationPolicy.is_global_admin(actor) or (
+            entry_building is not None and AllocationPolicy.can_approve_allocation(actor, entry_building)
+        )
         return context
 
 
@@ -271,11 +276,109 @@ class AdministrativeAllocationView(AllocationPreparationView):
     """Review a common roster and schedule, then execute the chosen method."""
 
     form_class = AdministrativeAllocationForm
-    template_name = "assignments/allocation_prepare.html"
-    extra_context = {"title": "New allocation", "submit_label": "Review allocation", "workspace": True}
+    template_name = "assignments/allocation_workspace.html"
+    extra_context = {"title": "New allocation"}
     preparation_policy = staticmethod(AllocationPolicy.can_initiate_allocation)
     signing_salt = "assignments.administrative-recommendation"
+    visible_roster_salt = "assignments.visible-roster"
     review = None
+    stage = 1
+    roster_notice = ""
+
+    @property
+    def candidate_search(self):
+        if self.request.method == "POST":
+            return self.request.POST.get("q", "")[:550].strip()
+        return super().candidate_search
+
+    @property
+    def candidate_page_number(self):
+        if self.request.method == "POST":
+            if self.action == "find":
+                return 1
+            return self.request.POST.get("candidate_page", self.request.POST.get("roster_page_current"))
+        return super().candidate_page_number
+
+    @cached_property
+    def roster_values(self):
+        if self.request.method == "GET":
+            return [str(self.preselected_student.pk)] if self.preselected_student else []
+        post = self.request.POST
+        submitted = post.getlist("students")
+        values = list(dict.fromkeys(value[:40] for value in submitted[:51]))
+        if len(submitted) > 50:
+            self.roster_notice = "Select up to 50 students. Remove a selection to continue."
+        if self.action == "clear_students":
+            values = []
+            self.roster_notice = ""
+        elif "remove_student" in post:
+            values = [value for value in values if value != post["remove_student"]]
+        elif self.action == "select_visible":
+            values = self.add_visible_students(values)
+        return values
+
+    def roster_context(self):
+        data = self.request.POST if self.request.method == "POST" else self.request.GET
+        building = self.selected_building
+        return [
+            str(self.request.user.pk), str(building.pk) if building else "", data.get("expected_check_in", "")[:10],
+        ]
+
+    def add_visible_students(self, values):
+        try:
+            context, visible_ids = signing.loads(
+                self.request.POST.get("visible_roster", "")[:4000], salt=self.visible_roster_salt,
+            )
+        except signing.BadSignature:
+            context, visible_ids = None, []
+        if context != self.roster_context():
+            self.roster_notice = "The building or arrival changed. Review this page before selecting all visible students."
+            return values
+        eligible_ids = set(self.candidates.filter(pk__in=visible_ids).values_list("pk", flat=True))
+        if eligible_ids != set(visible_ids):
+            self.roster_notice = "Some students on the page are no longer eligible. Review the updated list."
+            return values
+        combined = list(dict.fromkeys([*values, *map(str, visible_ids)]))
+        if len(combined) > 50:
+            self.roster_notice = "Selecting this page would exceed 50 students. Remove students or select fewer."
+            return values
+        return combined
+
+    @property
+    def action(self):
+        post = self.request.POST
+        if "choose_room" in post:
+            return "choose_room"
+        return post.get("action", "roster_page" if "candidate_page" in post else "review")
+
+    @property
+    def recommendation_token(self):
+        if self.action != "clear_beds":
+            return self.request.POST.get("recommendation", self.request.POST.get("saved_recommendation", ""))[:12000]
+        return ""
+
+    @cached_property
+    def student_choices(self):
+        identifiers = self.roster_values if self.request.method == "POST" else [self.request.GET.get("student", "")]
+        return self.candidates.filter(pk__in=[
+            int(value) for value in identifiers if value.isascii() and value.isdecimal() and len(value) <= 18
+        ])
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        if self.request.method == "POST":
+            data = self.request.POST.copy()
+            data.setlist("students", self.roster_values)
+            kwargs["data"] = data
+        return kwargs
+
+    def post(self, request, *args, **kwargs):
+        if self.action in ("find", "select_visible", "clear_students", "roster_page") or "remove_student" in request.POST:
+            form = self.get_form()
+            # Search and pagination work while the schedule is still being filled in.
+            # The roster is resolved against the current building and arrival on every render.
+            return self.render_to_response(self.get_context_data(form=form, roster_navigation=True))
+        return super().post(request, *args, **kwargs)
 
     @cached_property
     def preselected_student(self):
@@ -286,10 +389,9 @@ class AdministrativeAllocationView(AllocationPreparationView):
         return None
 
     def get_initial(self):
-        initial = {
-            **super().get_initial(),
-            "method": self.request.GET.get("method") or self.strategy or AllocationRequest.AllocationStrategy.AUTOMATIC,
-        }
+        methods = AllocationRequest.AllocationStrategy
+        method = self.request.GET.get("method") or self.strategy
+        initial = {**super().get_initial(), "method": method if method in methods.values else methods.AUTOMATIC}
         if self.preselected_student:
             initial["students"] = [self.preselected_student.pk]
         return initial
@@ -306,10 +408,12 @@ class AdministrativeAllocationView(AllocationPreparationView):
             if key not in preferences and key not in ("method", "building_id", "students")
         }
         data.update(actor=self.request.user, building=values["building_id"], students=students)
-        action = "choose_room" if "choose_room" in self.request.POST else self.request.POST.get("action", "review")
+        action = self.action
+        if self.roster_notice or set(self.roster_values) != {str(student.pk) for student in students}:
+            return self.form_invalid(form)
         if action == "edit":
             return self.render_to_response(self.get_context_data(form=form))
-        if method == AllocationRequest.AllocationStrategy.AUTOMATIC and self.has_bed_selection():
+        if method == AllocationRequest.AllocationStrategy.AUTOMATIC and (self.has_bed_selection() or self.recommendation_token):
             form.add_error(None, "Automatic allocation selects beds for you.")
             return self.form_invalid(form)
 
@@ -326,8 +430,13 @@ class AdministrativeAllocationView(AllocationPreparationView):
         students = data["students"]
         can_finalize = AllocationPolicy.can_confirm_selection(actor, building, method)
         self.review = {"method": methods(method), "students": students, "can_finalize": can_finalize}
+        self.stage = 2
+        if action in ("accommodation", "clear_beds"):
+            self.review["choose_method"] = True
+            return self.render_to_response(self.get_context_data(form=form))
 
         if method == methods.AUTOMATIC:
+            self.stage = 3
             if action == "reserve":
                 return self.run_service(
                     AllocationService.execute_automatic, form,
@@ -341,23 +450,59 @@ class AdministrativeAllocationView(AllocationPreparationView):
                 compatible_allocation_rooms(building, roster, data["allow_partial"]), **preferences,
             )
             self.load_recommendations(rooms, roster, data, preferences)
-            if action in ("save", "reserve"):
-                return self.submit_recommendation(form, data, action)
+            if action in ("review_selection", "save", "reserve", "confirm_save", "confirm_reserve"):
+                return self.review_recommendation(form, data, action)
         else:
             self.load_manual_inventory(data, roster, action)
-            if action in ("save", "reserve"):
+            if action in ("review_selection", "save", "reserve", "confirm_save", "confirm_reserve"):
                 mapping = self.review.get("mapping_form")
                 if mapping is None:
                     form.add_error(None, "Select an available room for this roster.")
                 elif mapping.is_valid():
-                    return self.submit_mapping(form, data, method, mapping.selection(students), action)
+                    return self.review_exact_mapping(form, data, method, mapping.selection(students), action)
 
         return self.render_to_response(self.get_context_data(form=form, review=self.review))
 
     def get_context_data(self, **kwargs):
+        roster = {str(student.pk): student for student in self.student_choices}
+        values = self.roster_values
+        candidate_page = list(self.candidate_page) if self.stage == 1 else []
+        visible = {str(student.pk) for student in candidate_page}
+        post = self.request.POST
         kwargs.setdefault("review", self.review)
-        kwargs["preselected_student"] = self.preselected_student
+        kwargs.update(
+            current_step=self.stage,
+            steps=[
+                {"label": label, "state": "completed" if index < self.stage else "current" if index == self.stage else "upcoming"}
+                for index, label in enumerate(("Students", "Accommodation", "Review"), 1)
+            ],
+            roster=[(value, roster.get(value)) for value in values],
+            visible_candidates=[(student, str(student.pk) in values) for student in candidate_page],
+            visible_roster=signing.dumps(
+                [self.roster_context(), [student.pk for student in candidate_page]], salt=self.visible_roster_salt,
+            ) if candidate_page else "",
+            off_page_students=[value for value in values if value not in visible],
+            roster_notice=self.roster_notice,
+            has_invalid_students=any(value not in roster for value in values),
+            candidate_query=self.candidate_search,
+            global_allocator=AllocationPolicy.is_global_admin(self.request.user),
+            selected_recommendation=self.recommendation_token,
+            saved_beds=self.saved_beds,
+            saved_room="" if self.action == "clear_beds" else post.get("selected_room", "")[:18],
+            inventory_floor=post.get("inventory_floor", "")[:8],
+            inventory_position=post.get("inventory_position", "")[:8],
+        )
         return super().get_context_data(**kwargs)
+
+    @cached_property
+    def saved_beds(self):
+        if "choose_room" in self.request.POST or self.action == "clear_beds":
+            return {}
+        return {
+            key: value[:36] for key, value in self.request.POST.items()
+            if key.startswith("bed_") and key[4:].isascii() and key[4:].isdecimal()
+            and len(key) <= 22 and value
+        } if sum(key.startswith("bed_") for key in self.request.POST) <= 50 else {}
 
     def inventory_page(self, rooms):
         return Paginator(rooms, 8).get_page(self.request.POST.get("inventory_page", 1))
@@ -375,6 +520,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
         page = self.inventory_page(rooms)
         context = self.recommendation_context(data)
         students = {student.pk: student for student in data["students"]}
+        selected = self.load_recommendation_mapping(data)
         for room in page:
             members = roster[room.matching_gender][:room.offered_count]
             room.options = []
@@ -389,49 +535,109 @@ class AdministrativeAllocationView(AllocationPreparationView):
             for start in starts:
                 chosen = beds[start:start + len(members)]
                 mapping = [[pk, str(bed.pk)] for pk, bed in zip(members, chosen, strict=True)]
+                retained = selected == mapping
                 room.options.append({
                     "mapping": [(students[pk], bed) for pk, bed in zip(members, chosen, strict=True)],
-                    "token": signing.dumps([context, mapping], salt=self.signing_salt),
+                    "token": self.recommendation_token if retained else
+                    signing.dumps([context, mapping], salt=self.signing_salt),
+                    "selected": retained,
                 })
-        self.review.update(page=page, preferences=preferences)
+        self.review.update(page=page, preferences=preferences, retained_recommendation=selected is not None)
 
-    def submit_recommendation(self, form, data, action):
+    def load_recommendation_mapping(self, data):
         try:
             context, mapping = signing.loads(
-                self.request.POST.get("recommendation", ""), salt=self.signing_salt, max_age=3600,
+                self.recommendation_token, salt=self.signing_salt, max_age=3600,
             )
-            if context != self.recommendation_context(data):
-                raise signing.BadSignature
         except signing.BadSignature:
-            form.add_error(None, "Choose a recommendation for the current roster and schedule.")
+            return None
+        return mapping if context == self.recommendation_context(data) else None
+
+    def review_recommendation(self, form, data, action):
+        mapping = self.load_recommendation_mapping(data)
+        if mapping is None:
+            form.add_error(None, "Choose a new recommendation for the current roster and schedule. The previous selection may have expired.")
             return self.form_invalid(form)
-        return self.submit_mapping(
+        return self.review_exact_mapping(
             form, data, AllocationRequest.AllocationStrategy.RECOMMENDED, dict(mapping), action,
         )
+
+    def review_exact_mapping(self, form, data, method, mapping, action):
+        snapshot = [
+            self.recommendation_context(data), method,
+            sorted([[student, str(bed)] for student, bed in mapping.items()]),
+        ]
+        salt = "assignments.administrative-exact-review"
+        if action in ("confirm_save", "confirm_reserve"):
+            try:
+                reviewed = signing.loads(self.request.POST.get("exact_review", ""), salt=salt, max_age=3600)
+            except signing.BadSignature:
+                reviewed = None
+            if reviewed != snapshot:
+                form.add_error(None, "The bed selection changed or the review expired. Review the beds again.")
+                return self.form_invalid(form)
+            action = action.removeprefix("confirm_")
+        if action != "review_selection":
+            return self.submit_mapping(form, data, method, mapping, action)
+        beds = {
+            str(bed.pk): bed for bed in available_beds(data["building"]).filter(pk__in=mapping.values())
+            .select_related("room__floor")
+        }
+        if len(beds) != len(mapping):
+            form.add_error(None, "Bed availability changed. Review the available beds and choose again.")
+            return self.form_invalid(form)
+        self.stage = 3
+        self.review["exact_snapshot"] = signing.dumps(snapshot, salt=salt)
+        self.review["exact_rows"] = [
+            (student, beds.get(str(mapping.get(student.pk)))) for student in data["students"]
+        ]
+        return self.render_to_response(self.get_context_data(form=form))
 
     def load_manual_inventory(self, data, roster, action):
         rooms = compatible_allocation_rooms(data["building"], roster, data["allow_partial"]).order_by(
             "floor__floor_number", "position", "pk",
         )
         values = self.request.POST
+        all_rooms = rooms
         floor = values.get("inventory_floor", "")[:8]
         room_position = values.get("inventory_position", "")[:8]
         for value, lookup in ((floor, "floor__floor_number"), (room_position, "position")):
             if value.isascii() and value.isdecimal():
                 rooms = rooms.filter(**{lookup: int(value)})
 
-        raw_id = values.get("choose_room") or values.get("selected_room", "")
+        raw_id = "" if action == "clear_beds" else values.get("choose_room") or values.get("selected_room", "")
         room = None
-        if raw_id.isascii() and raw_id.isdecimal() and len(raw_id) <= 18 and action != "filter":
-            room = rooms.filter(pk=int(raw_id)).first()
+        if raw_id.isascii() and raw_id.isdecimal() and len(raw_id) <= 18:
+            room = all_rooms.filter(pk=int(raw_id)).first()
         if room is not None:
-            self.review["room"] = room
-            self.review["mapping_form"] = AllocationBedMappingForm(
-                values if action in ("save", "reserve") else None,
-                students=data["students"], beds=available_beds(data["building"]).for_room(room),
-                allow_partial=data["allow_partial"],
-            )
-        self.review.update(page=self.inventory_page(rooms), floor=floor, room_position=room_position)
+            compatible_students = {
+                student for gender, members in roster.items()
+                if getattr(room, f"compatible_{gender}") for student in members
+            }
+            self.review["bed_tiles"] = [
+                (bed, *bed_state(bed)) for bed in bed_inventory(room.beds.all()).order_by("position")
+            ]
+            self.review.update(room=room)
+            roster_fields = {f"bed_{student.pk}" for student in data["students"]}
+            if self.saved_beds.keys() - roster_fields:
+                self.review["manual_selection_conflict"] = True
+            else:
+                bound = action in ("review_selection", "save", "reserve", "confirm_save", "confirm_reserve")
+                self.review["mapping_form"] = AllocationBedMappingForm(
+                    values if bound else None, initial=self.saved_beds,
+                    students=data["students"], beds=available_beds(data["building"]).for_room(room),
+                    allow_partial=data["allow_partial"], compatible_students=compatible_students,
+                )
+                available_ids = {str(bed.pk) for bed in room.allocation_beds}
+                self.review["stale_beds"] = any(value not in available_ids for value in self.saved_beds.values())
+        positions = all_rooms
+        if floor.isascii() and floor.isdecimal():
+            positions = positions.filter(floor__floor_number=int(floor))
+        self.review.update(
+            page=self.inventory_page(rooms), floor=floor, room_position=room_position,
+            floors=all_rooms.order_by("floor__floor_number").values_list("floor__floor_number", flat=True).distinct(),
+            room_positions=positions.order_by("position").values_list("position", flat=True).distinct(),
+        )
 
     def submit_mapping(self, form, data, method, mapping, action):
         operation = (
@@ -627,6 +833,17 @@ class AllocationProposalApprovalView(AllocationProposalActionView):
     form_class = AllocationProposalApprovalForm
     template_name = "assignments/allocation_action.html"
     extra_context = {"title": "Approve allocation proposal", "submit_label": "Approve and reserve beds"}
+
+    def render_to_response(self, context, **response_kwargs):
+        if self.request.method == "GET" and self.request.headers.get("X-Record-Drawer") == "allocation-proposal":
+            response = self.response_class(
+                request=self.request, template="assignments/allocation_approval_drawer.html",
+                context=context, **response_kwargs,
+            )
+        else:
+            response = super().render_to_response(context, **response_kwargs)
+        patch_vary_headers(response, ["X-Record-Drawer"])
+        return response
 
     @cached_property
     def reviewed_members(self):

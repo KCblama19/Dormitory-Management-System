@@ -91,6 +91,7 @@ def compatible_allocation_rooms(building, students_by_gender, allow_partial):
                 Q(floor__gender_configuration=Floor.GenderConfiguration.MIXED) |
                 Q(floor__gender_configuration__isnull=True) | Q(floor__gender_configuration="")
             )
+        rooms = rooms.annotate(**{f"compatible_{gender}": condition})
         matches.append(When(condition, then=Value(gender)))
     return rooms.annotate(
         matching_gender=Case(*matches),
@@ -169,7 +170,7 @@ class AllocationChoicesMixin:
 
     @cached_property
     def candidate_page(self):
-        search = self.request.GET.get("q", "")[:550].strip()
+        search = self.candidate_search
         students = self.candidates
         if "," in search:
             identifiers = [value.strip().upper() for value in search.split(",") if value.strip()]
@@ -182,7 +183,15 @@ class AllocationChoicesMixin:
                     | Q(last_name__icontains=word)
                 )
             students = students.filter(match | Q(student_id__iexact=search))
-        return Paginator(students, 50).get_page(self.request.GET.get("candidate_page"))
+        return Paginator(students, 50).get_page(self.candidate_page_number)
+
+    @property
+    def candidate_search(self):
+        return self.request.GET.get("q", "")[:550].strip()
+
+    @property
+    def candidate_page_number(self):
+        return self.request.GET.get("candidate_page")
 
     @cached_property
     def student_choices(self):

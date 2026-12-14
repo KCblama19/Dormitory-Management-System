@@ -10,6 +10,8 @@
             fragment: "template[data-booking-ticket]", body: "[data-ticket-body]", footer: "[data-ticket-footer]"}],
         ["bed", {key: "bed", title: "Bed inspection",
             fragment: "template[data-bed-inspection]", body: "[data-bed-body]", footer: "[data-bed-footer]"}],
+        ["allocation-proposal", {key: "allocation-proposal", title: "Review allocation proposal",
+            fragment: "template[data-allocation-proposal]", body: "[data-proposal-body]", footer: "[data-proposal-footer]"}],
     ]);
     let request;
     let trigger;

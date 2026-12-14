@@ -154,7 +154,8 @@ class AllocationWorkflowTests(TestCase):
         manual = self.schedule(method="MANUAL", students=[self.second.pk])
         self.client.force_login(self.manager)
         choose = self.client.post(url, {**manual, "choose_room": self.room.pk})
-        self.assertContains(choose, "Reserve beds")
+        self.assertContains(choose, "Review allocation")
+        self.assertNotContains(choose, 'value="confirm_reserve"')
         self.assertEqual(self.client.post(url, {
             **manual, "action": "reserve", "selected_room": self.room.pk,
             f"bed_{self.second.pk}": self.beds[0].pk,
@@ -213,6 +214,167 @@ class AllocationWorkflowTests(TestCase):
         preview = self.client.post(url, self.schedule(method="AUTOMATIC", students=[last.pk]))
         self.assertEqual(preview.context["review"]["students"], [last])
         self.assertFalse(Assignment.objects.exists())
+
+    def test_guided_roster_preserves_selections_across_pages_search_and_errors(self):
+        for index in range(51):
+            make_student(f"D5{index:03d}", self.campus, self.year, building=self.building, actor=self.admin)
+        self.client.force_login(self.staff)
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="AUTOMATIC")
+        initial = self.client.get(url, {**data, "student": self.first.pk})
+        self.assertEqual(initial.context["roster"], [(str(self.first.pk), self.first)])
+        page = self.client.post(url, {**data, "candidate_page": 2, "students": [self.first.pk]})
+        self.assertEqual(page.context["candidate_page"].number, 2)
+        first_page_student = self.client.get(url, data).context["candidate_page"][0]
+        self.assertNotIn(first_page_student, page.context["candidate_page"].object_list)
+        ids = [first_page_student.pk, self.first.pk]
+        search = self.client.post(url, {**data, "action": "find", "q": "Fictional TEST102", "students": ids})
+        self.assertEqual(list(search.context["candidate_page"]), [self.second])
+        self.assertEqual(search.context["off_page_students"], list(map(str, ids)))
+        accommodation = self.client.post(url, {**data, "action": "accommodation", "students": ids})
+        self.assertEqual(accommodation.context["current_step"], 2)
+        automatic = self.client.post(url, {**data, "action": "configure_method", "students": ids})
+        self.assertEqual(automatic.context["current_step"], 3)
+        self.assertContains(automatic, "CampusDorm will choose suitable beds")
+        edited = self.client.post(url, {**data, "action": "edit", "students": ids})
+        self.assertEqual(edited.context["current_step"], 1)
+        self.assertEqual(len(edited.context["roster"]), 2)
+        invalid = self.client.post(url, {**data, "action": "accommodation", "students": ids, "check_in_deadline": ""})
+        self.assertEqual(len(invalid.context["roster"]), 2)
+        self.assertTrue(invalid.context["form"].has_error("check_in_deadline"))
+        too_early = self.client.post(url, {
+            **data, "action": "accommodation", "students": ids, "expected_check_in": self.day - timedelta(days=1),
+        })
+        self.assertContains(too_early, "Some selections are no longer eligible")
+        removed = self.client.post(url, {**data, "remove_student": self.first.pk, "students": ids})
+        self.assertEqual([value for value, _ in removed.context["roster"]], [str(first_page_student.pk)])
+        cleared = self.client.post(url, {**data, "action": "clear_students", "students": ids})
+        self.assertFalse(cleared.context["roster"])
+        self.assertFalse(AllocationRequest.objects.exists())
+
+    def test_select_visible_is_bounded_and_modified_rosters_are_rejected(self):
+        for index in range(50):
+            make_student(f"D5{index:03d}", self.campus, self.year, building=self.building, actor=self.admin)
+        self.client.force_login(self.staff)
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="AUTOMATIC")
+        first_page = self.client.get(url, data)
+        selected = self.client.post(url, {
+            **data, "action": "select_visible", "visible_roster": first_page.context["visible_roster"],
+        })
+        ids = [identifier for identifier, _ in selected.context["roster"]]
+        self.assertEqual(len(ids), 50)
+        second_page = self.client.post(url, {**data, "candidate_page": 2, "students": ids})
+        capped = self.client.post(url, {
+            **data, "action": "select_visible", "roster_page_current": 2, "students": ids,
+            "visible_roster": second_page.context["visible_roster"],
+        })
+        self.assertContains(capped, "would exceed 50")
+        self.assertEqual([identifier for identifier, _ in capped.context["roster"]], ids)
+        changed_date = self.client.post(url, {
+            **data, "expected_check_in": self.day - timedelta(days=1), "action": "select_visible",
+            "visible_roster": first_page.context["visible_roster"],
+        })
+        self.assertContains(changed_date, "The building or arrival changed")
+        self.assertFalse(changed_date.context["roster"])
+        overflow = self.client.post(url, {**data, "action": "reserve", "students": [*ids, self.first.pk]})
+        self.assertContains(overflow, "Select up to 50 students")
+        tampered = self.client.post(url, {**data, "action": "reserve", "students": [self.outsider.pk, "invalid"]})
+        self.assertContains(tampered, "Some selections are no longer eligible")
+        self.assertNotContains(tampered, self.outsider.full_name)
+        foreign_building = Building.objects.create(
+            campus=self.campus, name="Other Hall", code="OTHERD5", building_number="12",
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=4, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        scoped = self.client.post(url, {**data, "action": "find", "building_id": foreign_building.pk})
+        self.assertEqual(scoped.context["candidate_page"].paginator.count, 0)
+        self.assertFalse(AllocationRequest.objects.exists())
+
+    def test_guided_manual_rejects_duplicate_beds_and_requires_the_reviewed_mapping(self):
+        self.client.force_login(self.manager)
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="MANUAL", students=[self.first.pk, self.second.pk], selected_room=self.room.pk)
+        mapping = {f"bed_{self.first.pk}": self.beds[0].pk, f"bed_{self.second.pk}": self.beds[1].pk}
+        duplicate = self.client.post(url, {
+            **data, "action": "review_selection", **dict.fromkeys(mapping, self.beds[0].pk),
+        })
+        self.assertContains(duplicate, "Select a distinct bed for each student")
+        reviewed = self.client.post(url, {**data, **mapping, "action": "review_selection"})
+        self.assertContains(reviewed, "Reserve selected beds")
+        self.assertFalse(AllocationRequest.objects.exists())
+        snapshot = reviewed.context["review"]["exact_snapshot"]
+        swapped = dict(zip(mapping, reversed(list(mapping.values())), strict=True))
+        stale = self.client.post(url, {**data, **swapped, "action": "confirm_reserve", "exact_review": snapshot})
+        self.assertContains(stale, "The bed selection changed")
+        self.assertFalse(Assignment.objects.exists())
+        confirmed = self.client.post(url, {**data, **mapping, "action": "confirm_reserve", "exact_review": snapshot})
+        self.assertEqual(confirmed.status_code, 302)
+        self.assertEqual(
+            dict(Assignment.objects.values_list("student_id", "bed_id")),
+            {self.first.pk: self.beds[0].pk, self.second.pk: self.beds[1].pk},
+        )
+
+    def test_proposal_drawer_uses_canonical_approval_and_signed_snapshot(self):
+        self.client.force_login(self.staff)
+        url, data, rooms = self.recommendation()
+        self.client.post(url, {**data, "action": "save", "recommendation": rooms[0].options[1]["token"]})
+        proposal = AllocationRequest.objects.get()
+        approval_url = allocation_url("recommended-allocation-confirm", proposal.pk)
+        headers = {"X-Record-Drawer": "allocation-proposal"}
+        self.assertEqual(self.client.get(approval_url, headers=headers).status_code, 403)
+        self.client.force_login(self.manager)
+        drawer = self.client.get(approval_url, headers=headers)
+        self.assertContains(drawer, "data-allocation-proposal")
+        self.assertContains(drawer, f'action="{approval_url}"')
+        self.assertIn("X-Record-Drawer", drawer.headers["Vary"])
+        snapshot = drawer.context["form"]["snapshot"].value()
+        proposal.members.update(assigned_bed=self.beds[0])
+        rejected = self.client.post(approval_url, {"snapshot": snapshot})
+        self.assertContains(rejected, "Reload the proposal before approving again")
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_guided_strategy_outcomes_for_each_role(self):
+        url = allocation_url("allocation-new")
+        for index, actor in enumerate((self.staff, self.manager, self.admin), 1):
+            floor = Floor.objects.create(building=self.building, floor_number=index + 1, max_rooms_per_floor=3)
+            room = RoomService.create_room(actor=self.admin, floor=floor)
+            for method in ("AUTOMATIC", "RECOMMENDED", "MANUAL"):
+                with self.subTest(role=index, method=method):
+                    student = make_student(f"D5R{index}{method[:3]}", self.campus, self.year,
+                                           building=self.building, actor=self.admin)
+                    self.client.force_login(actor)
+                    data = self.schedule(method=method, students=[student.pk])
+                    assignments_before = Assignment.objects.count()
+                    if method == "AUTOMATIC":
+                        reviewed = self.client.post(url, {**data, "action": "configure_method"})
+                        self.assertContains(reviewed, "Reserve beds")
+                        action = "reserve"
+                    elif method == "RECOMMENDED":
+                        alternatives = self.client.post(url, {**data, "action": "configure_method"})
+                        concrete = alternatives.context["review"]["page"][0].options[0]
+                        data["recommendation"] = concrete["token"]
+                        bed = concrete["mapping"][0][1]
+                        reviewed = self.client.post(url, {**data, "action": "review_selection"})
+                    else:
+                        bed = room.beds.order_by("position").last()
+                        if Assignment.objects.filter(bed=bed).exists():
+                            room = RoomService.create_room(actor=self.admin, floor=floor)
+                            bed = room.beds.last()
+                        data.update(selected_room=room.pk, **{f"bed_{student.pk}": bed.pk})
+                        reviewed = self.client.post(url, {**data, "action": "review_selection"})
+                    if method != "AUTOMATIC":
+                        action = "confirm_save" if actor == self.staff else "confirm_reserve"
+                        self.assertContains(reviewed, "Submit for approval" if actor == self.staff else "Reserve selected beds")
+                        data["exact_review"] = reviewed.context["review"]["exact_snapshot"]
+                    self.assertEqual(Assignment.objects.count(), assignments_before)
+                    self.assertFalse(AllocationRequestMember.objects.filter(student=student).exists())
+                    result = self.client.post(url, {**data, "action": action})
+                    self.assertEqual(result.status_code, 302)
+                    member = AllocationRequestMember.objects.get(student=student)
+                    if method != "AUTOMATIC":
+                        self.assertEqual(member.assigned_bed, bed)
+                    self.assertEqual(Assignment.objects.filter(student=student).exists(), action != "confirm_save")
 
     def test_failed_second_reservation_rolls_back_group_and_request(self):
         save = Assignment.save
