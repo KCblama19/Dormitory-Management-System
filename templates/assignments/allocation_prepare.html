@@ -63,6 +63,7 @@
                     </div>
                 </div>
                 {% if workspace and form.method.value %}<input type="hidden" name="method" value="{{ form.method.value }}">{% endif %}
+                {% if preselected_student %}<input type="hidden" name="student" value="{{ preselected_student.pk }}">{% endif %}
                 <button type="submit" class="btn btn-outline-primary mt-3">Load candidates</button>
                 {% if candidate_page.paginator.count %}
                     <nav class="d-flex gap-2 flex-wrap align-items-center mt-3" aria-label="Candidate pages">

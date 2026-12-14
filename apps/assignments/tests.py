@@ -621,6 +621,78 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
     def setUpTestData(cls):
         cls.make_lifecycle_fixtures()
 
+    def test_student_profile_links_follow_authorized_housing_decisions(self):
+        profile = reverse("profiles:student-detail", args=[self.student.pk])
+        self.client.force_login(self.admin)
+        response = self.client.get(profile)
+        actions = dict(response.context["accommodation"]["actions"])
+        self.assertIn("Allocate accommodation", actions)
+        entry = self.client.get(actions["Allocate accommodation"])
+        self.assertEqual(entry.context["form"]["students"].value(), [self.student.pk])
+        self.assertEqual(entry.context["selected_building"], self.building)
+        self.assertIsNone(self.client.get(reverse("assignments:allocation-new"), {
+            "building_id": self.building.pk, "expected_check_in": self.day, "student": 999999,
+        }).context["form"]["students"].value())
+
+        reservation = self.reserve()
+        response = self.client.get(profile)
+        actions = dict(response.context["accommodation"]["actions"])
+        self.assertIn("View reservation", actions)
+        self.assertEqual(actions["Check in"], allocation_url("assignment-check-in", reservation.pk))
+        self.assertNotIn("Allocate accommodation", actions)
+
+        self.client.force_login(self.student.user)
+        self.assertNotIn("Check in", dict(self.client.get(profile).context["accommodation"]["actions"]))
+        occupied = AssignmentService.check_in(actor=self.staff, assignment=reservation)
+        response = self.client.get(profile)
+        actions = dict(response.context["accommodation"]["actions"])
+        self.assertIn("View current accommodation", actions)
+        self.assertIn("Request checkout", actions)
+        self.assertIn("Request transfer", actions)
+
+        transfer = self.transfer(occupied)
+        response = self.client.get(profile)
+        actions = dict(response.context["accommodation"]["actions"])
+        self.assertTrue(actions["View transfer"].endswith(f"#transfer-{transfer.pk}"))
+        self.assertEqual(actions["Request transfer cancellation"], allocation_url(
+            "transfer-cancellation-request", occupied.pk, transfer.pk,
+        ))
+        self.assertEqual(self.client.get(actions["Request transfer cancellation"]).status_code, 200)
+        self.assertNotIn("Request transfer", actions)
+        for actor in (self.manager, self.staff):
+            self.client.force_login(actor)
+            self.assertEqual(self.client.get(profile).status_code, 403)
+
+        TransferService.cancel_transfer(actor=self.manager, transfer_request=transfer, reason="Fictional change of plans")
+        checkout = AssignmentService.request_checkout(
+            actor=self.student.user, assignment=occupied, requested_checkout_date=self.day,
+        )
+        AssignmentService.resolve_checkout_request(
+            actor=self.manager, checkout_request=checkout, approve=True, departure_confirmed=True,
+        )
+        self.client.force_login(self.admin)
+        response = self.client.get(profile)
+        self.assertContains(response, "No current accommodation")
+        self.assertIn("Allocate accommodation", dict(response.context["accommodation"]["actions"]))
+        self.assertContains(self.client.get(response.context["accommodation"]["history_url"]), self.student.full_name)
+
+    def test_student_profile_booking_link_requires_open_compatible_inventory(self):
+        self.client.force_login(self.student.user)
+        profile = reverse("profiles:student-detail", args=[self.student.pk])
+        self.assertNotIn("Find accommodation", dict(self.client.get(profile).context["accommodation"]["actions"]))
+        now = timezone.now()
+        BookingPeriod.objects.create(
+            building=self.building, name="Fictional housing intake",
+            opens_at=now - timedelta(hours=1), closes_at=now + timedelta(days=1),
+        )
+        response = self.client.get(profile)
+        next_step = dict(response.context["accommodation"]["actions"])["Find accommodation"]
+        self.assertEqual(self.client.get(next_step).status_code, 200)
+        Student.objects.filter(pk=self.student.pk).update(eligibility_status=Student.EligibilityStatus.PENDING)
+        response = self.client.get(profile)
+        self.assertContains(response, 'id="profile-readiness"')
+        self.assertNotIn("Find accommodation", dict(response.context["accommodation"]["actions"]))
+
     def test_termination_rechecks_demoted_manager_with_cached_profile(self):
         assignment = self.occupied()
         profile = self.manager.staff_profile

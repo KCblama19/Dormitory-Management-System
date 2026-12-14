@@ -62,6 +62,21 @@ class BuildingPlacementTests(TestCase):
         with self.assertRaises(ValidationError):
             self.authorize(self.admin)
 
+    def test_only_the_initial_designation_offers_a_default_reason(self):
+        self.client.force_login(self.admin)
+        url = reverse("profiles:student-building-placements", args=[self.student.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.context["form"]["reason"].value(), "Initial building designation")
+        placement = self.authorize(self.admin, reason="Fictional campus review")
+        self.assertIsNone(self.client.get(url).context["form"]["reason"].value())
+        response = self.client.post(url, {
+            "action": "end", "placement": placement.pk, "effective_date": placement.start_date + timedelta(days=1),
+            "reason": "",
+        })
+        self.assertIn("reason", response.context["form"].errors)
+        placement.refresh_from_db()
+        self.assertIsNone(placement.ended_by)
+
     def test_change_then_end_preserves_history_and_date_boundaries(self):
         old = self.authorize(self.admin, start_date=self.year.start_date)
         from apps.accommodations.models import Building

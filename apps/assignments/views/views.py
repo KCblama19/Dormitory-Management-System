@@ -17,6 +17,7 @@ from apps.assignments.selectors import (
     visible_source_transfers,
 )
 from apps.assignments.lifecycle import (
+    accommodation_entry_actions,
     eligible_for_arrival,
     is_ordinary_reservation,
     local_date,
@@ -64,7 +65,6 @@ from apps.core.exceptions import (
 # APPLICATION POLICIES
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
-from apps.core.policies.transfer_policy import TransferPolicy
 from apps.assignments.views.allocation_choices import AllocationChoicesMixin
 
 
@@ -271,9 +271,8 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
             arrival_blocked=is_reserved and not eligible_for_arrival(assignment),
             departure_blocked=is_checked_in and has_open_transfer,
             actions={
-                "check_in": (
-                    ordinary and timely and eligible_for_arrival(assignment)
-                    and AssignmentPolicy.can_check_in(actor, assignment)
+                **accommodation_entry_actions(
+                    actor, assignment, has_open_transfer=has_open_transfer, pending_checkout=pending_checkout,
                 ),
                 "cancel_reservation": (
                     ordinary
@@ -287,23 +286,6 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
                 "decide_extension": (
                     pending_extension is not None
                     and AssignmentPolicy.can_decide_extension(actor, pending_extension)
-                ),
-                "request_checkout": (
-                    is_checked_in
-                    and pending_checkout is None
-                    and AssignmentPolicy.can_request_checkout(actor, assignment)
-                ),
-                "decide_checkout": (
-                    pending_checkout is not None
-                    and AssignmentPolicy.can_resolve_checkout_request(actor, pending_checkout)
-                ),
-                "request_transfer": (
-                    is_checked_in and not has_open_transfer and eligible_for_arrival(assignment)
-                    and TransferPolicy.can_request_transfer(
-                        actor,
-                        source=assignment,
-                        destination_building=building,
-                    )
                 ),
                 "decide_eligibility": (
                     (is_reserved or is_checked_in)

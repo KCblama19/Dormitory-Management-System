@@ -277,11 +277,22 @@ class AdministrativeAllocationView(AllocationPreparationView):
     signing_salt = "assignments.administrative-recommendation"
     review = None
 
+    @cached_property
+    def preselected_student(self):
+        if self.request.method == "GET":
+            identifier = self.request.GET.get("student", "")
+            if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 18:
+                return self.student_choices.filter(pk=int(identifier)).first()
+        return None
+
     def get_initial(self):
-        return {
+        initial = {
             **super().get_initial(),
             "method": self.request.GET.get("method") or self.strategy or AllocationRequest.AllocationStrategy.AUTOMATIC,
         }
+        if self.preselected_student:
+            initial["students"] = [self.preselected_student.pk]
+        return initial
 
     def form_valid(self, form):
         values = form.cleaned_data
@@ -345,6 +356,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
 
     def get_context_data(self, **kwargs):
         kwargs.setdefault("review", self.review)
+        kwargs["preselected_student"] = self.preselected_student
         return super().get_context_data(**kwargs)
 
     def inventory_page(self, rooms):

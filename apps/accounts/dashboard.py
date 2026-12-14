@@ -68,10 +68,13 @@ def student_context(actor, student):
     assignments = assignments_visible_to(actor)
     placement = student.current_building_placement
     campus = placement.building.campus if placement else student.current_campus
-    profile_can_search = (
-        placement is not None
+    profile_ready = (
+        placement is not None and campus is not None
         and student.admission_status == student.AdmissionStatus.ACCEPTED
         and student.eligibility_status == student.EligibilityStatus.ELIGIBLE
+    )
+    profile_can_search = (
+        profile_ready
         and not assess_building_compatibility(
             building=placement.building, campus=campus,
             nationality=student.nationality, gender=student.gender,
@@ -99,7 +102,9 @@ def student_context(actor, student):
     ).order_by("status", "expected_check_in", "pk"))
     assignment_url = reverse("assignments:assignment-list")
     booking_url = reverse("bookings:student_booking_list")
-    readiness_url = reverse("profiles:student-detail", args=[student.pk]) + "#profile-readiness"
+    readiness_url = reverse("profiles:student-detail", args=[student.pk])
+    if not profile_ready:
+        readiness_url += "#profile-readiness"
     find_url = reverse("bookings:student_booking_create")
     if placements:
         primary_action = ("My accommodation", assignment_url, "bi-house-door")
@@ -118,7 +123,8 @@ def student_context(actor, student):
     elif profile_can_search:
         primary_action = ("Find accommodation", find_url, "bi-compass")
     else:
-        primary_action = ("Check profile readiness", readiness_url, "bi-person-check")
+        label = "Review campus and building" if profile_ready else "Check profile readiness"
+        primary_action = (label, readiness_url, "bi-person-check")
 
     return {
         "dashboard_role": "Student",
@@ -137,6 +143,7 @@ def student_context(actor, student):
         ).count(),
         "past_stay_count": assignments.filter(actual_check_out__isnull=False).count(),
         "profile_can_search": profile_can_search,
+        "profile_ready": profile_ready,
         "readiness_url": readiness_url,
         "find_url": find_url,
         "assignment_url": assignment_url,

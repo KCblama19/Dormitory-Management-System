@@ -81,7 +81,9 @@
                 <p class="text-muted mb-2">{{ invitation_count }} invitation{{ invitation_count|pluralize }} awaiting your reply. <a href="#invitations-heading">View invitations</a></p>
             {% endif %}
             <ul class="dms-dashboard-links list-unstyled mb-0">
-                {% if primary_action.1 != readiness_url %}<li><a href="{{ readiness_url }}">Check profile readiness</a></li>{% endif %}
+                {% if primary_action.1 != readiness_url %}
+                    <li><a href="{{ readiness_url }}">{% if profile_ready %}View profile{% else %}Check profile readiness{% endif %}</a></li>
+                {% endif %}
                 {% if primary_action.1 != find_url %}<li><a href="{{ find_url }}">Find a room</a></li>{% endif %}
                 {% if primary_action.1 != assignment_url %}<li><a href="{{ assignment_url }}">My accommodation</a></li>{% endif %}
                 <li><a href="{{ assignment_history_url }}">Accommodation history</a></li>

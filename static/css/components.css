@@ -800,6 +800,16 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     align-self: start;
 }
 
+.dms-profile-navigation .nav { justify-content: center; }
+
+.dms-readiness-issues li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--dms-space-2);
+    padding-block: var(--dms-space-2);
+}
+.dms-readiness-issues li + li { border-top: 1px solid var(--dms-border); }
+
 .dms-profile-navigation .nav-link {
     border-radius: var(--dms-radius-md);
     padding: 0.625rem 0.75rem;
@@ -814,10 +824,12 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 /* Place section navigation beside the profile on desktop.
    Smaller screens retain the existing horizontal navigation. */
 
-@media (min-width: 992px) {
+@media (min-width: 1200px) {
     .dms-profile-layout {
         grid-template-columns: 11rem minmax(0, 1fr);
     }
+
+    .dms-profile-navigation .nav { justify-content: flex-start; }
 
     .dms-profile-navigation .nav-link {
         display: flex;

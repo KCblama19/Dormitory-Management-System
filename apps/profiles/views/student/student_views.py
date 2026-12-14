@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied as HttpPermissionDenied
@@ -10,12 +12,14 @@ from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
 from django.core.paginator import Paginator
 from django.urls import reverse
+from django.utils import timezone
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 
 from apps.profiles.views.dialogs import ProfileFormDialogMixin
+from apps.profiles.views.student.accommodation import profile_accommodation
 
 from apps.profiles.provisioning.service import IdentityProvisioningService
 
@@ -390,7 +394,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             },
             {
                 "key": "building",
-                "label": "Authorized building",
+                "label": "Designated building",
                 "passed": current_building_placement is not None,
                 "description": "A building placement covers the current date.",
             },
@@ -467,6 +471,15 @@ class StudentDetailView(StudentObjectMixin, DetailView):
 
         context["current_building_placement"] = (
             self.object.current_building_placement
+        )
+        campus_placement = context["current_campus_assignment"]
+        if campus_placement and not context["current_building_placement"]:
+            today = timezone.localdate(timezone=ZoneInfo(campus_placement.campus.timezone))
+            context["scheduled_designation"] = campus_placement.building_placements.filter(
+                start_date__gt=today, building__campus_id=campus_placement.campus_id,
+            ).select_related("building").order_by("start_date", "pk").first()
+        context["accommodation"] = profile_accommodation(
+            actor, self.object, context["current_building_placement"],
         )
 
         # Use an independent page parameter because the profile
@@ -580,7 +593,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             ),
             "building": (
                 "#campus-information",
-                "View building placement information",
+                "View building designation",
             ),
         }
         if context["can_manage_student"]:
@@ -601,7 +614,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     "profiles:student-building-placements",
                     args=[self.object.pk],
                 ),
-                "Authorize building",
+                "Review building designation" if context.get("scheduled_designation") else "Designate building",
             )
         if (
             context["can_create_campus_assignment"]
@@ -612,7 +625,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     "profiles:student-campus-assignment-create",
                     args=[self.object.pk],
                 ),
-                "Add campus placement",
+                "Assign campus",
             )
 
         for check in readiness["checks"]:

@@ -215,6 +215,9 @@ class ProvisioningBuildingChoiceField(forms.ModelChoiceField):
         return f"{building} — {building.campus.name} ({building.campus.code})"
 
 
+INITIAL_BUILDING_DESIGNATION_REASON = "Initial building designation"
+
+
 class StudentProvisioningForm(InstitutionalProvisioningForm):
     """Collect everything required to provision a new student identity."""
 
@@ -256,7 +259,8 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         queryset=Building.objects.active().filter(campus__is_active=True, campus__university__is_active=True)
         .select_related("campus").order_by("campus__name", "name", "pk"),
         required=False,
-        empty_label="No building authorization",
+        label="Designated building",
+        empty_label="No designated building",
     )
     placement_start_date = forms.DateField(
         required=False,
@@ -265,7 +269,8 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
     placement_reason = forms.CharField(
         required=False,
         max_length=255,
-        help_text="Required when authorizing a building.",
+        initial=INITIAL_BUILDING_DESIGNATION_REASON,
+        help_text="Record the reason for the initial building designation.",
     )
 
     bio = forms.CharField(
@@ -304,6 +309,8 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         building = data.get("building")
         start = data.get("placement_start_date")
         reason = data.get("placement_reason")
+        if not building and reason == INITIAL_BUILDING_DESIGNATION_REASON:
+            reason = data["placement_reason"] = ""
         if campus and not start:
             self.add_error("placement_start_date", "Enter the placement start date.")
         if not campus and (building or start or reason):
@@ -311,5 +318,5 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         if campus and building and building.campus_id != campus.pk:
             self.add_error("building", "Select a building on the chosen campus.")
         if building and not reason:
-            self.add_error("placement_reason", "Enter the reason for the building authorization.")
+            self.add_error("placement_reason", "Enter the reason for the building designation.")
         return data

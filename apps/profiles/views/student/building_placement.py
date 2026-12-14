@@ -13,11 +13,12 @@ from apps.core.exceptions import ConflictError, ValidationError
 from apps.core.forms import StyledFormMixin
 from apps.core.policies import AcademicPolicy
 from apps.profiles.models import Student, StudentBuildingPlacement
+from apps.profiles.student.forms.student_profile_forms import INITIAL_BUILDING_DESIGNATION_REASON
 from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 
 
 class BuildingDecisionForm(StyledFormMixin, forms.Form):
-    action = forms.ChoiceField(choices=[("create", "Authorize"), ("change", "Change"), ("end", "End")])
+    action = forms.ChoiceField(choices=[("create", "Designate"), ("change", "Change"), ("end", "End")])
     placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False, empty_label="Select an existing placement")
     building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False, empty_label="Select a building")
     effective_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
@@ -29,7 +30,7 @@ class BuildingDecisionForm(StyledFormMixin, forms.Form):
         if action in {"change", "end"} and not data.get("placement"):
             self.add_error("placement", "Choose the placement to change or end.")
         if action in {"create", "change"} and not data.get("building"):
-            self.add_error("building", "Choose the building to authorize.")
+            self.add_error("building", "Choose the building to designate.")
         return data
 
 
@@ -42,7 +43,10 @@ def building_placements(request, pk):
     history = StudentBuildingPlacement.objects.filter(campus_placement__student=student).select_related(
         "building", "campus_placement__campus"
     ).order_by("-start_date", "-pk")
-    form = BuildingDecisionForm(request.POST if request.method == "POST" else None)
+    initial = {}
+    if request.method == "GET" and not history.exists():
+        initial["reason"] = INITIAL_BUILDING_DESIGNATION_REASON
+    form = BuildingDecisionForm(request.POST if request.method == "POST" else None, initial=initial)
     form.fields["placement"].queryset = history.filter(ended_by__isnull=True)
     form.fields["building"].queryset = Building.objects.active().filter(
         campus__is_active=True, campus__university__is_active=True,
@@ -63,7 +67,7 @@ def building_placements(request, pk):
         except (ConflictError, ValidationError) as exc:
             form.add_error(None, str(exc))
         else:
-            messages.success(request, "Building placement decision recorded.")
+            messages.success(request, "Building designation decision recorded.")
             return redirect("profiles:student-building-placements", pk=student.pk)
     occupied = active_housing_assignments().filter(
         student=student, status=Assignment.Status.CHECKED_IN,
