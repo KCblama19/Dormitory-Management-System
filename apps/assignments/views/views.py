@@ -706,6 +706,8 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         context["show_history"] = self.show_history
         context["filters"] = self.filters
         context["show_building_filter"] = "building" in self.filters.fields
+        if not context["show_building_filter"]:
+            context["scope_building"] = self.request.GET.get("building")
         context["self_service"] = self.self_service
         context["work_options"] = self.work_options
         context["work_item"] = self.work_item

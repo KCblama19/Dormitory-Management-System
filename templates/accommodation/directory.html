@@ -28,7 +28,7 @@
 
     <section class="dms-panel dms-directory-panel" aria-label="{{ title }} directory">
         {% if filters.fields %}
-            <form method="get" class="dms-filter-bar">
+            <form method="get" class="dms-filter-bar" data-directory-filters aria-label="Filter {{ title|lower }}">
                 {% if filters.q %}
                     {% include "includes/form_field.html" with field=filters.q search=True only %}
                 {% endif %}
@@ -39,8 +39,8 @@
                 {% endfor %}
                 <div class="dms-filter-actions">
                     <button type="submit" class="btn btn-outline-primary">Apply</button>
-                    {% if request.GET %}
-                        <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset</a>
+                    {% if filtered %}
+                        <a href="{{ request.path }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>
                     {% endif %}
                 </div>
             </form>

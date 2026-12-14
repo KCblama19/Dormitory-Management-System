@@ -117,11 +117,41 @@ class DirectoryView(HierarchyView):
     search_fields = ()
     create_policy = None
 
+    def inventory_filters(self):
+        actor = self.request.user
+        selected = {}
+        fields = {}
+        for name, model, ancestors in (
+            ("building", Building, {}),
+            ("floor", Floor, {"building": "building"}),
+            ("room", Room, {"building": "floor__building", "floor": "floor"}),
+        ):
+            if name == "building" and not Policy.is_global_admin(actor):
+                continue
+            records = scoped_records(model, actor).filter(**{
+                path: selected[parent] for parent, path in ancestors.items() if parent in selected
+            })
+            field = forms.ModelChoiceField(
+                queryset=records, required=False, label=model._meta.verbose_name.capitalize(),
+                empty_label=f"All {model._meta.verbose_name_plural.lower()}",
+                widget=forms.Select(attrs={"data-filter-parent": " ".join(ancestors)}),
+            )
+            hierarchy_choice_labels(field)
+            fields[name] = field
+            value = self.request.GET.get(name, "")
+            if value.isascii() and value.isdecimal() and len(value) <= 18:
+                selected[name] = int(value)
+            if name == self.parent_field:
+                break
+        return fields
+
     def get(self, request, *args, **kwargs):
         records = self.records()
         actor = request.user
         fields = {}
-        if self.parent_field:
+        if self.model in {Room, Bed}:
+            fields.update(self.inventory_filters())
+        elif self.parent_field:
             if self.parent_model is University:
                 parents = University.objects.all()
             elif self.parent_model is Campus and not Policy.can_view_campuses(actor):
@@ -148,6 +178,12 @@ class DirectoryView(HierarchyView):
             fields["status"] = forms.ChoiceField(
                 choices=[("", "All statuses"), *status_choices], required=False,
             )
+        if self.model is Bed:
+            fields["commitment"] = forms.ChoiceField(
+                choices=[("", "All commitments"), ("occupied", "Occupied"),
+                         ("reserved", "Reserved"), ("held", "Held")],
+                required=False,
+            )
         if self.search_fields:
             fields["q"] = forms.CharField(
                 label="Search", required=False, max_length=120,
@@ -166,6 +202,12 @@ class DirectoryView(HierarchyView):
                 parent = filters.cleaned_data.get(self.parent_field)
                 if parent:
                     records = records.filter(**{self.parent_field: parent})
+                if self.model in {Room, Bed}:
+                    floor_path = "floor" if self.model is Room else "room__floor"
+                    if building := filters.cleaned_data.get("building"):
+                        records = records.filter(**{f"{floor_path}__building": building})
+                    if self.model is Bed and (floor := filters.cleaned_data.get("floor")):
+                        records = records.filter(room__floor=floor)
                 status = filters.cleaned_data.get("status")
                 if status in {"active", "inactive"}:
                     records = records.filter(is_active=status == "active")
@@ -188,6 +230,9 @@ class DirectoryView(HierarchyView):
             create_url += f"?{self.parent_field}={parent.pk}"
 
         records = directory_records(records, self.model)
+        if self.model is Bed and filters.is_bound and not filters.errors:
+            if commitment := filters.cleaned_data.get("commitment"):
+                records = records.filter(**{commitment: True})
         page = Paginator(records.order_by(*self.model._meta.ordering, "pk"), 25).get_page(
             request.GET.get("page")
         )

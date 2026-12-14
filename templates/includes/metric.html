@@ -6,7 +6,7 @@
     inside the template.
 {% endcomment %}
 
-<div class="dms-metric"{% if tone %} data-tone="{{ tone }}"{% endif %}>
+<{% if url %}a href="{{ url }}"{% else %}div{% endif %} class="dms-metric"{% if tone %} data-tone="{{ tone }}"{% endif %}{% if filter_value and filter_value == active_value %} aria-current="true"{% endif %}>
 
     <div class="dms-metric-label">
 
@@ -30,4 +30,4 @@
 
     {% endif %}
 
-</div>
+</{% if url %}a{% else %}div{% endif %}>

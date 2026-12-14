@@ -338,6 +338,10 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
         overview = self.get_dashboard(self.manager)
         counts = overview.context["bed_metrics"]
         self.assertEqual((counts["occupied"], counts["reserved"], counts["uncommitted"]), (1, 1, 0))
+        for state in ("occupied", "reserved", "held"):
+            url = reverse("accommodation:bed-list", query={"commitment": state})
+            self.assertContains(overview, url)
+            self.assertEqual(self.client.get(url).context["page_obj"].paginator.count, counts[state])
         for queue in overview.context["assignment_work"]:
             self.assertEqual(self.client.get(queue["url"]).context["paginator"].count, queue["count"])
         self.assertEqual(overview.context["assignment_work"][0]["count"], 0)

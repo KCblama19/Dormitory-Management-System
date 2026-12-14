@@ -76,6 +76,29 @@ class HierarchyTests(TestCase):
         )
         return user
 
+    def test_bed_directory_hierarchy_choices_and_results_stay_in_scope(self):
+        self.client.force_login(self.admin)
+        bed_list = accommodation_url("bed-list")
+        response = self.client.get(bed_list, {
+            "building": self.building.pk, "floor": self.floor.pk, "room": self.room.pk,
+        })
+        self.assertEqual(list(response.context["page_obj"]), list(self.room.beds.order_by("position")))
+        self.assertQuerySetEqual(response.context["filters"].fields["floor"].queryset, [self.floor])
+        self.assertQuerySetEqual(response.context["filters"].fields["room"].queryset, [self.room])
+
+        response = self.client.get(bed_list, {"building": self.building.pk, "floor": self.other_floor.pk})
+        self.assertIn("floor", response.context["filters"].errors)
+        self.assertFalse(response.context["page_obj"])
+
+        self.client.force_login(self.make_staff("D2-SCOPED"))
+        response = self.client.get(bed_list, {"building": self.other_building.pk})
+        self.assertNotIn("building", response.context["filters"].fields)
+        self.assertQuerySetEqual(response.context["filters"].fields["floor"].queryset, [self.floor])
+        self.assertEqual(list(response.context["page_obj"]), list(self.room.beds.order_by("position")))
+        response = self.client.get(bed_list, {"room": self.other_room.pk})
+        self.assertIn("room", response.context["filters"].errors)
+        self.assertFalse(response.context["page_obj"])
+
     def post_and_follow(self, name, values, record=None, *, namespace="accommodation"):
         url = reverse(f"{namespace}:{name}", args=[record.pk] if record else None)
         response = self.client.post(url, values)

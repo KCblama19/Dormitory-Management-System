@@ -215,6 +215,37 @@ a.dms-summary-item:hover {
 .dms-filter-bar .dms-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dms-filter-bar .btn { min-height: var(--dms-control-height); align-content: center; white-space: normal; }
 .dms-filter-errors { flex: 0 0 100%; }
+.dms-directory-filters [data-directory-filters] button[type="submit"],
+.dms-directory-filters [data-directory-filters] .dms-filter-actions:has(> button:only-child) {
+    display: none;
+}
+.dms-filter-indicators {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dms-space-2);
+    padding: var(--dms-space-2) var(--dms-space-4);
+}
+.dms-filter-indicators a {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.dms-record-rows [data-record-row] { cursor: pointer; }
+.dms-record-rows [data-record-row]:is(:hover, :focus-within) > * {
+    --bs-table-bg-state: var(--dms-surface-subtle);
+}
+.dms-directory-panel .dms-table:has(a[data-record-drawer="bed"]) :is(th, td):nth-child(2) {
+    min-inline-size: 11rem;
+}
+.dms-directory-panel .dms-table a[data-record-drawer="bed"] { white-space: nowrap; }
+a.dms-metric {
+    color: inherit;
+    text-decoration: none;
+}
+a.dms-metric:is(:hover, :focus-visible, [aria-current]) {
+    border-color: var(--dms-primary);
+    background: var(--dms-surface-subtle);
+}
 .dms-search-field { position: relative; min-width: 0; }
 .dms-search-field > i {
     position: absolute;

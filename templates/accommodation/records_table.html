@@ -25,9 +25,9 @@
             <tbody>
                 {% for record in page %}
                     {% url detail_route record.pk as detail_url %}
-                    <tr>
+                    <tr data-record-row>
                         <th scope="row">
-                            <a href="{{ detail_url }}" class="dms-table-primary">{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% else %}{{ record }}{% endif %}</a>
+                            <a href="{{ detail_url }}" class="dms-table-primary" data-record-link{% if route == "bed" %} data-record-drawer="bed"{% endif %}>{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% elif route == "bed" %}{{ record.code }}{% elif route == "room" %}{{ record.full_code }}{% else %}{{ record }}{% endif %}</a>
                             {% if route == "campus" or route == "building" %}
                                 <div class="small text-muted fw-normal">{{ record.code }}{% if route == "building" %} · No. {{ record.building_number }}{% endif %}</div>
                             {% endif %}
@@ -73,7 +73,7 @@
         </table>
     </div>
 {% elif filtered %}
-    {% include "includes/empty_state.html" with title="No matching records" description="Change or reset the filters to broaden the results." icon="bi-search" only %}
+    {% include "includes/empty_state.html" with title="No matching records" description="Change the filters to broaden the results." icon="bi-search" action_url=request.path action_label="Clear filters" only %}
 {% else %}
     {% include "includes/empty_state.html" with title="No records yet" icon="bi-buildings" only %}
 {% endif %}

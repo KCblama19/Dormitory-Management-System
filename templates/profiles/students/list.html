@@ -41,14 +41,14 @@
 
 
     <section class="dms-kpis dms-kpis-three" aria-label="Student summary">
-        {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" only %}
-        {% include "includes/metric.html" with label="Housing eligible" value=student_summary.eligible detail="Marked eligible for accommodation" icon="bi-person-check" tone="success" only %}
-        {% include "includes/metric.html" with label="Pending eligibility" value=student_summary.pending_eligibility detail="Awaiting housing eligibility review" icon="bi-person-x" tone="warning" only %}
+        {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" url=list_url only %}
+        {% include "includes/metric.html" with label="Housing eligible" value=student_summary.eligible detail="Marked eligible for accommodation" icon="bi-person-check" tone="success" url=list_url|add:"?eligibility_status=ELIGIBLE" filter_value="ELIGIBLE" active_value=request.GET.eligibility_status only %}
+        {% include "includes/metric.html" with label="Pending eligibility" value=student_summary.pending_eligibility detail="Awaiting housing eligibility review" icon="bi-person-x" tone="warning" url=list_url|add:"?eligibility_status=PENDING" filter_value="PENDING" active_value=request.GET.eligibility_status only %}
     </section>
 
     <section class="dms-panel dms-directory-panel" aria-labelledby="student-directory-heading">
         <h2 class="visually-hidden" id="student-directory-heading">Student directory</h2>
-        <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-filter-bar">
+        <form method="get" action="{{ list_url }}" role="search" aria-label="Filter student directory" class="dms-filter-bar" data-directory-filters>
             {% if filter_form.errors %}
                 <div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>
             {% endif %}
@@ -60,7 +60,7 @@
             {% include "includes/form_field.html" with field=filter_form.claim_status quiet_label=True only %}
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">Apply</button>
-                {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary">Reset</a>{% endif %}
+                {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>{% endif %}
             </div>
         </form>
 
@@ -74,7 +74,7 @@
                     <thead>
                         <tr>
                             <th scope="col">Student</th>
-                            <th scope="col">Program / Campus</th>
+                            <th scope="col">Campus and building</th>
                             <th scope="col">Admission</th>
                             <th scope="col">Housing eligibility</th>
                             <th scope="col">Account</th>
@@ -86,13 +86,14 @@
 
                         {% for student in students %}
 
-                            <tr>
+                            <tr data-record-row>
 
                                 <th scope="row">
 
 
                                     <a
                                         href="{% url 'profiles:student-detail' student.pk %}"
+                                        data-record-link
                                         class="dms-table-primary"
                                     >
                                         {{ student.full_name }}
@@ -117,46 +118,13 @@
 
                                     {% with enrollment=student.directory_enrollments.0 placement=student.directory_campus_assignments.0 %}
 
+                                        <span class="dms-table-primary">{{ placement.campus.name|default:"No current campus placement" }}</span>
+                                        <span class="dms-table-secondary">{{ student.directory_building|default:"No designated building" }}</span>
                                         {% if enrollment %}
-
-                                            <span class="dms-table-primary">
-                                                {{ enrollment.program.name }}
-                                            </span>
-
-                                            {% if enrollment.year_of_study %}
-                                                <span class="dms-table-secondary">
-                                                    Year {{ enrollment.year_of_study }}
-                                                </span>
-                                            {% endif %}
-
+                                            <span class="dms-table-secondary">{{ enrollment.program.name }}{% if enrollment.year_of_study %} · Year {{ enrollment.year_of_study }}{% endif %}</span>
                                         {% else %}
-
-                                            <span class="text-muted small">
-                                                No current enrollment
-                                            </span>
-
+                                            <span class="dms-table-secondary">No current enrollment</span>
                                         {% endif %}
-
-
-                                        {% if placement %}
-
-                                            <span class="dms-table-secondary">
-                                                <i
-                                                    class="bi bi-geo-alt"
-                                                    aria-hidden="true"
-                                                ></i>
-                                                {{ placement.campus.name }}
-                                            </span>
-
-                                        {% else %}
-
-                                            <span class="dms-table-secondary">
-                                                No current campus placement
-                                            </span>
-
-                                        {% endif %}
-
-                                        <span class="dms-table-secondary">{{ student.directory_building|default:"Awaiting building placement" }}</span>
                                     {% endwith %}
 
                                 </td>

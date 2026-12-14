@@ -1,6 +1,6 @@
 <div class="dms-filter-actions">
     <button type="submit" class="btn btn-outline-primary">Apply</button>
-    {% if request.GET.q or request.GET.campus or request.GET.building or request.GET.room or request.GET.bed or request.GET.student or request.GET.work or request.GET.request_type or request.GET.source or request.GET.allocation_strategy or request.GET.status %}
-        <a class="btn btn-outline-secondary" href="{{ request.path }}{% if show_history %}?scope=all{% endif %}">Clear filters</a>
+    {% if request.GET.q or request.GET.campus or show_building_filter and request.GET.building or request.GET.room or request.GET.bed or request.GET.student or request.GET.request_type or request.GET.source or request.GET.allocation_strategy or request.GET.status %}
+        <a class="btn btn-outline-secondary" href="{{ request.path }}{% querystring q=None campus=None building=scope_building room=None bed=None student=None request_type=None source=None allocation_strategy=None status=None page=None %}" data-filter-link>Clear filters</a>
     {% endif %}
 </div>

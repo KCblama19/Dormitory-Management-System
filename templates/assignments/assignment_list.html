@@ -62,8 +62,8 @@
                 <tbody>
                     {% for assignment in assignments %}
                         {% with floor=assignment.bed.room.floor %}
-                            <tr>
-                                <th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>
+                            <tr data-record-row>
+                                <th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}" data-record-link>{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>
                                 <td>
                                     {% include "assignments/includes/location.html" with bed=assignment.bed only %}
                                 </td>

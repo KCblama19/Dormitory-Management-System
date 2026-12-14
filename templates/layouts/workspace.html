@@ -9,6 +9,8 @@
 {% block layout_js %}
     <script src="{% static 'js/workspace.js' %}" defer></script>
     <script src="{% static 'js/record-drawer.js' %}" defer></script>
+    <script src="{% static 'js/directory-filters.js' %}" defer></script>
+    <script src="{% static 'js/record-row.js' %}" defer></script>
     <script src="{% static 'js/enhanced-select.js' %}" defer></script>
     <script src="{% static 'js/campus-location.js' %}" defer></script>
 {% endblock %}
@@ -123,6 +125,7 @@
             </div>
         </header>
 
+        <div id="directory-loading" class="visually-hidden" role="status"></div>
         <main id="main-content" class="dms-main-content" tabindex="-1">
             {% include "includes/messages.html" %}
             {% block content %}{% endblock %}

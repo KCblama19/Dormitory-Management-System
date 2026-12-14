@@ -1,21 +1,17 @@
 """Read-only overview data for the authorized workspace."""
 
-from django.db.models import Count, DateField, Exists, F, Func, OuterRef, Q
+from django.db.models import Count, DateField, F, Func, Q
 from django.db.models.functions import Cast, Lower, Now
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accommodations.inventory import bed_inventory
 from apps.accommodations.models import Bed, Building, Campus
 from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
 from apps.assignments.selectors import (
     assignment_work_options,
     assignments_visible_to,
     filter_assignment_work,
-    operational_bed_positions,
-)
-from apps.assignments.services.commitment_queries import (
-    active_housing_assignments,
-    open_booking_holds,
 )
 from apps.bookings.models.booking_models import BookingParticipant, BookingRequest
 from apps.bookings.models.roommates_models import RoommateGroup
@@ -151,13 +147,6 @@ def student_context(actor, student):
     }
 
 
-def occupancy_beds(beds):
-    assignments = active_housing_assignments().filter(bed_id=OuterRef("pk"))
-    return beds.alias(
-        is_occupied=Exists(assignments.filter(status=Assignment.Status.CHECKED_IN)),
-    )
-
-
 def occupancy_counts():
     return {
         "physical": Count("pk", filter=~Q(status=Bed.Status.RETIRED)),
@@ -167,7 +156,7 @@ def occupancy_counts():
 
 def occupancy_comparison(beds, scope_path):
     """Group occupancy using the same bed-row counts as the headline metric."""
-    return occupancy_beds(beds).annotate(
+    return bed_inventory(beds).alias(is_occupied=F("occupied")).annotate(
         scope_id=F(f"{scope_path}__pk"), scope_name=F(f"{scope_path}__name"),
     ).values("scope_id", "scope_name").annotate(
         **occupancy_counts(),
@@ -176,25 +165,21 @@ def occupancy_comparison(beds, scope_path):
 
 def bed_metrics(beds):
     """Count from bed rows so multiple historical records cannot inflate totals."""
-    assignments = active_housing_assignments().filter(bed_id=OuterRef("pk"))
-    holds = open_booking_holds().filter(bed_id=OuterRef("pk"))
-    beds = occupancy_beds(beds).alias(
-        is_reserved=Exists(assignments.filter(status=Assignment.Status.RESERVED)),
-        is_held=Exists(holds),
+    inventory = bed_inventory(beds).alias(
+        is_occupied=F("occupied"), is_reserved=F("reserved"), is_held=F("held"),
     )
-    usable = operational_bed_positions(beds).order_by().values("pk")
-    return beds.aggregate(
+    return inventory.aggregate(
         **occupancy_counts(),
         reserved=Count("pk", filter=Q(is_reserved=True)),
         held=Count("pk", filter=Q(is_held=True)),
         uncommitted=Count("pk", filter=Q(
-            pk__in=usable, is_occupied=False, is_reserved=False, is_held=False,
+            operational=True, is_occupied=False, is_reserved=False, is_held=False,
         )),
         maintenance=Count("pk", filter=Q(status=Bed.Status.MAINTENANCE)),
         out_of_service=Count("pk", filter=Q(status=Bed.Status.OUT_OF_SERVICE)),
         retired=Count("pk", filter=Q(status=Bed.Status.RETIRED)),
         unavailable_positions=Count(
-            "pk", filter=Q(status=Bed.Status.AVAILABLE) & ~Q(pk__in=usable),
+            "pk", filter=Q(status=Bed.Status.AVAILABLE, operational=False),
         ),
     )
 

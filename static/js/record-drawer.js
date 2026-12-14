@@ -23,8 +23,10 @@
     });
     drawer.addEventListener("keydown", (event) => {
         if (event.key !== "Tab" || event.defaultPrevented) return;
-        const stops = [...drawer.querySelectorAll("a[href], button:not(:disabled), [tabindex='0']")]
-            .filter(element => element.getClientRects().length && element.tabIndex >= 0);
+        const stops = [...drawer.querySelectorAll(
+            "a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]"
+        )].filter(element => !element.matches(":disabled") &&
+            element.getClientRects().length && element.tabIndex >= 0);
         const first = stops[0];
         const last = stops.at(-1);
         if (event.shiftKey && document.activeElement === first) {
@@ -90,7 +92,15 @@
             footer.replaceChildren(actions);
             footer.hidden = false;
         } catch {
-            if (!controller.signal.aborted && request === controller && drawer.open) location.assign(link.href);
+            if (controller.signal.aborted || request !== controller || !drawer.open) return;
+            const message = document.createElement("p");
+            message.setAttribute("role", "alert");
+            message.textContent = "The record preview could not load.";
+            const fallback = document.createElement("a");
+            fallback.className = "btn btn-outline-primary";
+            fallback.href = link.href;
+            fallback.textContent = "Open full details";
+            body.replaceChildren(message, fallback);
         }
     });
 })();

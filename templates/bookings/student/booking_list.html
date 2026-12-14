@@ -28,13 +28,15 @@
                         <th scope="col">Status</th>
                         <th scope="col">Planned check-in</th>
                         <th scope="col">{% if section == "history" %}Closed{% else %}Booking deadline{% endif %}</th>
+                        <th scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for booking in bookings %}
-                        <tr>
+                        {% url 'bookings:student_booking_detail' booking.pk as booking_url %}
+                        <tr data-record-row>
                             <th scope="row">
-                                <a data-record-drawer href="{% url 'bookings:student_booking_detail' booking.pk %}">
+                                <a data-record-link data-record-drawer href="{{ booking_url }}">
                                     {{ booking.room }} · {% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}
                                 </a>
                                 {% if booking.applicant.user_id != request.user.pk %}
@@ -56,6 +58,7 @@
                                     {% endif %}
                                 {% endwith %}
                             </td>
+                            <td><a data-record-drawer href="{{ booking_url }}" class="btn btn-sm btn-outline-secondary text-nowrap">View details<span class="visually-hidden"> for {{ booking.room.full_code }}</span></a></td>
                         </tr>
                     {% endfor %}
                 </tbody>
