@@ -55,6 +55,10 @@ from apps.profiles.student.models.campus_assignment import (
 from apps.profiles.student.models.student_models import Student
 
 
+DUPLICATE_IDENTIFIER_MESSAGE = "This identifier appears multiple times in the import."
+DUPLICATE_EMAIL_MESSAGE = "This email appears multiple times in the import."
+
+
 @dataclass(frozen=True)
 class PlannedImportRow:
     """
@@ -941,12 +945,12 @@ def plan_import(
 
         if identifier in duplicate_ids:
             errors[identity_field] = [
-                "This identifier appears multiple times in the import."
+                DUPLICATE_IDENTIFIER_MESSAGE
             ]
 
         if _email_key(row) in duplicate_emails:
             errors["account_email"] = [
-                "This email appears multiple times in the import."
+                DUPLICATE_EMAIL_MESSAGE
             ]
 
         if identifier in cross_role_ids:

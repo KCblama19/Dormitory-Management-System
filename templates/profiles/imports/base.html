@@ -17,8 +17,8 @@
         </div>
         {% block import_actions %}{% endblock %}
     </header>
-    <div{% if stage %} class="dms-workflow-layout"{% endif %}>
-        {% if stage %}
+    <div{% if steps %} class="dms-workflow-layout"{% endif %}>
+        {% if steps %}
             <div class="d-none d-lg-block">
                 {% include "includes/workflow_progress.html" with progress_title="Import progress" current_step=current_step steps=steps only %}
             </div>

@@ -124,9 +124,12 @@ urlpatterns = [
     path("students/<int:pk>/building-placements/", building_placements, name="student-building-placements"),
     path("academic-history/review/", review_history, name="history-review"),
     path("imports/", import_views.history, name="import-history"),
+    path("imports/start/students/", import_views.upload, name="import-start-students"),
     path("imports/new/<str:kind>/", import_views.configure, name="import-configure"),
+    path("imports/options/<uuid:upload_id>/", import_views.configure, name="import-draft-options"),
     path("imports/upload/<uuid:upload_id>/", import_views.upload, name="import-upload"),
     path("imports/map/<uuid:upload_id>/", import_views.map_roster, name="import-map"),
+    path("imports/match/<uuid:upload_id>/", import_views.match_locations, name="import-match"),
     path(
         "imports/templates/<str:kind>/<str:file_format>/",
         import_views.template_download, name="import-template",

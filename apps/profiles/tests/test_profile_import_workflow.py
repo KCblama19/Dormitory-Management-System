@@ -149,8 +149,158 @@ class ProfileImportWorkflowTests(TestCase):
             self.assertContains(self.client.get(respond.url), "Validate and preview")
         respond = self.client.post(respond.url, mapping)
         self.assertEqual(respond.status_code, 302)
-        self.assertFalse(ImportUpload.objects.exists())
+        draft = ImportUpload.objects.first()
+        if draft:
+            self.assertEqual(draft.configuration["mapping_state"]["batch"], str(ImportBatch.objects.latest("created_at").pk))
         return ImportBatch.objects.latest("created_at"), respond.url
+
+    def test_visual_location_matching_scopes_building_aliases_to_canonical_campus(self):
+        other = Campus.objects.create(
+            university=self.campus.university, code="OTHER", name="Other campus",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        other_building = Building.objects.create(
+            campus=other, building_number="1", name="Dormitory A", code="DORM-A",
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=1, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        roster = (
+            b"student_id,first_name,last_name,date_of_birth,gender,nationality,campus,building\n"
+            b"MATCH101,First,Student,2004-01-01,M,GH,Main label,A\n"
+            b"MATCH102,Second,Student,2004-01-01,M,GH,Other campus,A\n"
+        )
+        configure = self.client.post(reverse("profiles:import-configure", args=["students"]), {
+            "operation_mode": ImportBatch.OperationMode.CREATE_AND_UPDATE,
+            "purpose": ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+            "campus_start_date": self.today,
+        })
+        uploaded = self.client.post(configure.url, {"roster": SimpleUploadedFile("matches.csv", roster)})
+        mapping = {field: field for field in read_import_content(roster, "matches.csv").headers}
+        match_url = self.client.post(uploaded.url, mapping).url
+        draft = ImportUpload.objects.get()
+        self.assertEqual(match_url, reverse("profiles:import-match", args=[draft.pk]))
+        campus_page = self.client.get(match_url)
+        self.assertContains(campus_page, "Main label")
+        self.assertContains(campus_page, "Recognized matches")
+        self.assertContains(campus_page, "Other campus")
+        self.assertFalse(ImportBatch.objects.exists())
+        self.client.force_login(self.other_admin)
+        self.assertEqual(self.client.get(match_url).status_code, 404)
+        self.client.force_login(self.admin)
+        token = campus_page.context["match_token"]
+        bad = self.client.post(match_url, {"match_token": token, "location_0": "99999999"})
+        self.assertContains(bad, "Select a valid choice", status_code=400)
+        self.assertEqual(self.client.post(match_url, {"match_token": token, "location_0": self.campus.pk}).url, match_url)
+        buildings = self.client.get(match_url)
+        self.assertContains(buildings, "Match buildings")
+        token = buildings.context["match_token"]
+        bad = self.client.post(match_url, {
+            "match_token": token, "location_0": other_building.pk, "location_1": self.building.pk,
+        })
+        self.assertContains(bad, "Select a valid choice", status_code=400)
+        accounts_before = User.objects.count()
+        review = self.client.post(match_url, {
+            "match_token": token, "location_0": self.building.pk, "location_1": other_building.pk,
+        })
+        self.assertEqual(review.status_code, 302)
+        batch = ImportBatch.objects.get()
+        self.assertEqual(batch.valid_rows, 2)
+        self.assertEqual(batch.reference_config["building_aliases"], {
+            str(self.campus.pk): {"a": self.building.pk}, str(other.pk): {"a": other_building.pk},
+        })
+        self.assertContains(self.client.get(review.url), "Edit columns or locations")
+        self.assertEqual(User.objects.count(), accounts_before)
+        self.assertFalse(Student.objects.exists())
+        self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(StudentAssignCampus.objects.exists())
+        self.assertFalse(StudentBuildingPlacement.objects.exists())
+        confirm_url = reverse("profiles:import-action", args=[batch.pk, "confirm"])
+        self.assertRedirects(self.client.post(confirm_url, {"expected_revision": batch.preview_revision}), review.url)
+        self.assertFalse(ImportUpload.objects.exists())
+        call_command("process_profile_imports", stdout=StringIO())
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.COMPLETED)
+        self.assertEqual(Student.objects.get(student_id="MATCH101").current_building_placement.building_id, self.building.pk)
+        self.assertEqual(Student.objects.get(student_id="MATCH102").current_building_placement.building_id, other_building.pk)
+        self.assertEqual((Campus.objects.count(), Building.objects.count()), (2, 2))
+
+    def test_replacing_mapping_invalidates_previous_review_and_expired_draft(self):
+        content = (
+            b"student_id,first_name,last_name,date_of_birth,gender,nationality,campus,building\n"
+            b"EDIT101,First,Student,2004-01-01,M,GH,MAIN,DORM-A\n"
+        )
+        mapping = {key: key for key in read_import_content(content, "exact.csv").headers}
+        batch, _ = self.stage_web(
+            "students", "exact.csv", content, mapping, defaults={"campus_start_date": self.today},
+        )
+        self.assertEqual(batch.valid_rows, 1)
+        draft = ImportUpload.objects.get()
+        map_url = reverse("profiles:import-map", args=[draft.pk])
+        self.assertEqual(self.client.get(map_url).context["form"]["campus"].value(), "campus")
+        next_review = self.client.post(map_url, {**mapping, "building": ""})
+        self.assertEqual(next_review.status_code, 302)
+        old_revision = batch.preview_revision
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.Status.CANCELLED)
+        stale = reverse("profiles:import-action", args=[batch.pk, "confirm"])
+        self.assertEqual(self.client.post(stale, {"expected_revision": old_revision}).status_code, 409)
+        self.assertFalse(Student.objects.exists())
+        options = reverse("profiles:import-draft-options", args=[draft.pk])
+        self.assertRedirects(self.client.post(options, {
+            "operation_mode": ImportBatch.OperationMode.CREATE_ONLY,
+            "purpose": ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+            "campus_start_date": self.today,
+        }), map_url)
+        self.assertEqual(self.client.get(map_url).context["form"]["campus"].value(), "campus")
+        self.assertFalse(ImportBatch.objects.exclude(status=ImportBatch.Status.CANCELLED).exists())
+        ImportUpload.objects.filter(pk=draft.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.client.get(map_url).status_code, 404)
+
+    def test_upload_first_requires_decisions_for_ambiguous_campus_and_building(self):
+        another_university = University.objects.create(code="SECOND-UNI", name="Second University")
+        Campus.objects.create(
+            university=another_university, name=self.campus.name, code="SECOND",
+            country="CN", timezone="Asia/Shanghai",
+        )
+        second_building = Building.objects.create(
+            campus=self.campus, building_number="2", name=self.building.code, code="DORM-B",
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=1, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        content = (
+            "student_id,first_name,middle_name,last_name,date_of_birth,gender,nationality,account_email,campus,building,campus_start_date\n"
+            f"AMB101,First,,Student,2004-01-01,M,GH,,{self.campus.name},{self.building.code},{self.today}\n"
+        ).encode()
+        upload = self.client.post(reverse("profiles:import-start-students"), {
+            "roster": SimpleUploadedFile("ambiguous.csv", content),
+        })
+        mapping = {key: key for key in read_import_content(content, "ambiguous.csv").headers}
+        self.assertContains(self.client.get(upload.url), "All columns recognized")
+        match_url = self.client.post(upload.url, mapping).url
+        draft = ImportUpload.objects.get()
+        campus_page = self.client.get(match_url)
+        self.assertContains(campus_page, "Match campuses")
+        self.assertContains(campus_page, "Second University")
+        self.assertFalse(ImportBatch.objects.exists())
+        token = campus_page.context["match_token"]
+        self.client.post(match_url, {"match_token": token, "location_0": self.campus.pk})
+        building_page = self.client.get(match_url)
+        self.assertContains(building_page, "Match buildings")
+        self.assertContains(building_page, second_building.code)
+        self.assertEqual(self.client.post(match_url, {
+            "match_token": token, "location_0": second_building.pk,
+        }).status_code, 400)
+        review = self.client.post(match_url, {
+            "match_token": building_page.context["match_token"], "location_0": second_building.pk,
+        })
+        self.assertEqual(review.status_code, 302)
+        batch = ImportBatch.objects.get()
+        self.assertEqual(batch.operation_mode, ImportBatch.OperationMode.CREATE_ONLY)
+        self.assertEqual(batch.valid_rows, 1)
+        self.assertEqual(batch.reference_config["building_aliases"][str(self.campus.pk)], {
+            self.building.code.casefold(): second_building.pk,
+        })
+        self.assertEqual(draft.pk, ImportUpload.objects.get().pk)
 
     def assert_claim_and_login(self, institutional_id, temporary_password):
         recipient = Client()

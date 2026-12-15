@@ -202,9 +202,9 @@ CAMPUS_REFERENCE_FIELDS = ("campus", "campus_code", "campus_id")
 BUILDING_REFERENCE_FIELDS = ("building", "building_code", "building_id")
 
 
-def _resolve_student_placement(data, reference_config, default_building, *, require_building=False):
+def student_campus_scope(data, reference_config):
     university = get_university_context(reference_config)
-    university_code = data.pop("university_code", None)
+    university_code = data.get("university_code")
     if _has_value(university_code):
         code = _code(university_code, "university_code")
         explicit = _get_unique(University.objects.filter(code__iexact=code), "university_code")
@@ -215,22 +215,21 @@ def _resolve_student_placement(data, reference_config, default_building, *, requ
         university = explicit
 
     campuses = Campus.objects.select_related("university")
-    if university:
-        campuses = campuses.filter(university=university)
+    return campuses.filter(university=university) if university else campuses
+
+
+def resolve_student_campus(data, reference_config, campuses):
     campus = _student_reference(
-        data, CAMPUS_REFERENCE_FIELDS, campuses, reference_config.get("campus_aliases", {}),
+        data, CAMPUS_REFERENCE_FIELDS, campuses,
+        reference_config.get("campus_aliases", {}),
     )
-    has_building = any(_has_value(data.get(field)) for field in BUILDING_REFERENCE_FIELDS)
-
-    if campus is None:
-        if has_building or (require_building and default_building is not None):
-            raise ReferenceResolutionError("building: Supply a row campus or select a default campus.")
-        if _has_value(university_code):
-            raise ReferenceResolutionError("university_code: Supply a campus with the row university code.")
-        return
-
-    if not campus.is_active or not campus.university.is_active:
+    if campus and (not campus.is_active or not campus.university.is_active):
         raise ReferenceResolutionError("campus: The campus or its university is inactive.")
+    return campus
+
+
+def resolve_student_building(data, reference_config, campus, default_building=None, *, require_building=False):
+    has_building = any(_has_value(data.get(field)) for field in BUILDING_REFERENCE_FIELDS)
 
     buildings = Building.objects.filter(campus=campus)
     if default_building is not None and not has_building and not buildings.filter(pk=default_building).exists():
@@ -250,6 +249,25 @@ def _resolve_student_placement(data, reference_config, default_building, *, requ
 
     if building and not building.is_active:
         raise ReferenceResolutionError("building: The building is inactive.")
+    return building
+
+
+def _resolve_student_placement(data, reference_config, default_building, *, require_building=False):
+    campuses = student_campus_scope(data, reference_config)
+    campus = resolve_student_campus(data, reference_config, campuses)
+    university_code = data.pop("university_code", None)
+    if campus is None:
+        if any(_has_value(data.get(field)) for field in BUILDING_REFERENCE_FIELDS) or (
+            require_building and default_building is not None
+        ):
+            raise ReferenceResolutionError("building: Supply a row campus or select a default campus.")
+        if _has_value(university_code):
+            raise ReferenceResolutionError("university_code: Supply a campus with the row university code.")
+        return
+
+    building = resolve_student_building(
+        data, reference_config, campus, default_building, require_building=require_building,
+    )
 
     for field in CAMPUS_REFERENCE_FIELDS + BUILDING_REFERENCE_FIELDS:
         data.pop(field, None)
