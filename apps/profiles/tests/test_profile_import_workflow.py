@@ -585,7 +585,7 @@ class ProfileImportWorkflowTests(TestCase):
                 }).status_code, 302)
                 allocated = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
                 self.assertEqual(allocated.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
-                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", allocated.pk)),
+                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", allocated.pk), {"arrival_confirmed": "on"}),
                                      allocation_url("assignment-detail", allocated.pk))
                 checkout(client, manager_client, allocated)
 
@@ -623,7 +623,7 @@ class ProfileImportWorkflowTests(TestCase):
                     self.assertEqual(enrollment.progressions.get().year_of_study, 2)
                 self.assertEqual(snapshot_housing(student), before)
 
-                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", reserved.pk)),
+                self.assertRedirects(source_client.post(allocation_url("assignment-check-in", reserved.pk), {"arrival_confirmed": "on"}),
                                      allocation_url("assignment-detail", reserved.pk))
                 reserved.refresh_from_db()
                 self.assertEqual(reserved.status, Assignment.Status.CHECKED_IN)

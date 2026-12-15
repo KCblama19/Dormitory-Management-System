@@ -1567,6 +1567,10 @@ select.dms-select-native[hidden] { display: none !important; }
 }
 .v8-rails > :only-child { grid-column: 1 / -1; }
 .v8-operation { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.dms-record-drawer :is(.v8-rails, .v8-transfer-comparison) {
+    grid-template-columns: minmax(0, 1fr);
+}
+.dms-record-drawer .v8-transfer-arrow { display: none; }
 .v8-residences, .v8-side-stack { display: grid; gap: 1rem; }
 .v8-side-stack:empty { display: none; }
 .v8-ticket { border-block-start: 3px solid var(--dms-text); }

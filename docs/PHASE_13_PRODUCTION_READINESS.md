@@ -18,3 +18,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 - Retain browser evidence of native no-JavaScript paths and correct feedback, focus restoration and responsive layout on the supported devices.
 
 See [V10-R post-alignment acceptance](V10_POST_ALIGNMENT_ACCEPTANCE.md).
+
+## Historical account activation report
+
+The UAT-S1 investigation did not reproduce the historical report, the regressions passed, and the owner reports no subsequent recurrence. The root cause remains unconfirmed. Reopen on reproducible behavior or new evidence. Final production security acceptance remains a Phase 13 gate. [UAT-S1 incident disposition](UAT_S1_ACCOUNT_ACTIVATION_ACCEPTANCE.md)

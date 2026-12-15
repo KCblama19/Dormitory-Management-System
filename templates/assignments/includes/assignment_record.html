@@ -1,0 +1,117 @@
+{% load housing_labels workspace_tags tz %}
+    {% if placement_mismatch %}
+        <p class="alert alert-warning">The student's current building authorization differs from this assignment.
+            {% if show_student_profile %}<a href="{% url 'profiles:student-building-placements' assignment.student_id %}">Review building placement</a>{% else %}Ask a global administrator to review the placement.{% endif %}
+        </p>
+    {% endif %}
+    <div class="v8-rails mb-4">
+        <section class="dms-panel dms-form-section v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="assignment-ticket">
+            <div class="v8-ticket-heading">
+                <h2 class="dms-page-eyebrow m-0" id="assignment-ticket"><i class="bi {% if assignment.transfer_request_id %}bi-arrow-left-right{% else %}bi-house-door{% endif %}" aria-hidden="true"></i>
+                    {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}Transfer destination reservation{% elif assignment.status == 'RESERVED' %}Arrival schedule{% elif assignment.status == 'CHECKED_IN' %}Current stay{% else %}Past accommodation{% endif %}
+                </h2>
+                {% include "assignments/includes/status.html" with record=assignment only %}
+            </div>
+            {% include "assignments/includes/location.html" with bed=assignment.bed title_class="v8-location-title" structured=True only %}
+            {% if assignment.status == 'RESERVED' %}
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% if assignment.transfer_request_id and transfer_source %}
+                        {% include "includes/detail_field.html" with label="Approved move date (destination campus)" value=assignment.transfer_request.approved_move_date only %}
+                    {% endif %}
+                    {% include "assignments/includes/arrival_facts.html" %}
+                </dl>
+                {% include "assignments/includes/arrival_state.html" %}
+                {% if transfer_source %}<p class="mb-0"><a href="{% url 'assignments:assignment-detail' transfer_source.pk %}">View source assignment</a></p>{% endif %}
+            {% else %}
+                {% format_campus_arrival assignment.actual_check_in campus as arrived %}
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% include "includes/detail_field.html" with label="Planned check-in" value=assignment.expected_check_in only %}
+                    {% if assignment.actual_check_in %}{% include "includes/detail_field.html" with label="Actual check-in" value=arrived only %}{% endif %}
+                    {% if assignment.expected_check_out %}{% include "includes/detail_field.html" with label="Planned checkout" value=assignment.expected_check_out only %}{% endif %}
+                    {% if assignment.actual_check_out %}
+                        {% format_campus_arrival assignment.actual_check_out campus as departed %}
+                        {% include "includes/detail_field.html" with label="Actual checkout" value=departed only %}
+                    {% endif %}
+                </dl>
+            {% endif %}
+        </section>
+
+        {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate or actions.decide_extension or actions.decide_checkout or departure_blocked and can_view_staff_details or open_transfer_rows %}
+            <aside class="v8-side-stack" aria-label="Assignment actions and requests">
+                {% if actions.check_in or actions.cancel_reservation or actions.request_extension or actions.request_checkout or actions.request_transfer or actions.decide_eligibility or actions.terminate or actions.decide_extension or actions.decide_checkout %}
+                    <section class="dms-panel v8-rail" aria-labelledby="assignment-actions">
+                        <div class="dms-panel-header"><h2 class="dms-panel-title" id="assignment-actions">Available actions</h2></div>
+                        <div class="v8-action-list p-3">
+                            {% if actions.decide_extension %}<a class="btn btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:extension-decide' assignment.pk pending_extension.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review extension</a>{% endif %}
+                            {% if actions.decide_checkout %}<a class="btn btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:checkout-decide' assignment.pk pending_checkout.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review checkout</a>{% endif %}
+                            {% if actions.check_in %}<a class="btn btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:assignment-check-in' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}"><i class="bi bi-check2" aria-hidden="true"></i> Check in</a>{% endif %}
+                            {% if actions.cancel_reservation %}<a class="btn btn-outline-secondary" data-record-drawer="housing-action" href="{% url 'assignments:reservation-cancel' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Cancel reservation</a>{% endif %}
+                            {% if actions.request_extension %}<a class="btn btn-outline-secondary" data-record-drawer="housing-action" href="{% url 'assignments:extension-request' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Request deadline extension</a>{% endif %}
+                            {% if actions.request_checkout %}<a class="btn btn-outline-secondary" data-record-drawer="housing-action" href="{% url 'assignments:checkout-request' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Request checkout</a>{% endif %}
+                            {% if actions.request_transfer %}<a class="btn btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Request transfer</a>{% endif %}
+                            {% if actions.decide_eligibility %}<a class="btn btn-outline-secondary" data-record-drawer="housing-action" href="{% url 'assignments:eligibility-decide' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Decide eligibility review</a>{% endif %}
+                            {% if actions.terminate %}<a class="btn btn-outline-danger" data-record-drawer="housing-action" href="{% url 'assignments:assignment-terminate' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Terminate assignment</a>{% endif %}
+                        </div>
+                    </section>
+                {% endif %}
+                {% if departure_blocked and can_view_staff_details %}
+                    <p class="alert alert-warning">Resolve the open transfer before completing checkout or terminating this stay.</p>
+                {% endif %}
+
+                {% for row in open_transfer_rows %}
+                    <section class="dms-panel dms-form-section v8-rail">
+                        <div class="v8-ticket-heading"><h2 class="h6 m-0">Open transfer</h2>{% include "assignments/includes/status.html" with record=row.record only %}</div>
+                        {% include "assignments/includes/location.html" with bed=row.record.destination_bed only %}
+                        <a href="#transfer-{{ row.record.pk }}">View transfer <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                    </section>
+                {% endfor %}
+            </aside>
+        {% endif %}
+    </div>
+    {% include "assignments/lifecycle_history.html" %}
+
+    {% if not drawer_preview %}
+    <details class="dms-panel mb-4">
+        <summary class="p-3 fw-semibold">Recorded dates and decisions</summary>
+        <dl class="row g-3 p-3 mb-0">
+            {% include "includes/detail_field.html" with label="Reserved at" value=assignment.reserved_at|timezone:campus.timezone only %}
+            {% include "includes/detail_field.html" with label="Campus timezone" value=campus.timezone|timezone_offset only %}
+            {% if assignment.transfer_request_id %}
+                {% include "includes/detail_field.html" with label="Origin" value="Transfer" only %}
+            {% elif assignment.allocation_member %}
+                {% include "includes/detail_field.html" with label="Origin" value=assignment.allocation_member.allocation_request.get_source_display only %}
+            {% endif %}
+            {% if assignment.status != "RESERVED" %}
+                {% include "includes/detail_field.html" with label="Expected check-in" value=assignment.expected_check_in only %}
+                {% include "includes/detail_field.html" with label="Check-in deadline" value=assignment.check_in_deadline only %}
+                {% include "includes/detail_field.html" with label="Last check-in day (campus-local end of day)" value=last_check_in_date only %}
+            {% endif %}
+            {% include "includes/detail_field.html" with label="Grace days" value=assignment.grace_period_days|stringformat:"d" only %}
+            {% include "includes/detail_field.html" with label="Eligibility review" value=assignment.get_review_status_display only %}
+            {% if assignment.early_check_in_approved_by_id %}
+                {% include "includes/detail_field.html" with label="Early arrival" value="Approved at check-in" only %}
+            {% endif %}
+            {% if assignment.overdue_at %}
+                {% include "includes/detail_field.html" with label="Marked overdue" value=assignment.overdue_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.expired_at %}
+                {% include "includes/detail_field.html" with label="Expired at" value=assignment.expired_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.reviewed_at %}
+                {% include "includes/detail_field.html" with label="Reviewed at" value=assignment.reviewed_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.cancelled_at %}
+                {% include "includes/detail_field.html" with label="Cancelled at" value=assignment.cancelled_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if assignment.terminated_at %}
+                {% include "includes/detail_field.html" with label="Terminated at" value=assignment.terminated_at|timezone:campus.timezone only %}
+            {% endif %}
+            {% if can_view_staff_details and assignment.cancellation_reason %}
+                {% include "includes/detail_field.html" with label="Cancellation reason" value=assignment.cancellation_reason only %}
+            {% endif %}
+            {% if can_view_staff_details and assignment.termination_reason %}
+                {% include "includes/detail_field.html" with label="Termination reason" value=assignment.termination_reason only %}
+            {% endif %}
+        </dl>
+    </details>
+    {% endif %}

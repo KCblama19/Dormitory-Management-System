@@ -69,4 +69,4 @@ Shared workflow progress, D3 bed inventory queries and status tiles, D5 selectio
 
 The remaining working-tree entries are the pre-existing edit to `templates/landing_page.html` and untracked `docs/CAMPUSDORM_DESIGN_SPEC.md`, `docs/CODEX_IMPLEMENTATION_A2_Exact_Bed_Booking.md`, `docs/CODEX_IMPLEMENTATION_A3_Administrative_Allocation.md`, `docs/CODEX_IMPLEMENTATION_A4_Housing_Lifecycle.md`, `docs/CODEX_UAT_S1_ACCOUNT_ACTIVATION.md`, `docs/PRODUCT_UI_UX_STANDARD.md`, and `profile_test_results.txt`.
 
-The historical account activation incident remains an unresolved release blocker.
+The [UAT-S1 disposition](UAT_S1_ACCOUNT_ACTIVATION_ACCEPTANCE.md) records the later owner update and conditions for reopening the historical report.

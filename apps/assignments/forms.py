@@ -216,14 +216,21 @@ ManualAllocationFormSet = formset_factory(
 )
 
 
-class AssignmentCheckInForm(OperationForm):
-    """Record whether staff approve an early arrival."""
+class EarlyArrivalForm(OperationForm):
+    """Record explicit approval when arrival precedes the planned date."""
 
     approve_early = forms.TypedChoiceField(
         choices=(("", "Select if approving early arrival"), ("true", "Approve early arrival"), ("false", "Normal check-in")),
         coerce=lambda value: value == "true",
         empty_value=False,
         required=False,
+    )
+
+
+class AssignmentCheckInForm(EarlyArrivalForm):
+    arrival_confirmed = forms.BooleanField(
+        label="The student has physically arrived at this bed",
+        error_messages={"required": "Confirm the student’s physical arrival before checking in."},
     )
 
 
@@ -350,7 +357,7 @@ class TransferDecisionForm(OperationForm):
         return cleaned_data
 
 
-class TransferCompletionForm(AssignmentCheckInForm):
+class TransferCompletionForm(EarlyArrivalForm):
     """Record that the student has physically completed the move."""
 
     move_confirmed = forms.TypedChoiceField(

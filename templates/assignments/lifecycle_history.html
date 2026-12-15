@@ -7,19 +7,26 @@
         {% endif %}
         {% for group in request_groups %}
             {% if group.extensions or group.checkouts or group.transfers %}
-                <h3 class="dms-page-eyebrow px-3 pt-3 mb-1">{{ group.title }}</h3>
+                {% if forloop.first %}
+                    <h3 class="dms-page-eyebrow px-3 pt-3 mb-1">{{ group.title }}</h3>
+                {% else %}
+                    <details>
+                    <summary class="p-3 fw-semibold">{{ group.title }}</summary>
+                {% endif %}
                 <ul class="list-group list-group-flush">
                     {% for extension in group.extensions %}
                         <li class="list-group-item p-3">
                             <div class="v8-ticket-heading"><strong>Deadline extension</strong>{% include "assignments/includes/status.html" with record=extension only %}</div>
-                            <div>Requested deadline {{ extension.requested_check_in_deadline }}</div>
+                            <dl class="dms-form-grid v8-ticket-facts mt-2">
+                                {% include "includes/detail_field.html" with label="Current deadline" value=assignment.check_in_deadline only %}
+                                {% include "includes/detail_field.html" with label="Requested deadline" value=extension.requested_check_in_deadline only %}
+                            </dl>
+                            {% if extension.reason %}<p class="small mb-1"><strong>Reason</strong> {{ extension.reason }}</p>{% endif %}
+                            {% if can_view_staff_details and extension.decision_note %}<p class="small mb-1"><strong>Decision note</strong> {{ extension.decision_note }}</p>{% endif %}
                             <div class="text-muted small">Submitted {% format_campus_arrival extension.created_at campus %}</div>
                             {% if extension.decided_at %}<div class="text-muted small">Decided {% format_campus_arrival extension.decided_at campus %}</div>{% endif %}
-                            {% if extension.status == 'PENDING' and can_view_staff_details and not actions.decide_extension %}
+                            {% if extension.status == 'PENDING' and not actions.decide_extension %}
                                 <div class="text-muted">Awaiting manager review</div>
-                            {% endif %}
-                            {% if actions.decide_extension and extension.pk == pending_extension.pk %}
-                                <a href="{% url 'assignments:extension-decide' assignment.pk extension.pk %}">Review extension</a>
                             {% endif %}
                         </li>
                     {% endfor %}
@@ -30,8 +37,8 @@
                             <div class="text-muted small">Submitted {% format_campus_arrival checkout.created_at campus %}</div>
                             {% if checkout.decided_at %}<div class="text-muted small">Decided {% format_campus_arrival checkout.decided_at campus %}</div>{% endif %}
                             {% if checkout.departure_verified_at %}<div class="text-muted small">Departure verified {% format_campus_arrival checkout.departure_verified_at campus %}</div>{% endif %}
-                            {% if actions.decide_checkout and checkout.pk == pending_checkout.pk %}
-                                <a href="{% url 'assignments:checkout-decide' assignment.pk checkout.pk %}">Review checkout</a>
+                            {% if checkout.status == 'PENDING' %}
+                                <div class="text-muted">A manager must confirm departure before the bed can be released.</div>
                             {% endif %}
                         </li>
                     {% endfor %}
@@ -55,15 +62,16 @@
                                     <div><a href="{% url 'assignments:assignment-detail' row.destination.pk %}">View destination assignment</a> · {{ row.destination.get_status_display }}</div>
                                 {% endif %}
                                 <div class="d-flex flex-wrap gap-3">
-                                    {% if row.actions.decide %}<a href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}">Review transfer</a>{% endif %}
-                                    {% if row.actions.complete %}<a href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}">Complete transfer</a>{% endif %}
-                                    {% if row.actions.request_cancellation %}<a href="{% url 'assignments:transfer-cancellation-request' assignment.pk transfer.pk %}">Request transfer cancellation</a>{% endif %}
-                                    {% if row.actions.cancel %}<a href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}">Cancel transfer</a>{% endif %}
+                                    {% if row.actions.decide %}<a data-record-drawer="housing-action" href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review transfer</a>{% endif %}
+                                    {% if row.actions.complete %}<a data-record-drawer="housing-action" href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Complete transfer</a>{% endif %}
+                                    {% if row.actions.request_cancellation %}<a data-record-drawer="housing-action" href="{% url 'assignments:transfer-cancellation-request' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Request transfer cancellation</a>{% endif %}
+                                    {% if row.actions.cancel %}<a data-record-drawer="housing-action" href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Cancel transfer</a>{% endif %}
                                 </div>
                             </li>
                         {% endwith %}
                     {% endfor %}
                 </ul>
+                {% if not forloop.first %}</details>{% endif %}
             {% endif %}
         {% endfor %}
     </section>

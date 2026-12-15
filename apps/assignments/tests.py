@@ -961,24 +961,27 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertContains(self.client.get(detail), url)
         self.assertContains(self.client.get(allocation_url("assignment-list"), {"work": "arrivals"}), detail)
         self.assertContains(self.client.get(url), "Check in")
-        self.assertRedirects(self.client.post(url), detail)
+        self.assertContains(self.client.post(url), "Confirm the student’s physical arrival")
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.RESERVED)
+        self.assertRedirects(self.client.post(url, {"arrival_confirmed": "on"}), detail)
         assignment.refresh_from_db()
         self.assertEqual(assignment.status, Assignment.Status.CHECKED_IN)
         self.assertIsNone(assignment.early_check_in_approved_by)
         self.assertEqual(assignment.bed.status, Bed.Status.AVAILABLE)
         self.assertFalse(self.room.available_beds.filter(pk=assignment.bed_id).exists())
         self.assertEqual(self.client.get(url).status_code, 409)
-        self.assertContains(self.client.post(url), "The assignment must be reserved")
+        self.assertContains(self.client.post(url, {"arrival_confirmed": "on"}), "The assignment must be reserved")
 
     def test_early_check_in_enforces_review_and_inventory_before_transition(self):
         assignment = self.reserve(days=1)
         url = allocation_url("assignment-check-in", assignment.pk)
         self.client.force_login(self.manager)
         self.assertContains(self.client.get(url), "This is an early arrival")
-        self.assertContains(self.client.post(url), "requires explicit approval")
+        self.assertContains(self.client.post(url, {"arrival_confirmed": "on"}), "requires explicit approval")
         AssignmentService.flag_eligibility_review(student=self.student)
         self.assertEqual(self.client.get(url).status_code, 409)
-        self.assertContains(self.client.post(url, {"approve_early": "true"}), "eligibility reviews")
+        self.assertContains(self.client.post(url, {"arrival_confirmed": "on", "approve_early": "true"}), "eligibility reviews")
         review_url = allocation_url("eligibility-decide", assignment.pk)
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(review_url).status_code, 403)
@@ -986,12 +989,54 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertContains(self.client.get(review_url), "Decide eligibility review")
         self.assertEqual(self.client.post(review_url, {"approve": "approve"}).status_code, 302)
         Bed.objects.filter(pk=assignment.bed_id).update(status=Bed.Status.MAINTENANCE)
-        self.assertContains(self.client.post(url, {"approve_early": "true"}), "bed is unavailable")
+        self.assertContains(self.client.post(url, {"arrival_confirmed": "on", "approve_early": "true"}), "bed is unavailable")
         Bed.objects.filter(pk=assignment.bed_id).update(status=Bed.Status.AVAILABLE)
-        self.assertEqual(self.client.post(url, {"approve_early": "true"}).status_code, 302)
+        self.assertEqual(self.client.post(url, {"arrival_confirmed": "on", "approve_early": "true"}).status_code, 302)
         assignment.refresh_from_db()
         self.assertEqual(assignment.early_check_in_approved_by, self.manager)
         self.assertIsNotNone(assignment.actual_check_in)
+
+    def test_check_in_drawer_revalidates_and_returns_to_filtered_queue(self):
+        assignment = self.reserve()
+        queue = reverse("assignments:assignment-list", query={"work": "arrivals", "q": self.student.student_id, "page": 1})
+        action = reverse("assignments:assignment-check-in", args=[assignment.pk], query={"queue": queue})
+        self.client.force_login(self.staff)
+        listing = self.client.get(queue)
+        self.assertContains(listing, 'data-record-drawer="housing"')
+        self.assertContains(listing, 'data-record-drawer="housing-action"')
+        invalid = self.client.post(action, {}, HTTP_X_RECORD_DRAWER="housing-action")
+        self.assertContains(invalid, "Confirm the student’s physical arrival", status_code=422)
+        self.assertContains(invalid, "data-housing-action-fragment", status_code=422)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.RESERVED)
+
+        confirmed = {"arrival_confirmed": "on"}
+        response = self.client.post(action, confirmed, HTTP_X_RECORD_DRAWER="housing-action")
+        self.assertEqual(response.json(), {"location": queue})
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.CHECKED_IN)
+        arrived_at = assignment.actual_check_in
+        self.assertEqual(self.client.get(queue).status_code, 200)
+
+        response = self.client.post(action, confirmed, HTTP_X_RECORD_DRAWER="housing-action")
+        self.assertContains(response, "The assignment must be reserved", status_code=422)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.actual_check_in, arrived_at)
+
+    def test_native_reservation_cancellation_rejects_external_queue_return(self):
+        assignment = self.reserve()
+        action = reverse(
+            "assignments:reservation-cancel", args=[assignment.pk],
+            query={"queue": "https://outside.example" + reverse("assignments:assignment-list")},
+        )
+        self.client.force_login(self.student.user)
+        self.assertRedirects(
+            self.client.post(action, {"reason": "Fictional schedule changed"}),
+            allocation_url("assignment-detail", assignment.pk),
+        )
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.CANCELLED)
+        self.assertTrue(self.room.available_beds.filter(pk=assignment.bed_id).exists())
 
     def test_actual_arrival_rechecks_dated_authorization_and_keeps_reservation(self):
         from apps.profiles.models import StudentBuildingPlacement
@@ -1277,7 +1322,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         for name in ("assignment-check-in", "reservation-cancel"):
             url = allocation_url(name, destination.pk)
             self.assertEqual(self.client.get(url).status_code, 409)
-            self.assertContains(self.client.post(url, {"reason": "Bypass"}), "through its transfer")
+            self.assertContains(self.client.post(url, {"reason": "Bypass", "arrival_confirmed": "on"}), "through its transfer")
         complete = allocation_url("transfer-complete", source.pk, transfer.pk)
         self.assertContains(self.client.get(complete), "Complete transfer")
         self.assertContains(self.client.post(complete, {"move_confirmed": "yes"}), "explicit approval")
@@ -1874,7 +1919,7 @@ class FreshHousingLifecycleTests(TestCase):
         staff_client = Client()
         staff_client.force_login(staff)
         detail = allocation_url("assignment-detail", reservation.pk)
-        self.assertRedirects(staff_client.post(allocation_url("assignment-check-in", reservation.pk)), detail)
+        self.assertRedirects(staff_client.post(allocation_url("assignment-check-in", reservation.pk), {"arrival_confirmed": "on"}), detail)
         self.assertRedirects(self.client.post(allocation_url("checkout-request", reservation.pk), {
             "requested_checkout_date": day, "reason": "Departure",
         }), detail)

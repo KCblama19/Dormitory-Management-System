@@ -4,7 +4,7 @@
             <h2 id="transfer-source" class="dms-page-eyebrow m-0">Source stay</h2>
             {% include "assignments/includes/status.html" with record=assignment only %}
         </div>
-        {% include "assignments/includes/location.html" with bed=assignment.bed title_class="h5 mb-1" only %}
+        {% include "assignments/includes/location.html" with bed=assignment.bed structured=True only %}
     </section>
     <div class="v8-transfer-arrow" aria-hidden="true"><i class="bi bi-arrow-right"></i></div>
     <section class="v8-location" aria-labelledby="transfer-destination">
@@ -17,7 +17,7 @@
             {% endif %}
         </div>
         {% if selected_destination %}
-            {% include "assignments/includes/location.html" with bed=selected_destination title_class="h5 mb-1" only %}
+            {% include "assignments/includes/location.html" with bed=selected_destination structured=True only %}
         {% endif %}
         {% if form.destination_bed %}
             {% include "includes/form_field.html" with field=form.destination_bed full_width=True only %}

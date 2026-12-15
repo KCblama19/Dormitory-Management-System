@@ -28,6 +28,12 @@ class TransferRequestView(AssignmentActionView):
     title = "Request transfer"
     description = "The current bed stays assigned. The destination is reserved only after approval."
     success_message = "Transfer requested."
+    location_fields = (
+        ("destination_campus", "Campus", "room__floor__building__campus_id"),
+        ("destination_building", "Building", "room__floor__building_id"),
+        ("destination_floor", "Floor", "room__floor_id"),
+        ("destination_room", "Room", "room_id"),
+    )
 
     def check_assignment_permission(self):
         source_building = self.assignment.bed.room.floor.building
@@ -71,9 +77,13 @@ class TransferRequestView(AssignmentActionView):
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         beds = self.destination_beds
-        room = self.request.GET.get("destination_room", "")
-        if room.isascii() and room.isdecimal() and len(room) <= 18:
-            beds = beds.filter(room_id=int(room))
+        for name, _, lookup in self.location_fields:
+            value = self.request.GET.get(name, "")
+            if value:
+                if not (value.isascii() and value.isdecimal() and len(value) <= 18):
+                    beds = beds.none()
+                    break
+                beds = beds.filter(**{lookup: int(value)})
         kwargs["destination_beds"] = beds
         kwargs["require_move_date"] = TransferPolicy.is_student_account(self.request.user)
         kwargs["can_authorize"] = TransferPolicy.is_global_admin(self.request.user)
@@ -83,14 +93,33 @@ class TransferRequestView(AssignmentActionView):
         context = super().get_context_data(**kwargs)
         context["transfer_operation"] = True
         if not kwargs.get("state_error"):
-            rooms = {}
+            filters = [
+                {"name": name, "label": label, "selected": self.request.GET.get(name, ""), "options": {}}
+                for name, label, _ in self.location_fields
+            ]
             for bed in self.destination_beds:
-                rooms.setdefault(bed.room_id, bed.room)
+                room = bed.room
+                floor = room.floor
+                building = floor.building
+                campus = building.campus
+                options = (
+                    (campus.pk, f"{campus.name} ({campus.code})"),
+                    (building.pk, f"{building.name} ({building.code}) · {campus.name}"),
+                    (floor.pk, f"Floor {floor.floor_number} · {building.name} ({building.code}) · {campus.name}"),
+                    (room.pk, f"Room {room.full_code} · {building.name} ({building.code}) · {campus.name}"),
+                )
+                for item, (pk, label) in zip(filters, options):
+                    item["options"].setdefault(pk, label)
+                    if item["selected"] and item["selected"] != str(pk):
+                        break
             context["show_destination_filters"] = True
             context["destination_date"] = self.destination_date
-            context["destination_rooms"] = rooms.values()
-            context["selected_room"] = self.request.GET.get("destination_room", "")
-            context["selected_destination"] = getattr(context["form"], "cleaned_data", {}).get("destination_bed")
+            context["destination_filters"] = filters
+            field = context["form"].fields["destination_bed"]
+            context["has_destination_beds"] = field.queryset.exists()
+            selected = context["form"]["destination_bed"].value()
+            if selected and selected.isascii() and selected.isdecimal() and len(selected) <= 18:
+                context["selected_destination"] = field.queryset.filter(pk=int(selected)).first()
         return context
 
     def form_valid(self, form):

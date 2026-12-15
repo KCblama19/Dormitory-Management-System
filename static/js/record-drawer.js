@@ -12,10 +12,61 @@
             fragment: "template[data-bed-inspection]", body: "[data-bed-body]", footer: "[data-bed-footer]"}],
         ["allocation-proposal", {key: "allocation-proposal", title: "Review allocation proposal",
             fragment: "template[data-allocation-proposal]", body: "[data-proposal-body]", footer: "[data-proposal-footer]"}],
+        ["housing", {key: "housing", title: "Accommodation assignment",
+            fragment: "template[data-housing-record]", body: "[data-housing-body]", footer: "[data-housing-footer]"}],
+        ["housing-action", {key: "housing-action", title: "Housing action",
+            fragment: "template[data-housing-action-fragment]", body: "[data-housing-body]", footer: "[data-housing-footer]"}],
     ]);
     let request;
     let trigger;
     let deciding = false;
+
+    drawer.addEventListener("submit", async (event) => {
+        const form = event.target;
+        if (!form.matches("[data-housing-action]")) return;
+        event.preventDefault();
+        if (deciding) return;
+        const controller = request;
+        const error = form.closest("[data-housing-content]").querySelector("[data-housing-error]");
+        const button = event.submitter;
+        error.hidden = true;
+        if (button) button.disabled = true;
+        deciding = true;
+        try {
+            const response = await fetch(form.action, {
+                method: "POST", body: new FormData(form), mode: "same-origin",
+                headers: {"X-Record-Drawer": "housing-action"},
+            });
+            if (response.ok && !response.redirected) {
+                const {location: target} = await response.json();
+                window.location.assign(target);
+                return;
+            }
+            if (request !== controller || !drawer.open) return;
+            if (response.status === 422) {
+                const html = new DOMParser().parseFromString(await response.text(), "text/html");
+                const replacement = html.querySelector("template[data-housing-action-fragment]")
+                    ?.content.querySelector("[data-housing-content]");
+                if (replacement) {
+                    body.replaceChildren(replacement);
+                    const invalid = replacement.querySelector("[aria-invalid=true]:not([type=hidden])");
+                    const summary = replacement.querySelector("[data-form-error], h2");
+                    summary.setAttribute("tabindex", "-1");
+                    (invalid || summary).focus();
+                    return;
+                }
+            }
+            error.textContent = "This action could not be saved. Open the full action page to check the current record.";
+            error.hidden = false;
+        } catch {
+            if (request !== controller || !drawer.open) return;
+            error.textContent = "Could not verify the result. Check the current assignment before trying again.";
+            error.hidden = false;
+        } finally {
+            deciding = false;
+            if (button) button.disabled = false;
+        }
+    });
 
     const queue = document.querySelector("[data-booking-queue]");
     if (queue) {
@@ -85,6 +136,11 @@
 
     close.addEventListener("click", () => drawer.close());
     drawer.addEventListener("click", (event) => {
+        if (event.target.closest("[data-housing-dismiss]")) {
+            event.preventDefault();
+            drawer.close();
+            return;
+        }
         if (event.target !== drawer) return;
         const bounds = drawer.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX >= bounds.right ||
@@ -149,7 +205,7 @@
                 mode: "same-origin",
                 signal: controller.signal,
             });
-            if (!response.ok || response.redirected ||
+            if ((!response.ok && !(type.key === "housing-action" && response.status === 409)) || response.redirected ||
                 !response.headers.get("Content-Type")?.includes("text/html")) throw new Error();
             const html = new DOMParser().parseFromString(await response.text(), "text/html");
             const fragment = html.querySelector(type.fragment)?.content;

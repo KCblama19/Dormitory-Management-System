@@ -63,7 +63,7 @@
                     {% for assignment in assignments %}
                         {% with floor=assignment.bed.room.floor %}
                             <tr data-record-row>
-                                <th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}" data-record-link>{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>
+                                <th scope="row"><a data-record-drawer="housing" href="{% url 'assignments:assignment-detail' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}" data-record-link>{{ assignment.student.full_name }}</a><div class="text-muted fw-normal">{{ assignment.student.student_id }}</div></th>
                                 <td>
                                     {% include "assignments/includes/location.html" with bed=assignment.bed only %}
                                 </td>
@@ -91,9 +91,9 @@
                                 </td>
                                 <td class="text-end">
                                     {% if not show_history and assignment.can_check_in %}
-                                        <a class="btn btn-sm btn-primary text-nowrap" href="{% url 'assignments:assignment-check-in' assignment.pk %}">Check in</a>
+                                        <a class="btn btn-sm btn-primary text-nowrap" data-record-drawer="housing-action" href="{% url 'assignments:assignment-check-in' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Check in</a>
                                     {% endif %}
-                                    <a class="btn btn-sm btn-outline-secondary text-nowrap" href="{% url 'assignments:assignment-detail' assignment.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> assignment for {{ assignment.student.full_name }}</span></a>
+                                    <a class="btn btn-sm btn-outline-secondary text-nowrap" data-record-drawer="housing" href="{% url 'assignments:assignment-detail' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> assignment for {{ assignment.student.full_name }}</span></a>
                                 </td>
                             </tr>
                         {% endwith %}

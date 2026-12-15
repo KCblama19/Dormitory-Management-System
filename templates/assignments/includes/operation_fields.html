@@ -3,7 +3,7 @@
     {% if workflow_request.transfer_reason %}<p><strong>Transfer reason</strong><br>{{ workflow_request.transfer_reason }}</p>{% endif %}
     {% if workflow_request.cancellation_requested_at %}<p><strong>Student’s cancellation reason</strong><br>{{ workflow_request.cancellation_reason }}</p>{% endif %}
     {% if approval_block %}<p class="alert alert-warning">{{ approval_block }}</p>{% endif %}
-    {% if form.destination_bed and not destination_rooms %}<p class="alert alert-warning">No compatible destination beds are available.</p>{% endif %}
+    {% if form.destination_bed and not has_destination_beds %}<p class="alert alert-warning">No compatible destination beds match these filters.</p>{% endif %}
     {% include "includes/form_errors.html" with form=form only %}
     {% for field in form.hidden_fields %}{{ field }}{% endfor %}
     <div class="dms-form-grid">
@@ -15,6 +15,10 @@
     </div>
 </section>
 <div class="dms-form-actions">
-    <a class="btn btn-outline-secondary" href="{{ detail_url }}">Back to assignment</a>
+    {% if queue_return %}
+        <a class="btn btn-outline-secondary" data-housing-dismiss href="{{ queue_return }}">Back to assignments</a>
+    {% else %}
+        <a class="btn btn-outline-secondary" data-housing-dismiss href="{{ detail_url }}">Back to assignment</a>
+    {% endif %}
     <button type="submit" class="btn {% if destructive %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>
 </div>

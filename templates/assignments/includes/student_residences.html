@@ -11,7 +11,7 @@
                         </h2>
                         {% include "assignments/includes/status.html" with record=assignment only %}
                     </div>
-                    {% include "assignments/includes/location.html" with bed=assignment.bed title_class="v8-location-title" only %}
+                    {% include "assignments/includes/location.html" with bed=assignment.bed structured=True only %}
                     <dl class="dms-form-grid v8-ticket-facts">
                         {% if assignment.status == 'RESERVED' %}
                             {% include "assignments/includes/arrival_facts.html" with last_check_in_date=assignment.last_check_in_date %}
@@ -21,7 +21,7 @@
                         {% endif %}
                     </dl>
                     {% include "assignments/includes/arrival_state.html" with awaiting_expiry=assignment.awaiting_expiry overdue=assignment.overdue arrival_blocked=assignment.arrival_blocked only %}
-                    <a class="btn btn-primary align-self-start" href="{{ detail_url }}">{% if assignment.status == 'RESERVED' %}View reservation{% else %}View stay and actions{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                    <a class="btn btn-primary align-self-start" data-record-drawer="housing" href="{{ detail_url }}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">{% if assignment.status == 'RESERVED' %}View reservation{% else %}View stay and actions{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                 </section>
                 {% if assignment.open_extensions or assignment.open_checkouts or assignment.open_transfers %}
                     <aside class="dms-panel v8-rail" aria-label="Open housing requests">

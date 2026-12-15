@@ -1,10 +1,13 @@
+from urllib.parse import urlsplit
+
 from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Value, When
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.views.generic import DetailView, FormView, ListView
 
 from apps.accommodations.models import Building, Campus
@@ -96,9 +99,13 @@ class AssignmentServiceFormView(FormView):
             )
             if self.success_message:
                 messages.success(self.request, self.success_message)
+            target = assignment_queue_return(self.request) or reverse(
+                "assignments:assignment-detail", args=[assignment_id],
+            )
+            if self.request.headers.get("X-Record-Drawer") == "housing-action":
+                return JsonResponse({"location": target})
             return redirect(
-                "assignments:assignment-detail",
-                assignment_id=assignment_id,
+                target,
             )
 
         return self.run_service(
@@ -140,6 +147,22 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
             grace_period_days=data["grace_period_days"],
             notes=data["notes"],
         )
+
+
+def assignment_queue_return(request):
+    """Accept only a local return URL for the assignment directory."""
+    raw = request.GET.get("queue", "")
+    if any(char in raw for char in ("\\", "\r", "\n", "\t")):
+        return ""
+    try:
+        target = urlsplit(raw)
+    except ValueError:
+        return ""
+    if target.path != reverse("assignments:assignment-list") or raw.startswith("//"):
+        return ""
+    if target.scheme or target.netloc or target.fragment:
+        return ""
+    return target.geturl()
 
 
 class AssignmentAccessMixin:
@@ -239,6 +262,7 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
 
         context.update(
             placement_mismatch=placement_mismatch,
+            queue_return=assignment_queue_return(self.request),
             campus=building.campus,
             last_check_in_date=_last_check_in_date(assignment),
             can_view_staff_details=AllocationPolicy.can_view_allocation_requests(actor, building),
@@ -326,6 +350,12 @@ class AssignmentActionView(
             )
         return super().get(request, *args, **kwargs)
 
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        if self.request.headers.get("X-Record-Drawer") == "housing-action":
+            response.status_code = 422
+        return response
+
     def check_assignment_permission(self):
         if not self.action_policy(self.request.user, self.assignment):
             raise DjangoPermissionDenied(
@@ -336,6 +366,7 @@ class AssignmentActionView(
         context = super().get_context_data(**kwargs)
         context.update(
             assignment=self.assignment,
+            queue_return=assignment_queue_return(self.request),
             title=self.title,
             description=self.description,
             approval_block=self.approval_block,
@@ -368,7 +399,7 @@ class AssignmentCheckInView(AssignmentActionView):
 
     form_class = AssignmentCheckInForm
     title = "Check in"
-    description = "Record the student’s arrival and change the reserved bed to an occupied stay."
+    description = "Record the student’s physical arrival. The exact reserved bed becomes occupied."
     success_message = "Check-in recorded."
     action_policy = staticmethod(AssignmentPolicy.can_check_in)
     operation = staticmethod(AssignmentService.check_in)
@@ -385,8 +416,14 @@ class AssignmentCheckInView(AssignmentActionView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if local_date(self.assignment) < self.assignment.expected_check_in:
-            context["description"] = "This is an early arrival. Select explicit approval before checking in."
+            context["description"] += " This is an early arrival and also requires explicit approval."
         return context
+
+    def form_valid(self, form):
+        # Confirmation belongs to the physical-arrival form. The service
+        # continues to enforce the existing arrival rules under lock.
+        del form.cleaned_data["arrival_confirmed"]
+        return super().form_valid(form)
 
 
 class ReservationCancellationView(AssignmentActionView):
@@ -686,6 +723,7 @@ class AssignmentListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
+        context["queue_return"] = self.request.get_full_path()
         context["filters"] = self.filters
         context["show_building_filter"] = "building" in self.filters.fields
         if not context["show_building_filter"]:

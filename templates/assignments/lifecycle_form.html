@@ -17,84 +17,18 @@
             <p class="dms-page-description">{{ assignment.student|housing_student }}</p>
         </div>
     </header>
-    {% if state_error %}<p class="alert alert-warning" role="alert">{{ state_error }}</p>{% endif %}
-
-    {% if show_destination_filters %}
-        <form method="get" class="dms-panel dms-filter-bar mb-3" data-enhanced-select aria-label="Filter compatible destinations">
-            <div class="dms-form-field">
-                <label for="destination-room">Filter destinations by room</label>
-                <select class="form-select" name="destination_room" id="destination-room">
-                    <option value="">All compatible rooms</option>
-                    {% for room in destination_rooms %}
-                        {% with building=room.floor.building %}
-                            <option value="{{ room.pk }}"{% if selected_room == room.pk|stringformat:"s" %} selected{% endif %}>{{ building.campus.name }} · {{ building.name }} ({{ building.code }}) · Floor {{ room.floor.floor_number }} · Room {{ room.full_code }}</option>
-                        {% endwith %}
-                    {% endfor %}
-                </select>
+    {% include "assignments/includes/lifecycle_content.html" %}
+    {% if not show_destination_filters %}
+        <template data-housing-action-fragment>
+            <div data-housing-body data-housing-content>
+                <h2 class="h5">{{ title }}</h2>
+                <p>{{ assignment.student|housing_student }}</p>
+                {% include "assignments/includes/lifecycle_content.html" %}
+                <p hidden class="alert alert-warning" data-housing-error role="alert"></p>
             </div>
-            <div class="dms-form-field">
-                <label for="transfer-inventory-date">Planned move date</label>
-                <input id="transfer-inventory-date" class="form-control" type="date" name="requested_move_date" value="{{ destination_date|date:'Y-m-d' }}">
+            <div data-housing-footer>
+                <a class="btn btn-outline-secondary" href="{{ request.get_full_path }}">Open full action page</a>
             </div>
-            <button class="btn btn-outline-secondary" type="submit">Load destinations</button>
-        </form>
+        </template>
     {% endif %}
-
-    {% if transfer_operation %}
-        {% if state_error %}
-            {% include "assignments/includes/transfer_comparison.html" %}
-        {% else %}
-            <section class="dms-panel v8-ticket mb-4">
-                <form method="post" data-enhanced-select>
-                    {% csrf_token %}
-                    {% include "assignments/includes/transfer_comparison.html" %}
-                    {% include "assignments/includes/operation_fields.html" %}
-                </form>
-            </section>
-        {% endif %}
-    {% else %}
-        <div class="v8-rails v8-operation">
-            <aside class="dms-panel dms-form-section v8-ticket v8-rail" aria-labelledby="operation-record">
-                <div class="v8-ticket-heading">
-                    <h2 class="dms-page-eyebrow m-0" id="operation-record"><i class="bi bi-house-door" aria-hidden="true"></i> Assignment</h2>
-                    {% include "assignments/includes/status.html" with record=assignment only %}
-                </div>
-                {% include "assignments/includes/location.html" with bed=assignment.bed title_class="h5 mb-1" only %}
-                <dl class="dms-form-grid v8-ticket-facts">
-                    {% if assignment.status == 'RESERVED' %}
-                        {% include "assignments/includes/arrival_facts.html" %}
-                    {% elif assignment.status == 'CHECKED_IN' %}
-                        {% format_campus_arrival assignment.actual_check_in campus as actual_check_in %}
-                        {% include "includes/detail_field.html" with label="Actual check-in" value=actual_check_in only %}
-                        {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
-                    {% endif %}
-                    {% include "includes/detail_field.html" with label="Eligibility review" value=assignment.get_review_status_display only %}
-                </dl>
-            </aside>
-            {% if not state_error %}
-                <form method="post" class="dms-panel" data-enhanced-select>
-                    {% csrf_token %}
-                    {% if workflow_request.requested_check_in_deadline or workflow_request.requested_checkout_date or workflow_request.reason %}
-                        <div class="dms-form-section v8-context">
-                            <h2 class="h6">Request details</h2>
-                            <dl class="dms-form-grid mb-0">
-                                {% if workflow_request.requested_check_in_deadline %}
-                                    {% include "includes/detail_field.html" with label="Current deadline" value=assignment.check_in_deadline only %}
-                                    {% include "includes/detail_field.html" with label="Requested deadline" value=workflow_request.requested_check_in_deadline only %}
-                                {% endif %}
-                                {% if workflow_request.requested_checkout_date %}
-                                    {% include "includes/detail_field.html" with label="Requested departure" value=workflow_request.requested_checkout_date only %}
-                                {% endif %}
-                                {% if workflow_request.reason %}
-                                    {% include "includes/detail_field.html" with label="Reason" value=workflow_request.reason column_class="col-12" only %}
-                                {% endif %}
-                            </dl>
-                        </div>
-                    {% endif %}
-                    {% include "assignments/includes/operation_fields.html" %}
-                </form>
-            {% endif %}
-        </div>
-    {% endif %}
-    {% if state_error %}<a class="btn btn-outline-secondary mt-3" href="{{ detail_url }}">Back to assignment</a>{% endif %}
 {% endblock %}

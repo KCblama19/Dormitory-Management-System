@@ -8,7 +8,7 @@
                 {% for transfer in assignment.open_transfers %}
                     {% with source=assignment.bed.room.floor.building destination=transfer.destination_bed.room.floor.building %}
                         <tr data-record-row>
-                            <th scope="row"><a class="text-reset" href="{% url 'assignments:assignment-detail' assignment.pk %}#housing-requests" data-record-link>{{ assignment.student.full_name }}</a><div class="text-muted small fw-normal">{{ assignment.student.student_id }}</div></th>
+                            <th scope="row"><a class="text-reset" data-record-drawer="housing" href="{% url 'assignments:assignment-detail' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}#housing-requests" data-record-link>{{ assignment.student.full_name }}</a><div class="text-muted small fw-normal">{{ assignment.student.student_id }}</div></th>
                             <td>{% if source.pk == destination.pk %}Same building{% elif source.campus_id == destination.campus_id %}Cross-building{% else %}Cross-campus{% endif %}</td>
                             <td>
                                 <div class="v8-table-route"><span class="text-muted small">From</span>{% include "assignments/includes/location.html" with bed=assignment.bed only %}</div>
@@ -23,13 +23,13 @@
                             </td>
                             <td class="text-end">
                                 {% if transfer.available_actions.decide %}
-                                    <a class="btn btn-sm btn-primary" href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}">Review</a>
+                                    <a class="btn btn-sm btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review</a>
                                 {% elif transfer.available_actions.complete %}
-                                    <a class="btn btn-sm btn-primary" href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}">Complete move</a>
+                                    <a class="btn btn-sm btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Complete move</a>
                                 {% elif transfer.cancellation_requested_at and transfer.available_actions.cancel %}
-                                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}">Review cancellation</a>
+                                    <a class="btn btn-sm btn-outline-secondary" data-record-drawer="housing-action" href="{% url 'assignments:transfer-cancel' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review cancellation</a>
                                 {% else %}
-                                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:assignment-detail' assignment.pk %}#housing-requests">View</a>
+                                    <a class="btn btn-sm btn-outline-secondary" data-record-drawer="housing" href="{% url 'assignments:assignment-detail' assignment.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}#housing-requests">View</a>
                                 {% endif %}
                             </td>
                         </tr>

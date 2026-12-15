@@ -1,3 +1,4 @@
+{% load workspace_tags %}
 <section class="dms-panel mb-3" id="accommodation-information" aria-labelledby="accommodation-information-heading">
     <div class="dms-panel-header flex-wrap gap-2">
         <h2 class="dms-panel-title" id="accommodation-information-heading">Accommodation</h2>
@@ -8,13 +9,17 @@
             {% if record %}
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     {% include "assignments/includes/status.html" with record=record only %}
-                    <span class="fw-semibold">{{ record.bed.building.name }} · {{ record.bed.building.campus.name }}</span>
+                    <span class="fw-semibold">{% if record.status == "CHECKED_IN" %}Current stay{% elif record.transfer_request_id %}Transfer destination reservation{% else %}Current reservation{% endif %}</span>
                 </div>
+                {% include "assignments/includes/location.html" with bed=record.bed structured=True only %}
                 <dl class="row g-2 mb-3">
-                    {% include "includes/detail_field.html" with label="Room" value=record.bed.room.full_code only %}
-                    {% include "includes/detail_field.html" with label="Bed" value=record.bed.code only %}
                     {% if record.status == "RESERVED" %}
-                        {% include "includes/detail_field.html" with label="Expected check-in" value=record.expected_check_in only %}
+                        {% include "includes/detail_field.html" with label="Planned check-in" value=record.expected_check_in only %}
+                        {% include "includes/detail_field.html" with label="Check-in deadline" value=record.check_in_deadline only %}
+                    {% else %}
+                        {% format_campus_arrival record.actual_check_in record.bed.room.floor.building.campus as arrived %}
+                        {% include "includes/detail_field.html" with label="Actual check-in" value=arrived only %}
+                        {% if record.expected_check_out %}{% include "includes/detail_field.html" with label="Planned checkout" value=record.expected_check_out only %}{% endif %}
                     {% endif %}
                 </dl>
             {% else %}
@@ -24,7 +29,7 @@
         {% if accommodation.actions %}
             <div class="d-flex flex-wrap gap-2">
                 {% for label, url in accommodation.actions %}
-                    <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ url }}">{{ label }}</a>
+                    <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-secondary{% endif %}" {% if forloop.first and accommodation.record %}data-record-drawer="housing"{% endif %} href="{{ url }}">{{ label }}</a>
                 {% endfor %}
             </div>
         {% endif %}

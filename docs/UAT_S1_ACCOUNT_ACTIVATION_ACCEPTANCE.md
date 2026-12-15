@@ -4,7 +4,9 @@ Branch `feature/production-readiness`. Accepted baseline `1032c0bca615472e326d6e
 
 ## Incident status
 
-The reported activation of a student account with a different staff account's temporary credential and birth date remains open. The behavior did not reproduce with freshly issued fictional accounts. The earlier response, database state and password-manager behavior are unavailable as evidence. There is no verified historical root cause and no production activation change.
+The owner reported a historical activation of a student account using a different staff account's temporary credential and birth date. The investigation did not reproduce the behavior with freshly issued fictional accounts, and the activation regression checks passed. The owner reports no subsequent recurrence. The earlier response, database state and password-manager behavior are unavailable as evidence, and the original root cause remains unconfirmed.
+
+Disposition is historical and unconfirmed. Reopen the incident if the behavior becomes reproducible or new evidence emerges. Final production security acceptance remains part of Phase 13.
 
 The real HTTP paths rejected crossed credentials in both directions. The student claim also rejected the other birth date after the correct first-stage credential. The automated tests compare the rejected accounts' claimed flags and stored password states in memory and report only the assertion outcome. The state was unchanged. Exact-profile resolution and ambiguity rejection, checked account and password state, session rotation, the 15-minute proof window, DOB verification, and the final locked mutation remain in place. The generator uses 24 CSPRNG bytes, providing 192 bits of randomness. Single issuance returns a credential for its associated profile. Bulk receipts bind the encrypted credential to its batch, row, identifier, account, and password version. Reissue replaces that version.
 
