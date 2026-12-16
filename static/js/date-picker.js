@@ -242,7 +242,8 @@
                 return;
             }
             const local = new Date();
-            today = iso(dateAt(local.getFullYear(), local.getMonth(), local.getDate()));
+            today = document.querySelector("[data-calendar-today]")?.dataset.calendarToday ||
+                iso(dateAt(local.getFullYear(), local.getMonth(), local.getDate()));
             selected = input.value.split("T")[0];
             lower = input.min.split("T")[0] || "0001-01-01";
             upper = input.max.split("T")[0] || "9999-12-31";
