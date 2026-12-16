@@ -19,6 +19,12 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 
 See [V10-R post-alignment acceptance](V10_POST_ALIGNMENT_ACCEPTANCE.md).
 
+## P13.3 allocation query plans
+
+The D9.4 serial PostgreSQL run with ordinary planner settings stalled in `AllocationWorkflowTests.test_roster_pagination_and_exact_institutional_ids`. A retry reached `test_select_visible_is_bounded_and_modified_rosters_are_rejected` and stalled in the same roster workflow. The affected paths include paginated eligibility, institutional-ID search and selecting the visible roster. The D9 integrated run passed with process-local `jit=off`, `enable_nestloop=off`, and `statement_timeout=120000`. D9.5 reused those verification settings. This evidence concerns the local fixture workload. Production frequency and the underlying query plan remain unmeasured. [D9 acceptance](UAT_D9_BUSINESS_POLICY_AND_TRANSFER_ACCEPTANCE.md)
+
+At P13.3, capture `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)` on representative PostgreSQL data for default and diagnostic plans. Compare estimates with actual rows and loops, test with current statistics, and measure the affected roster paths at realistic sizes and selectivity. Keep production planner defaults unless independently justified by that investigation.
+
 ## Historical account activation report
 
 The UAT-S1 investigation did not reproduce the historical report, the regressions passed, and the owner reports no subsequent recurrence. The root cause remains unconfirmed. Reopen on reproducible behavior or new evidence. Final production security acceptance remains a Phase 13 gate. [UAT-S1 incident disposition](UAT_S1_ACCOUNT_ACTIVATION_ACCEPTANCE.md)

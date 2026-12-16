@@ -1,0 +1,66 @@
+# UAT-D9.5 residual design acceptance
+
+The starting point was `feature/production-readiness` at `6ada9dd5303718417b8f4fcb39d9b515304a6094`. D9.5 closes the targeted implementation work described below. Integrated visual acceptance, screen-reader verification and the remaining cases in the traceability matrix still require evidence. UAT-D10 was not started.
+
+## Calendar
+
+`static/js/date-picker.js` enhances the existing HTML date and local datetime fields. Bootstrap icons, existing CampusDorm tokens and the browser popover API provide the shared calendar. There is no new runtime dependency. Chrome uses the shared picker where the native indicator can be hidden. The native field remains available for direct entry and is the sole named form control. Without enhancement the server-rendered native date or datetime works as before.
+
+The picker uses one keyboard stop within the calendar grid. Arrow keys move by day or week, Home and End move to the week boundaries, and Page Up and Page Down change month. Shift with Page Up or Page Down changes year. The visible month and year controls support direct navigation, including historical dates. Selection and current day have distinct indicators and accessible state. Escape restores focus to the trigger. An open picker inside a drawer consumes Escape before the drawer handles it. Browser date limits constrain the day grid, and the original field and Django retain validation of the full value.
+
+For an existing timestamp the picker retains its wall-clock time, including seconds. For an empty timestamp the user supplies a time before selecting a date in the calendar. The popup's time field has no form owner, which keeps an unopened picker from interfering with optional submission. Calendar calculations use date parts. UTC is used internally for date arithmetic and never to interpret a submitted calendar date as a timestamp. The current-day indicator uses the existing server-rendered workspace date, which applies campus scope where available. Public pages without a workspace use the browser's calendar day for this visual indicator. Timestamp forms use their existing campus context and UTC-offset labels.
+
+### Field inventory
+
+| Area | Sources and date semantics |
+| --- | --- |
+| Account claim, provisioning and profile facts | `apps/accounts/forms/claim_forms.py`, `admin_form.py`, `apps/profiles/provisioning/forms.py`, and profile forms. DOB is a known calendar date. Claim DOB retains its server-provided upper bound and `bday` autocomplete. Profile edit uses immutable identity facts where applicable. |
+| Academic year, formal enrollment and academic reference | `academic_year_forms.py`, `enrollment_forms.py`, `academic_reference_forms.py`, and `lifecycle_management.html`. Start, end and expected graduation are calendar dates. |
+| Institutional placement | `campus_assignment_forms.py` and `profiles/views/student/building_placement.py`. Effective dates remain calendar dates. Actual campus arrival is a local date and time with seconds. The existing form resolves campus context and validates the instant. |
+| Booking periods | `apps/bookings/forms.py`, `apps/bookings/views.py` and `booking_period_form.html`. Opening and closing values are campus-local wall time with seconds on input. Django interprets the campus zone and stores aware timestamps. |
+| Booking discovery, planned check-in and approval | `apps/bookings/forms.py` and `apps/bookings/views.py`. Arrival date, check-in deadline and expected checkout are civil calendar dates. The booking policy evaluates the applicable campus date and last-arrival boundary. |
+| Allocation and housing lifecycle | `apps/assignments/forms.py`, `allocation_prepare.html`, `lifecycle_content.html`, and `transfer_batch_views.py`. Allocation arrival, check-in deadline, expected checkout, extension deadline, and individual/bulk/group move dates remain calendar dates. The transfer inventory date is a GET filter on the same domain date. |
+| Import defaults | `apps/profiles/bulk_import/workflow_forms.py`. Default academic/arrival dates use native date widgets. File parsing and review remain server-side. |
+
+Date input values are ISO `YYYY-MM-DD`. Local datetime values keep the existing `YYYY-MM-DDTHH:mm[:ss]` format and native input precision. The server continues to derive eligibility, arrival cutoffs and grace periods. Interaction references were [WAI date picker](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/datepicker-dialog/) and [GOV.UK memorable date input](https://design-system.service.gov.uk/components/date-input/).
+
+## Disclosures, inventory and presentation
+
+- The native `details` and `summary` elements use one shared focusable header and a right-aligned chevron that reverses when open. Booking history, holds, decision schedules, assignment and transfer history, student enrollment details, institutional identity and import options retain their native behavior. The account navigation menu keeps its existing controls. [WAI disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)
+- Room and bed directories now offer direct floor map and floor table links when the filter supplies a floor or room. The links carry room, search and applicable bed state filters to the same existing floor inventory. Without a floor context, the link names the next action. The global administrator still has building and floor filters. Scoped staff inventory remains tied to their building. The regression assertion checks a room-only bed directory filter carried through both presentations.
+- A valid date selection or a group/building filter change on the room search refreshes the existing GET results. The page describes the refresh behavior when scripting is active. Search rooms remains available for explicit submission, including when scripts are disabled. Clear filters is shown only with a search parameter applied.
+- Unavailable booking-map buttons now use the prohibited cursor with their existing disabled state and text. Hold history displays a compact bed position in the same room and preserves full location labels when a different room needs identification. The allocation heading identifies the building and arrival schedule. A consumed hold is displayed as “Reservation created” without changing its persisted state.
+- The source review covered shared filter forms, status text, scoped directory links, role-specific dashboard selectors, workflow progress, native decisions and row actions. D9.5 keeps the D9 claim-based stepper. Source inspection checked recurring malformed characters in templates and Python messages. The existing encoding assertion was the only targeted occurrence found in the searched paths. Existing multilingual text was kept. PDF rendering, all less-used pages, and comprehensive long-value and zoom coverage remain open.
+- The booking period has Upcoming, Open and Closed states derived from its schedule. An independent switch requires an owner decision about requests and holds already in flight.
+
+## Authentication autofill
+
+Sign-in and claim credential fields already use `username` and `current-password`. The birth date uses `bday`. Required new passwords and confirmation use `new-password`. An invalid submission can re-render the submitted identifier as bound form data. Password widgets render blank, and a fresh GET after logout has an unbound form. Logout is a POST that flushes the Django session. Login, logout and claim views send non-cacheable responses. A saved browser credential and browser history restoration are separate from Django session state. [MDN autocomplete](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/autocomplete)
+
+The saved-password condition is pending verification in a browser profile that supports saving synthetic credentials. The owner's profile and saved credentials were outside the investigation. The historical crossed-account activation incident remains unconfirmed. [UAT-S1 disposition](UAT_S1_ACCOUNT_ACTIVATION_ACCEPTANCE.md)
+
+Fresh Chrome verified repeated sign-in and logout, switching between a synthetic student and manager, an invalid sign-in, an invalid birth-date attempt followed by a valid leap-day birth date, and activation with a new password replacing the temporary credential. The submitted identifier reappeared only on the invalid sign-in response. Login and claim credential fields were blank on the fresh responses. Back after logout briefly displayed the previous dashboard document with no credential fields. This was a browser history snapshot. A fresh dashboard request without a session redirected to sign-in.
+
+## Verification evidence
+
+- The focused serial PostgreSQL run passed 200 tests in 505.804 seconds. It covered accounts, accommodation, bookings and assignments. After the final template and script changes, a six-test PostgreSQL replay passed in 7.286 seconds, covering map/table filter parity, solo discovery and submission, eligible room cards, scoped review filters, campus-local booking periods and inclusive arrival grace.
+- Django system and migration drift checks, JavaScript syntax checks across the static scripts, and Git whitespace checks passed. The changes are schema-free.
+- The first integrated PostgreSQL run hit a storage failure on the Windows volume during the import and rollback tail. After reclaiming disposable fixture space and limiting WAL retention in the isolated cluster, the serial retry passed all 1,491 tests in 892.039 seconds, including the migration and rollback coverage. The test process used MD5 test hashing, `jit=off`, `enable_nestloop=off` and `statement_timeout=120000`. No test assertions or production settings were weakened.
+- Authenticated Chrome captured 54 baseline PNGs, 30 enhanced workflow PNGs, 24 native-path PNGs and six drawer calendar PNGs at 1440, 1280, 1024, 768, 390 and 320 CSS pixels. Evidence is in the task visualization directory under `screenshots/before`, `screenshots/date`, `screenshots/date-native`, and `screenshots/drawer-date`. Normal and invalid booking-period edits, closed and open history, the top-layer calendar, and focus are included.
+- Chrome verified an existing time with seconds, direct month/year selection, leap day, min/max dates, multiple controls, keyboard selection, invalid schedule redisplay, and the two successive Escape and focus-return operations in the booking drawer. With CampusDorm scripts blocked, a leap-day period submitted successfully and appeared as Upcoming. The Asia/Shanghai wall times `2028-02-29 14:31:43` and `2028-03-01 08:55:10` persisted as the expected UTC instants `2028-02-29 06:31:43` and `2028-03-01 00:55:10`.
+- The directory replay verified the global administrator's building and floor selectors, the staff view without a building selector, the room-context Bed link, and both map/table destinations. It captured 42 PNGs under `screenshots/directories`, including student/staff dashboards, booking discovery and allocation. Chrome also verified automatic room results after calendar selection and the conditional Clear filters action.
+- The D9 planner finding is carried into P13.3 with the affected roster tests, ordinary planner symptoms, test-only settings and follow-up query-plan work. [Production-readiness roadmap](PHASE_13_PRODUCTION_READINESS.md)
+
+The local evidence root is `C:/Users/abrah/.codex/visualizations/2026/12/16/01a27ee4-c1c6-70f3-9708-f1722723ca93/`. The `screenshots` subdirectories contain the captures and width measurements. The focused and integrated console logs are stored at the evidence root.
+
+### Accessibility review
+
+Browser keyboard checks covered the date grid, selected and unavailable days, and focus return. Screen-reader testing was not performed. Full assistive-technology, touch-device, zoom and alternative browser-engine verification remain open.
+
+## Traceability and Git handoff
+
+The [requirements matrix](PRODUCT_REQUIREMENTS_TRACEABILITY.md) records 31 requirements. Four are technically verified, 21 await visual acceptance, three remain partial, one remains unverified, one requires a policy decision and one is deferred. Open items include an independent period switch, saved-password reproduction, system-wide density and terminology, broader encoding replay, and integrated visual and accessibility approval. The project-independent frontend design guide follows integrated design acceptance.
+
+The calendar changes (`786975e`, `6199ad0`) are in `templates/base.html`, `templates/includes/workspace_date.html`, `static/css/date-picker.css` and `static/js/date-picker.js`. The companion change (`00a5823`) covers shared component and workspace CSS, accommodation directory view/template/tests, and native disclosures and visible labels in Accounts, Assignments, Bookings and Profiles templates. The booking filter commit (`5c94eac`) changes the room-search template and the existing booking summary script. The matrix, roadmap and this report record the evidence.
+
+The final working tree contains only the owner's original landing-page edit, six pre-existing untracked documents and `profile_test_results.txt`. All database and browser work used disposable fictional data. The configured database and `.env` were preserved. No commits were pushed.
