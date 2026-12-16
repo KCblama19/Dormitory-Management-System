@@ -44,6 +44,29 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-029 | Provide native disclosures with compact right-aligned chevrons | D9.5, shared disclosure styles and information templates | Visual pending | Django template regression | D9.5 booking history replay | Review every disclosure type and screen-reader behavior |
 | CD-030 | Keep import mapping understandable and hide advanced options until needed | D8 and D9.5, import mapping, recognized matches and configuration | Visual pending | D8 import validation and reference matching suite | D8 import and D9.5 configuration baseline | Integrated review pending |
 | CD-031 | Deliver a reusable, project-independent frontend design guide | Post-integrated design acceptance | Deferred | — | — | Deliver once integrated design acceptance establishes the approved patterns |
-| CD-032 | Keep canonical accommodation details child-first with a compact summary, configuration and glance panel | D9.6, contextual detail workspace and compact Bed | Visual pending | Canonical detail, empty state and summary regression | Authenticated Chrome desktop and responsive captures in D9.6 report | Owner visual approval and screen-reader verification pending |
+| CD-032 | Keep canonical accommodation details child-first with a compact summary, configuration and glance panel | D9.6, contextual detail workspace and compact Bed | Verified | Canonical detail, empty state and summary regression | Authenticated Chrome desktop and responsive captures in D9.6 report | Owner visually approved D9.6. Screen-reader verification remains open |
 | CD-033 | Keep contextual inventory and related records within actor and parent scope | D9.6, scoped inventory, assignments, history and allocations | Verified by regression | Same-name scope isolation, bounded table queries, denied action and identity protection tests | Related sections and floor Map/Table evidence in D9.6 report | See D9.6 report for browser verification limits |
 | CD-034 | Distinguish physical capacity, effective configuration and bed commitments in canonical details | D9.6, physical capacity and state presentation | Verified by regression | Retired position, zero denominator, maintenance, restriction, inheritance and commitment tests | Bed state and restriction examples in D9.6 report | Owner review pending |
+
+## D10 functional reconciliation
+
+The classifications below apply to the current product requirements and the completed checks documented in the [integrated acceptance report](UAT_D10_INTEGRATED_PRODUCT_ACCEPTANCE.md). Individual D1–D9.6 rows above retain their checkpoint-specific evidence.
+
+| Requirement | D10 disposition | Evidence and remaining acceptance |
+| --- | --- | --- |
+| Hierarchy, inherited configuration, generation and reconfiguration, conditions, capacity and occupancy | Implemented and verified | Accommodation hierarchy and inventory regression, scoped detail and Map/Table visits. |
+| Canonical child-first details and scoped related records | Implemented and verified | CD-032 through CD-034, D9.6 owner visual approval and D10 representative pages. Assistive-technology acceptance remains a separate requirement. |
+| Individual and bulk provisioning, campus-scoped reference matching and import confirmation | Implemented and verified | Profile provisioning, placement, import and references suites. Browser audit covers configured representative surfaces. |
+| Claim, authentication, password replacement and invalidation | Implemented and verified | Accounts and profile claim regressions and redirect replay. Saved-password behavior has its own requirement below. |
+| Campus and building authorization, independent of enrollment | Implemented and verified | A5 tests and the fresh provisioning-to-checkout workflow. New booking periods retain classification. |
+| Exact solo/group booking, consent, periods, holds and decisions | Implemented and verified | Booking queue, signed reviews, cross-scope and contention regressions. |
+| Automatic, Recommended and Manual administrative allocation | Implemented and verified | Exact mappings, role checks, stale review, rollback and concurrency regressions. |
+| Check-in, campus grace, expiration, cancellation and checkout | Implemented and verified | Campus-local bounds, physical state and commitment history assertions. |
+| Individual, batch and roommate transfers | Implemented and verified | Exact destination, scope, consent, atomic reservation, cancellation and physical completion regressions. |
+| End-to-end frontend workflows, responsive layouts and native paths | Implemented but not fully verified | Representative six-width and no-script evidence. Remaining interactive state, touch and alternative-engine coverage is in D10. |
+| System-wide density, terminology and encoding (CD-024–026) | Partially implemented | Representative narrow and bilingual fixture coverage. The full copy, long-value and export audit remains open. |
+| Screen-reader operation, browser zoom and saved-password autofill (CD-027) | Implemented but not fully verified | Automated accessibility and session evidence. Manual assistive-technology and saved-profile browser assessment remain open. |
+| Full Chinese interface | Missing | English interface and Unicode data presentation are present. The shell advertises language switching as unavailable. |
+| Independent booking-period switch (CD-017) | Requires owner policy decision | Define what happens to active requests and holds. |
+| Project-independent frontend guide (CD-031) | Intentionally deferred | Follows integrated design acceptance. |
+| Ordinary-planner allocation performance | Intentionally deferred | Tracked under P13.3 with the affected paths and local diagnostic planner settings. |

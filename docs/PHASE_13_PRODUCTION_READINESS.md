@@ -11,6 +11,12 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | P13.5 Deployment and disaster recovery | Rehearse release, schema upgrade, rollback and restoration with approved recovery objectives and documented operator roles. | Verify backup restore, secret rotation and rollback runbooks on a separate environment. |
 | P13.6 Release acceptance | Review prior gates, resolve release blockers, and obtain owner sign-off against the deployed release candidate. | Production readiness decision. |
 
+## D10 integrated stabilization
+
+D10 completed the local product and stabilization checkpoint. The corrected checkout passed 1,496 PostgreSQL tests and all 40 focused tests. The browser acceptance covered representative pages at six widths, exact reservation persistence and focused keyboard and axe replays. P13.2 remains open for spoken screen-reader verification, broader browser and zoom coverage, saved-password reproduction and the approved deployment asset path. Production release remains gated on Phase 13 evidence and owner review. [D10 acceptance report](UAT_D10_INTEGRATED_PRODUCT_ACCEPTANCE.md)
+
+P13.3 is the next implementation checkpoint. The D10 regression retained the isolated diagnostic planner settings recorded below.
+
 ## P13.2 handoff from V10-R
 
 - Verify external icons and Bootstrap JavaScript, including keyboard operation of dependent components. Complete responsive, contrast, manual keyboard, automated accessibility and screen-reader coverage.
