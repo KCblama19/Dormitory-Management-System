@@ -88,13 +88,17 @@ def transfer_destination_beds(actor, source, day=None):
     )
 
 
-def assignments_visible_to(actor):
-    """Return the Assignments this actor may find through the web views."""
-    assignments = Assignment.objects.select_related(
+def assignments_with_hierarchy():
+    return Assignment.objects.select_related(
         "student",
         "bed__room__floor__building__campus__university",
         "allocation_member__allocation_request",
     )
+
+
+def assignments_visible_to(actor):
+    """Return the Assignments this actor may find through the web views."""
+    assignments = assignments_with_hierarchy()
 
     if AssignmentPolicy.is_global_admin(actor):
         return assignments

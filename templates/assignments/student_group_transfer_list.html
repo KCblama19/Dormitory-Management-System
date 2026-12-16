@@ -1,0 +1,36 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Group transfers{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "assignments:assignment-list" as accommodation_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="My accommodation" parent_url=accommodation_url current_label="Group transfers" only %}
+{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <h1 class="dms-page-title">Group transfers</h1>
+    <a class="btn btn-outline-primary" href="{% url 'bookings:student_roommate_group_list' %}">Manage roommate groups</a>
+</header>
+<section class="dms-panel dms-form-section mb-3" aria-labelledby="transfer-invitations">
+    <h2 class="h5" id="transfer-invitations">Your invitations and requests</h2>
+    {% if batches %}
+        <ul class="list-group list-group-flush">
+            {% for batch in batches %}
+                <li class="list-group-item px-0">
+                    <a href="{% url 'assignments:student-group-transfer-detail' batch.pk %}">{{ batch.roommate_group.name }}</a>
+                    <span class="d-block text-muted">{{ batch.move_date }} · {{ batch.get_status_display }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}<p class="text-muted mb-0">You have no group transfer invitations or requests.</p>{% endif %}
+</section>
+<section class="dms-panel dms-form-section" aria-labelledby="organize-transfer">
+    <h2 class="h5" id="organize-transfer">Start with a group you organize</h2>
+    {% if groups %}
+        <ul class="list-group list-group-flush">
+            {% for group in groups %}
+                <li class="list-group-item px-0"><a href="{% url 'assignments:student-group-transfer-new' group.pk %}">{{ group.name }}</a></li>
+            {% endfor %}
+        </ul>
+    {% else %}<p class="text-muted mb-0">Create a roommate group to plan a move with your roommates.</p>{% endif %}
+</section>
+{% endblock %}

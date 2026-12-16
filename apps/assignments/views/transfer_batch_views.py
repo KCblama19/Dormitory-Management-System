@@ -46,8 +46,11 @@ class TransferBatchScheduleForm(OperationForm):
         buildings = Building.objects.filter(is_active=True, campus__is_active=True,
                                              campus__university__is_active=True).select_related("campus")
         if not TransferPolicy.is_global_admin(actor):
-            buildings = buildings.filter(pk=TransferPolicy.managed_building(actor).pk)
+            building = TransferPolicy.managed_building(actor)
+            buildings = buildings.filter(pk=building.pk) if building else buildings.none()
             del self.fields["authorize_placement"], self.fields["placement_academic_year"]
+            if building is None:
+                self.fields["destination_building"].widget = forms.HiddenInput()
         self.fields["destination_building"].queryset = buildings
 
 
@@ -71,9 +74,25 @@ class TransferBatchBedsForm(OperationForm):
         return values
 
 
-def suggest_beds(sources, inventory):
+def suggest_beds(sources, inventory, *, same_room=False):
     """Find distinct beds while keeping proposed roommates compatible."""
     beds_by_source = {source.pk: list(inventory[source.pk]) for source in sources}
+    if same_room:
+        shared_rooms = set.intersection(*[
+            {bed.room_id for bed in beds} for beds in beds_by_source.values()
+        ])
+        for room_id in sorted(shared_rooms):
+            suggestion = _distinct_beds(sources, {
+                source_id: [bed for bed in beds if bed.room_id == room_id]
+                for source_id, beds in beds_by_source.items()
+            })
+            if suggestion:
+                return suggestion
+        return {}
+    return _distinct_beds(sources, beds_by_source)
+
+
+def _distinct_beds(sources, beds_by_source):
     genders = {source.pk: source.student.gender.code for source in sources}
     owners = {}
     choices = {}
@@ -104,17 +123,23 @@ def suggest_beds(sources, inventory):
 class TransferBatchAccessMixin(LoginRequiredMixin):
     login_url = "accounts:login"
 
+    def can_access(self):
+        return TransferPolicy.can_start_bulk_transfer(self.request.user)
+
     def dispatch(self, request, *args, **kwargs):
-        if request.user.is_authenticated and not TransferPolicy.can_start_bulk_transfer(request.user):
+        if request.user.is_authenticated and not self.can_access():
             raise PermissionDenied("You do not have access to administrative transfers.")
         return super().dispatch(request, *args, **kwargs)
 
     def visible_batches(self):
-        batches = TransferBatch.objects.all()
+        transfers = TransferRequest.objects.filter(batch_id=OuterRef("pk"))
+        batches = TransferBatch.objects.filter(
+            Q(status__in=[TransferBatch.Status.PENDING, TransferBatch.Status.APPROVED, TransferBatch.Status.REJECTED])
+            | Q(Exists(transfers), status=TransferBatch.Status.CONSENT_CLOSED),
+        )
         if TransferPolicy.is_global_admin(self.request.user):
             return batches
         building = TransferPolicy.managed_building(self.request.user)
-        transfers = TransferRequest.objects.filter(batch_id=OuterRef("pk"))
         outside = transfers.exclude(
             source_assignment__bed__room__floor__building=building,
             destination_bed__room__floor__building=building,
@@ -126,6 +151,12 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
     template_name = "assignments/transfer_batch_form.html"
     form_class = TransferBatchScheduleForm
     review_salt = "assignments.bulk-transfer-review"
+    operation_title = "New bulk transfer"
+    kind = TransferBatch.Kind.BULK
+    service = TransferBatchService
+    detail_route = "assignments:transfer-batch-detail"
+    workflow_labels = ("Students", "Destination", "Review")
+    student_group = False
     filter_fields = (
         ("source_building", "Building", "bed__room__floor__building_id",
          ("bed__room__floor__building__campus__name", "bed__room__floor__building__name"), "{} · {}"),
@@ -139,9 +170,15 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "actor": self.request.user}
 
+    def source_assignments(self):
+        return assignments_visible_to(self.request.user)
+
+    def operation_scope(self):
+        return {}
+
     @cached_property
     def eligible(self):
-        return assignments_visible_to(self.request.user).filter(
+        return self.source_assignments().filter(
             status=Assignment.Status.CHECKED_IN,
             student__admission_status="ACCEPTED", student__eligibility_status="ELIGIBLE",
             student__user__is_active=True, student__user__accountStatus="ACTIVE",
@@ -202,7 +239,7 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
     def render(self, form, *, step=1, sources=(), **context):
         steps = [
             {"label": label, "state": "completed" if index < step else "current" if index == step else "upcoming"}
-            for index, label in enumerate(("Students", "Destination", "Review"), start=1)
+            for index, label in enumerate(self.workflow_labels, start=1)
         ]
         filters, candidates = self.roster_filters
         page = None
@@ -212,7 +249,9 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
             )
         return self.render_to_response(self.get_context_data(
             form=form, current_step=step, steps=steps, sources=sources,
-            filters=filters, page=page, q=self.search, **context,
+            filters=filters, page=page, q=self.search, operation_title=self.operation_title,
+            student_group=self.student_group, roommate_move=self.kind == TransferBatch.Kind.GROUP,
+            **context,
         ))
 
     def get(self, request, *args, **kwargs):
@@ -245,7 +284,7 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
         fingerprint = [
             str(request.user.pk), sorted(str(source.pk) for source in sources),
             schedule["move_date"].isoformat(), schedule["reason"], schedule["authorize_placement"],
-            year.pk if year else None, values["method"],
+            year.pk if year else None, values["method"], self.kind, self.operation_scope(),
         ]
         if action == "confirm":
             return self.confirm(form, fingerprint, schedule)
@@ -256,7 +295,7 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
             form.add_error("method", "Choose Recommended to request a suggested mapping.")
             return self.destination_step(form, sources, inventory)
         if action == "recommend" or action == "review" and method == TransferBatch.Method.AUTOMATIC:
-            beds = suggest_beds(sources, inventory)
+            beds = suggest_beds(sources, inventory, same_room=self.kind == TransferBatch.Kind.GROUP)
             if not beds:
                 form.add_error(None, "No compatible set of available destination beds was found. Change the destination filter or choose beds manually.")
                 return self.destination_step(form, sources, inventory)
@@ -272,7 +311,8 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
 
         selection = {source_id: bed.pk for source_id, bed in beds.items()}
         return self.run_service(
-            TransferBatchService.review, form, actor=request.user, selection=selection, **schedule,
+            self.service.review, form, actor=request.user, selection=selection, kind=self.kind,
+            **self.operation_scope(), **schedule,
             on_success=lambda plans: self.show_review(form, sources, beds, fingerprint, plans),
         )
 
@@ -318,11 +358,18 @@ class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormVie
             form.add_error(None, "The roster or schedule changed or the review expired. Review the batch again.")
             return self.form_invalid(form)
         return self.run_service(
-            TransferBatchService.submit, form, actor=self.request.user,
+            self.service.submit, form, actor=self.request.user, kind=self.kind,
             selection={UUID(pk): bed_id for pk, bed_id in mapping.items()},
             method=form.cleaned_data["method"], reviewed_plans=plans, authorize=authorized,
-            on_success=lambda batch: redirect("assignments:transfer-batch-detail", batch.pk), **schedule,
+            on_success=lambda batch: redirect(self.detail_route, batch.pk),
+            **self.operation_scope(), **schedule,
         )
+
+
+class AdministrativeGroupTransferCreateView(TransferBatchCreateView):
+    operation_title = "New roommate group transfer"
+    kind = TransferBatch.Kind.GROUP
+    workflow_labels = ("Group", "Accommodation", "Review")
 
 
 class TransferBatchListView(TransferBatchAccessMixin, ListView):

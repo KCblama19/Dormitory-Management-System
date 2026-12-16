@@ -1,5 +1,8 @@
 {% load housing_labels %}
-<h2 class="h5">Students and schedule</h2>
+<h2 class="h5">{% if roommate_move %}Participants and schedule{% else %}Students and schedule{% endif %}</h2>
+{% if student_group %}
+    <p>Select your current stay and the eligible roommates you want to move with.</p>
+{% endif %}
 {{ form.method.as_hidden }}{{ form.destination_building.as_hidden }}
 <div class="dms-form-grid">
     {% include "includes/form_field.html" with field=form.move_date only %}
@@ -45,7 +48,7 @@
                 <span><strong>{{ source.student|housing_student }}</strong><br><small>{{ source.bed|housing_bed }}</small></span>
             </label>
         {% empty %}
-            <p class="text-muted">No eligible occupants match these filters.</p>
+            <p class="text-muted">{% if student_group %}No eligible checked-in roommates match this search in your building.{% else %}No eligible occupants match these filters.{% endif %}</p>
         {% endfor %}
         {% if page.paginator.count %}
             <input type="hidden" name="current_page" value="{{ page.number }}">

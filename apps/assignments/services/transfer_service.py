@@ -568,7 +568,12 @@ class TransferService:
         if transfer.status not in TransferRequest.OPEN_STATUSES:
             raise ConflictError("Only an open transfer can be cancelled.")
         TransferService._require_individual_decision(transfer)
+        return TransferService._cancel_locked(
+            actor=actor, transfer=transfer, source=source, destination=destination, reason=reason,
+        )
 
+    @staticmethod
+    def _cancel_locked(*, actor, transfer, source, destination, reason):
         # Preserve the student's reason when staff processes their request.
         if transfer.cancellation_requested_at is not None:
             reason = transfer.cancellation_reason

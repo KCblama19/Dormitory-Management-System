@@ -9,8 +9,11 @@
 {% block content %}
 <header class="dms-page-header">
     <div>
-        <h1 class="dms-page-title">Transfer batch</h1>
+        <h1 class="dms-page-title">{{ batch.get_kind_display }}</h1>
         <p class="dms-page-description">{{ batch.get_status_display }} · {{ moved }} of {{ transfers|length }} transferred</p>
+        {% if batch.roommate_group %}
+            <p class="dms-page-description">{{ batch.roommate_group.name }} · {% if batch.status == "CONSENT_CLOSED" %}Roommate withdrew before approval{% else %}Unanimous participant consent recorded{% endif %}</p>
+        {% endif %}
     </div>
 </header>
 <section class="dms-panel dms-form-section mb-3">

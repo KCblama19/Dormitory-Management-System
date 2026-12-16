@@ -8,7 +8,10 @@
 {% block content %}
 <header class="dms-page-header">
     <h1 class="dms-page-title">Transfer batches</h1>
-    <a class="btn btn-primary" href="{% url 'assignments:transfer-batch-new' %}">New bulk transfer</a>
+    <div class="dms-page-actions">
+        <a class="btn btn-outline-primary" href="{% url 'assignments:admin-group-transfer-new' %}">New roommate group transfer</a>
+        <a class="btn btn-primary" href="{% url 'assignments:transfer-batch-new' %}">New bulk transfer</a>
+    </div>
 </header>
 <section class="dms-panel">
     <div class="table-responsive" tabindex="0" role="region" aria-label="Transfer batches">
@@ -17,7 +20,7 @@
             <tbody>
                 {% for batch in batches %}
                     <tr>
-                        <th scope="row"><a class="text-break" href="{% url 'assignments:transfer-batch-detail' batch.pk %}">{{ batch.reason|truncatechars:110 }}</a></th>
+                        <th scope="row"><a class="text-break" href="{% url 'assignments:transfer-batch-detail' batch.pk %}">{{ batch.reason|truncatechars:110 }}</a><br><small class="text-muted">{{ batch.get_kind_display }}</small></th>
                         <td>{{ batch.move_date }}</td><td>{{ batch.get_status_display }}</td><td>{{ batch.moved }} of {{ batch.count }} transferred</td>
                     </tr>
                 {% empty %}
