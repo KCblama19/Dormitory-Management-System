@@ -1,0 +1,81 @@
+.dms-date-field {
+    display: block;
+    position: relative;
+    min-width: 0;
+}
+
+.dms-date-field > input {
+    width: 100%;
+    padding-inline-end: calc(var(--dms-control-height) + 4px);
+}
+
+.dms-date-field > input::-webkit-calendar-picker-indicator { display: none; }
+
+.dms-date-trigger,
+.dms-date-popup button {
+    border: 1px solid transparent;
+    border-radius: var(--dms-radius-md);
+    background: transparent;
+    color: var(--dms-text);
+}
+
+.dms-date-trigger {
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-end: 2px;
+    width: calc(var(--dms-control-height) - 4px);
+    color: var(--dms-primary);
+}
+
+.dms-date-popup {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: min(19rem, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: var(--dms-space-3);
+    border: 1px solid var(--dms-border);
+    border-radius: var(--dms-radius-lg);
+    background: var(--dms-surface);
+    color: var(--dms-text);
+    box-shadow: var(--dms-shadow-lg);
+    font-size: var(--dms-text-sm);
+}
+
+.dms-date-navigation {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) 4.5rem 32px;
+    gap: var(--dms-space-1);
+    margin-block-end: var(--dms-space-2);
+}
+
+.dms-date-popup :is(select, input) {
+    min-width: 0;
+    min-height: 32px;
+    padding-inline: var(--dms-space-1);
+    border: 1px solid var(--dms-control-border);
+    border-radius: var(--dms-radius-md);
+    background: var(--dms-surface);
+    color: var(--dms-text);
+}
+
+.dms-date-popup table { width: 100%; table-layout: fixed; text-align: center; }
+.dms-date-popup th { color: var(--dms-text-muted); font-weight: var(--dms-weight-medium); }
+.dms-date-popup td { padding: 1px; }
+.dms-date-popup td button { width: 100%; min-height: 34px; font-variant-numeric: tabular-nums; }
+.dms-date-popup button:disabled { color: var(--dms-text-muted); opacity: .58; cursor: not-allowed; }
+.dms-date-popup [aria-current="date"] { border-color: var(--dms-primary); font-weight: var(--dms-weight-semibold); }
+.dms-date-trigger:hover,
+.dms-date-popup button:not(:disabled):hover { background: var(--dms-primary-soft); }
+.dms-date-popup [aria-selected="true"] button:not(:disabled) {
+    background: var(--dms-primary);
+    color: var(--dms-surface);
+}
+
+.dms-date-popup > label {
+    display: flex;
+    align-items: center;
+    gap: var(--dms-space-2);
+    margin-block-start: var(--dms-space-2);
+}

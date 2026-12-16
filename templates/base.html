@@ -48,6 +48,8 @@
     >
 
     {# Each layout load its own structural styles. #}
+    <link rel="stylesheet" href="{% static 'css/date-picker.css' %}">
+
     {% block layout_css %}{% endblock %}
 
     {# Individual pages may load additional styles when needed. #}
@@ -96,6 +98,7 @@
     {% endblock %}
 
     <script src="{% static 'js/timezone-picker.js' %}" defer></script>
+    <script src="{% static 'js/date-picker.js' %}" defer></script>
     <script src="{% static 'js/form-feedback.js' %}" defer></script>
 
     {% comment %}
