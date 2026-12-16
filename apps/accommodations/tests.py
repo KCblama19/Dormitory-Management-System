@@ -414,6 +414,17 @@ class HierarchyTests(TestCase):
         self.assertFalse(response.context["children"]["page"])
         self.assertEqual(self.client.get(accommodation_url("floor-detail", self.other_floor)).status_code, 404)
 
+        directory = self.client.get(accommodation_url("bed-list"), {
+            "room": self.room.pk, "q": "2", "status": Bed.Status.MAINTENANCE,
+        })
+        for key, view in (("inventory_url", "grid"), ("inventory_table_url", "table")):
+            with self.subTest(view=view):
+                inventory = self.client.get(directory.context[key]).context["children"]
+                self.assertEqual(inventory["view"], view)
+                room = inventory["page"][0]
+                self.assertEqual(room.pk, self.room.pk)
+                self.assertEqual([bed.position for bed in room.inventory_beds], [2])
+
     def test_location_filters_disambiguate_duplicate_buildings_and_preserve_ids(self):
         self.client.force_login(self.admin)
         harbor = Campus.objects.create(

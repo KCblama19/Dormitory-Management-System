@@ -49,8 +49,8 @@
             </dl>
         {% endwith %}
         {% if current_enrollment %}
-            <details class="mt-3">
-                <summary class="fw-semibold">Current enrollment details</summary>
+            <details class="dms-disclosure mt-3">
+                <summary>Current enrollment details</summary>
                 <dl class="row g-3 my-2">
                     {% include "includes/detail_field.html" with label="Program type" value=current_enrollment.program.get_program_type_display only %}
                     {% include "includes/detail_field.html" with label="Instruction language" value=current_enrollment.program.get_instruction_language_display only %}

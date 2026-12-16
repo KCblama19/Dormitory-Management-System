@@ -1916,8 +1916,8 @@ select.dms-select-native[hidden] { display: none !important; }
     min-height: 2.75rem;
     white-space: normal;
 }
-.dms-inventory-bed[data-booking-bed][aria-disabled="true"] {
-    cursor: default;
+.dms-inventory-bed[data-booking-bed]:is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
     opacity: .75;
 }
 #booking-stage { scroll-margin-top: calc(var(--dms-topbar-height) + 1rem); }
@@ -1926,3 +1926,28 @@ select.dms-select-native[hidden] { display: none !important; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .65rem .75rem;
 }
+.dms-disclosure > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dms-space-3);
+    padding: var(--dms-space-2) var(--dms-space-3);
+    min-height: var(--dms-control-height);
+    border-block-end: 1px solid transparent;
+    border-radius: var(--dms-radius-md);
+    background: var(--dms-surface-subtle);
+    font-weight: var(--dms-weight-semibold);
+    cursor: pointer;
+    list-style: none;
+}
+
+.dms-disclosure > summary::-webkit-details-marker { display: none; }
+.dms-disclosure > summary::after {
+    content: "";
+    flex: 0 0 1rem;
+    height: 1rem;
+    background: url("../icons/chevron-down.svg") center / contain no-repeat;
+}
+.dms-disclosure > summary:hover { background: var(--dms-primary-soft); }
+.dms-disclosure[open] > summary { border-block-end-color: var(--dms-border); }
+.dms-disclosure[open] > summary::after { transform: rotate(180deg); }

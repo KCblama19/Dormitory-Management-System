@@ -140,7 +140,7 @@
 
 </section>
 
-<details class="dms-form-section"{% if form.bio.errors or form.bio.value %} open{% endif %}>
+<details class="dms-disclosure dms-form-section"{% if form.bio.errors or form.bio.value %} open{% endif %}>
     <summary>Optional profile details</summary>
     <div class="dms-form-grid mt-3">
         {% include "includes/form_field.html" with field=form.bio full_width=True only %}

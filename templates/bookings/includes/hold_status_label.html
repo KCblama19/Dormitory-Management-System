@@ -1,0 +1,1 @@
+{% if not hold.closed_at %}Held{% elif hold.closure_reason == "CONSUMED" %}Reservation created{% else %}{{ hold.get_closure_reason_display }}{% endif %}

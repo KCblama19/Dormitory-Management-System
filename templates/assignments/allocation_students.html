@@ -70,7 +70,7 @@
         </section>
     </div>
     <div class="mt-3">{% include "includes/form_field.html" with field=form.allow_partial only %}</div>
-    <details class="mt-3" {% if form.notes.errors or form.grace_period_days.errors or form.preferred_floor.errors or form.floor_preference.errors or form.preferred_capacity.errors %}open{% endif %}>
+    <details class="dms-disclosure mt-3" {% if form.notes.errors or form.grace_period_days.errors or form.preferred_floor.errors or form.floor_preference.errors or form.preferred_capacity.errors %}open{% endif %}>
         <summary>Notes, grace days and recommendation preferences</summary>
         <div class="dms-form-grid mt-2">
             {% include "includes/form_field.html" with field=form.grace_period_days only %}

@@ -31,8 +31,8 @@
             {% endfor %}
         </section>
         {% if recognized %}
-            <details class="dms-panel dms-form-section p-3 p-md-4 mb-3">
-                <summary class="fw-semibold">Recognized matches ({{ recognized_count }})</summary>
+            <details class="dms-disclosure dms-panel dms-form-section p-3 p-md-4 mb-3">
+                <summary>Recognized matches ({{ recognized_count }})</summary>
                 <dl class="my-3">
                     {% for pair, count in recognized %}
                         <dt class="text-break">{{ pair.0 }}</dt>

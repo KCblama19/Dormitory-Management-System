@@ -10,8 +10,8 @@
                 {% if forloop.first %}
                     <h3 class="dms-page-eyebrow px-3 pt-3 mb-1">{{ group.title }}</h3>
                 {% else %}
-                    <details>
-                    <summary class="p-3 fw-semibold">{{ group.title }}</summary>
+                    <details class="dms-disclosure">
+                    <summary>{{ group.title }}</summary>
                 {% endif %}
                 <ul class="list-group list-group-flush">
                     {% for extension in group.extensions %}

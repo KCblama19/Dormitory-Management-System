@@ -76,8 +76,8 @@
     {% include "assignments/lifecycle_history.html" %}
 
     {% if not drawer_preview %}
-    <details class="dms-panel mb-4">
-        <summary class="p-3 fw-semibold">Recorded dates and decisions</summary>
+    <details class="dms-disclosure dms-panel mb-4">
+        <summary>Recorded dates and decisions</summary>
         <dl class="row g-3 p-3 mb-0">
             {% include "includes/detail_field.html" with label="Reserved at" value=assignment.reserved_at|timezone:campus.timezone only %}
             {% include "includes/detail_field.html" with label="Campus timezone" value=campus.timezone|timezone_offset only %}

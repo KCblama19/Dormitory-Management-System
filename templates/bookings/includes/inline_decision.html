@@ -1,5 +1,5 @@
-<details class="dms-panel dms-form-section mb-2" {% if approval or form.is_bound %}open{% endif %}>
-    <summary class="fw-semibold">{% if approval %}Reservation schedule{% else %}Reject booking{% endif %}</summary>
+<details class="dms-disclosure dms-panel dms-form-section mb-2" {% if approval or form.is_bound %}open{% endif %}>
+    <summary>{% if approval %}Reservation schedule{% else %}Reject booking{% endif %}</summary>
     {% if approval and participants %}
         <ul class="booking-roster mt-2 mb-2" aria-label="Current holds">
             {% for participant in participants %}

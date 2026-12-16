@@ -107,8 +107,8 @@
             </table>
         </div>
     </section>
-    <details class="dms-panel dms-form-section mt-3">
-        <summary class="fw-semibold">Request history and notes</summary>
+    <details class="dms-disclosure dms-panel dms-form-section mt-3">
+        <summary>Request history and notes</summary>
         <dl class="row g-3 mt-1 mb-0">
             {% include "includes/detail_field.html" with label="Request ID" value=allocation_request.pk only %}
             {% include "includes/detail_field.html" with label="Source" value=allocation_request.get_source_display only %}

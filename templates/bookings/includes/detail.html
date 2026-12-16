@@ -21,7 +21,7 @@
                             <dt class="small text-muted fw-normal mb-1">{% if participant.selected_bed %}Bed hold{% else %}Legacy bed hold{% endif %}</dt>
                             <dd class="fw-medium text-break mb-0">
                                 {% for hold in participant.holds.all %}
-                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}{% if not forloop.last %}<br>{% endif %}
+                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% include "bookings/includes/hold_status_label.html" with hold=hold only %}{% if not forloop.last %}<br>{% endif %}
                                 {% endfor %}
                             </dd>
                         </div>
@@ -62,7 +62,7 @@
                             <td>{% if participant.selected_bed %}Bed {{ participant.selected_bed.position }}{% else %}Legacy · No selection{% endif %}</td>
                             <td>
                                 {% for hold in participant.holds.all %}
-                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}
+                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% include "bookings/includes/hold_status_label.html" with hold=hold only %}
                                     {% if not forloop.last %}<br>{% endif %}
                                 {% empty %}
                                     No hold

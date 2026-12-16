@@ -46,7 +46,7 @@
                 {% else %}
                     {% include "includes/form_field.html" with field=form.period_id only %}
                     {% include "bookings/includes/exact_bed_picker.html" %}
-                    <details class="mt-3">
+                    <details class="dms-disclosure mt-3">
                         <summary>Change accommodation search</summary>
                         <p class="small mt-2">Changing the check-in date, group, building or room clears the current bed selection. Changing the period requires reviewing the selection again.</p>
                         <a href="{% querystring selection room_id=None page=page_obj.number %}">Return to room search</a>

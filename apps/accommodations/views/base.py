@@ -257,16 +257,17 @@ class DirectoryView(HierarchyView):
                 reverse("university:university-list") if self.parent_model is University
                 else reverse(f"accommodation:{self.parent_field}-detail", args=[parent.pk])
             )
-        inventory_url = None
+        inventory_url = inventory_table_url = None
         if self.model in {Room, Bed}:
             values = filters.cleaned_data
-            floor = parent.floor if isinstance(parent, Room) else values.get("floor")
+            room = values.get("room")
+            floor = room.floor if room else values.get("floor")
             if floor:
                 query = {"view": "grid"}
                 if values.get("q"):
                     query.update(q=values["q"], match=self.route)
-                if isinstance(parent, Room):
-                    query["room"] = parent.pk
+                if room:
+                    query["room"] = room.pk
                 if self.model is Bed:
                     query.update({
                         key: value for key, value in (
@@ -275,6 +276,9 @@ class DirectoryView(HierarchyView):
                         ) if value
                     })
                 inventory_url = reverse("accommodation:floor-detail", args=[floor.pk], query=query)
+                inventory_table_url = reverse(
+                    "accommodation:floor-detail", args=[floor.pk], query={**query, "view": "table"},
+                )
             else:
                 building = values.get("building")
                 inventory_url = reverse(
@@ -287,6 +291,7 @@ class DirectoryView(HierarchyView):
             "parent": parent, "parent_url": parent_url, "parent_label": parent_label,
             "can_view_campuses": Policy.can_view_campuses(actor),
             "inventory_url": inventory_url,
+            "inventory_table_url": inventory_table_url,
             "filtered": any(request.GET.get(name) for name in fields),
         })
 

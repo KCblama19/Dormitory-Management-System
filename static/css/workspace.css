@@ -274,14 +274,6 @@
     background-color: var(--dms-surface-subtle);
     text-decoration: underline;
 }
-.dms-dashboard-account > summary {
-    display: list-item;
-    cursor: pointer;
-    border-bottom: 0;
-}
-.dms-dashboard-account > summary h2 {
-    display: inline;
-}
 .dms-dashboard-utilization meter {
     display: block;
     width: 100%;

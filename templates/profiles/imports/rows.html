@@ -44,7 +44,7 @@
                                 {% endfor %}
                             {% endfor %}
                             {% if row.display_values or row.plan_data or row.warnings %}
-                                <details>
+                                <details class="dms-disclosure">
                                     <summary>Review details</summary>
                                     {% for warning in row.warnings %}
                                         <p class="text-muted mt-2 mb-1">{{ warning }}</p>
