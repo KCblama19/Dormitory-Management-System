@@ -93,6 +93,16 @@ def _require_operational_building(university, campus, building):
         raise ConflictError("The requested building is not operational.")
 
 
+def effective_grace_period(campus, override, *, reviewed_default=None):
+    """Resolve the policy under the campus lock when creating a commitment."""
+    if override is not None:
+        return override
+    current = campus.default_check_in_grace_period_days
+    if reviewed_default is not None and current != reviewed_default:
+        raise ConflictError("The campus default grace period changed. Review the schedule again.")
+    return current
+
+
 def _validate_dates(
     *,
     expected_check_in,
@@ -657,14 +667,17 @@ class AllocationService:
         now,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
     ) -> AllocationRequest:
         """Create exact reservations and record booking-origin provenance."""
         schedule = {
             "expected_check_in": booking.planned_check_in,
             "expected_check_out": expected_check_out,
             "check_in_deadline": check_in_deadline,
-            "grace_period_days": grace_period_days,
+            "grace_period_days": effective_grace_period(
+                campus, grace_period_days, reviewed_default=reviewed_default,
+            ),
         }
         _validate_dates(
             **schedule,
@@ -722,7 +735,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
     ) -> Assignment:
         """Reserve one compatible bed and return the student's Assignment."""
@@ -737,6 +751,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )[0]
 
     @staticmethod
@@ -748,7 +763,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
         allow_partial=False,
     ) -> list[Assignment]:
@@ -772,6 +788,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
     @staticmethod
@@ -791,7 +808,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
         allow_partial=False,
     ) -> AllocationRequest:
@@ -813,6 +831,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
     @staticmethod
@@ -822,6 +841,7 @@ class AllocationService:
             raise PermissionDenied("You do not have permission to start this allocation.")
         campus = building.campus
         _require_operational_building(campus.university, campus, building)
+        schedule["grace_period_days"] = effective_grace_period(campus, schedule["grace_period_days"])
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
         return _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial,
@@ -848,7 +868,7 @@ class AllocationService:
     @transaction.atomic
     def _start_allocation(
         *, actor, students, building, strategy, allow_partial, notes,
-        selected_beds_by_student=None, finalize_selection=False, **schedule,
+        selected_beds_by_student=None, finalize_selection=False, reviewed_default=None, **schedule,
     ):
         """Validate a new request and either save its proposal or reserve beds."""
         student_ids = _student_ids(students)
@@ -879,6 +899,9 @@ class AllocationService:
         if strategy == strategies.AUTOMATIC and selected_beds_by_student is not None:
             raise ValidationError("Automatic allocation selects beds for you.")
 
+        schedule["grace_period_days"] = effective_grace_period(
+            campus, schedule.get("grace_period_days"), reviewed_default=reviewed_default,
+        )
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
         students_by_gender = _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial

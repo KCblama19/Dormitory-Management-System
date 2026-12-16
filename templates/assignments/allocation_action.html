@@ -25,6 +25,7 @@
                 <dt>Expected arrival</dt><dd>{{ allocation_request.expected_check_in }}</dd>
                 <dt>Check in by</dt><dd>{{ allocation_request.check_in_deadline|default:"—" }}</dd>
                 <dt>Grace days</dt><dd>{{ allocation_request.grace_period_days }}</dd>
+                <dt>Last permitted check-in day</dt><dd>{{ allocation_request.last_check_in_date|date:"M j, Y" }}</dd>
                 <dt>Campus timezone</dt><dd>{{ allocation_request.building.campus.timezone|timezone_offset }}</dd>
             </dl>
         </aside>

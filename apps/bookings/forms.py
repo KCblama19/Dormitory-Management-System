@@ -85,6 +85,7 @@ class BookingApprovalForm(OperationForm):
     """Collect the reservation schedule during booking approval."""
 
     review_token = forms.CharField(widget=forms.HiddenInput)
+    schedule_review = forms.CharField(required=False, widget=forms.HiddenInput)
 
     check_in_deadline = forms.DateField(
         label="Check-in deadline",
@@ -99,17 +100,12 @@ class BookingApprovalForm(OperationForm):
         label="Grace period in days",
         min_value=0,
         required=False,
-        initial=0,
+        help_text="Leave blank to use the campus default. Enter 0 to allow no extra days.",
     )
     decision_notes = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
-
-    def clean_grace_period_days(self):
-        days = self.cleaned_data["grace_period_days"]
-        return 0 if days is None else days
-
 
 class BookingReasonForm(OperationForm):
     """Collect an optional reason for rejection or withdrawal."""

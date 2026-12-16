@@ -728,10 +728,16 @@ class ProfileImportWorkflowTests(TestCase):
                         start_date=previous_year.start_date, year_of_study=1,
                     )
 
-                self.assertEqual(source_client.post(allocation_url("allocation-new"), {
+                allocation_entry = allocation_url("allocation-new")
+                allocation_payload = {
                     "building_id": self.building.pk, "method": "AUTOMATIC", "students": [student.pk],
                     "expected_check_in": today, "check_in_deadline": today,
-                    "grace_period_days": 2, "action": "reserve",
+                    "grace_period_days": 2,
+                }
+                allocation_review = source_client.post(allocation_entry, {**allocation_payload, "action": "configure_method"})
+                self.assertEqual(source_client.post(allocation_entry, {
+                    **allocation_payload, "action": "confirm_reserve",
+                    "exact_review": allocation_review.context["review"]["exact_snapshot"],
                 }).status_code, 302)
                 allocated = Assignment.objects.get(student=student, status=Assignment.Status.RESERVED)
                 self.assertEqual(allocated.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")

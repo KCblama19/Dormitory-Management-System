@@ -30,7 +30,10 @@ class AllocationScheduleForm(StyledFormMixin, forms.Form):
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}),
     )
-    grace_period_days = forms.IntegerField(min_value=0, required=False)
+    grace_period_days = forms.IntegerField(
+        min_value=0, required=False,
+        help_text="Leave blank to use the campus default. Enter 0 to allow no extra days.",
+    )
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
     def __init__(self, *args, buildings, students=None, **kwargs):
@@ -39,11 +42,6 @@ class AllocationScheduleForm(StyledFormMixin, forms.Form):
         for key in ("student_id", "students"):
             if key in self.fields and students is not None:
                 self.fields[key].queryset = students
-
-    def clean_grace_period_days(self):
-        days = self.cleaned_data["grace_period_days"]
-        return 0 if days is None else days
-
 
 class AutomaticAllocationForm(AllocationScheduleForm):
     """Collect the student for an individual automatic allocation."""

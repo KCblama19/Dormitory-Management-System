@@ -50,6 +50,7 @@
             {% include "includes/detail_field.html" with label="Check in by" value=allocation_request.check_in_deadline only %}
             {% include "includes/detail_field.html" with label="Expected departure" value=allocation_request.expected_check_out only %}
             {% include "includes/detail_field.html" with label="Grace days" value=allocation_request.grace_period_days|stringformat:"d" only %}
+            {% include "includes/detail_field.html" with label="Last permitted check-in day" value=allocation_request.last_check_in_date|date:"M j, Y" only %}
             {% if allocation_request.request_type == "GROUP" %}
                 {% include "includes/detail_field.html" with label="Partial allocation agreed" value=allocation_request.allow_partial|yesno:"Granted,Not granted" only %}
             {% endif %}

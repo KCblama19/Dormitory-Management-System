@@ -19,7 +19,9 @@
             </div>
         {% endif %}
     </header>
-    {% include "includes/workflow_progress.html" %}
+    <div class="dms-workflow-layout dms-workspace-workflow">
+        {% include "includes/workflow_progress.html" %}
+        <div class="dms-workflow-stage">
 
     {% if selected_room %}
         <form method="post" action="#booking-stage" class="booking-layout" data-exact-booking id="booking-stage">
@@ -109,4 +111,6 @@
             {% include "bookings/includes/booking_summary.html" %}
         </div>
     {% endif %}
+        </div>
+    </div>
 {% endblock %}

@@ -3,6 +3,9 @@
         {% csrf_token %}
         <div class="dms-form-section">
             {% include "includes/form_errors.html" with form=form only %}
+            {% if form.review_token %}
+                {% include "bookings/includes/approval_schedule.html" %}
+            {% else %}
             {% for hidden in form.hidden_fields %}
                 {{ hidden }}
             {% endfor %}
@@ -15,10 +18,14 @@
                     {% endif %}
                 {% endfor %}
             </div>
+            {% endif %}
         </div>
         <div class="dms-form-actions">
             <a href="{{ back_url }}" class="btn btn-outline-secondary">Back</a>
-            <button type="submit" class="btn btn-{{ button_style|default:'primary' }}">{{ submit_label }}</button>
+            {% if schedule_review %}
+                <button type="submit" class="btn btn-outline-secondary" name="edit_schedule" value="1">Edit schedule</button>
+            {% endif %}
+            <button type="submit" class="btn btn-{{ button_style|default:'primary' }}">{% if form.review_token and not schedule_review %}Review schedule{% else %}{{ submit_label }}{% endif %}</button>
         </div>
     </form>
 </div>

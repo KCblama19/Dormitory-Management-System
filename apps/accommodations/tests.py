@@ -18,7 +18,7 @@ from apps.accommodations.services.campus_service import CampusService
 from apps.bookings.models.booking_models import (
     BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
 )
-from apps.core.exceptions import ConflictError, DomainError
+from apps.core.exceptions import ConflictError, DomainError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.student.models.student_models import Student
@@ -46,6 +46,31 @@ def make_hierarchy():
 
 
 class HierarchyTests(TestCase):
+    def test_campus_grace_default_requires_global_admin_and_accepts_zero(self):
+        campus = self.building.campus
+        other = Campus.objects.create(
+            university=campus.university, name="Second setting campus", code="SECOND",
+            country=campus.country, city="Test City", timezone=campus.timezone,
+            default_check_in_grace_period_days=2,
+        )
+        self.assertEqual(campus.default_check_in_grace_period_days, 0)
+        staff = User.objects.create_staff(date_of_birth=date(1990, 1, 1))
+        values = dict(
+            campus=campus, name=campus.name, code=campus.code,
+            address="Fictional campus road", city="Test City", country=campus.country,
+        )
+        with self.assertRaises(PermissionDenied):
+            CampusService.update_campus(actor=staff, default_check_in_grace_period_days=4, **values)
+        for invalid in (-1, 1.5, True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                CampusService.update_campus(actor=self.admin, default_check_in_grace_period_days=invalid, **values)
+        for days in (4, 0):
+            CampusService.update_campus(actor=self.admin, default_check_in_grace_period_days=days, **values)
+            campus.refresh_from_db()
+            self.assertEqual(campus.default_check_in_grace_period_days, days)
+        other.refresh_from_db()
+        self.assertEqual(other.default_check_in_grace_period_days, 2)
+
     @classmethod
     def setUpTestData(cls):
         cls.admin = User.objects.create_superuser(email="phase7-admin@example.test", password="TestFixturesOnly123!")

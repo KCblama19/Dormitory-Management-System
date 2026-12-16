@@ -15,15 +15,19 @@
         {% csrf_token %}
         <input type="hidden" name="queue_return" value="{{ request.POST.queue_return }}">
         {% include "includes/form_errors.html" with form=form only %}
-        {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
-        <div class="dms-form-grid">
-            {% for field in form.visible_fields %}
-                {% include "includes/form_field.html" with field=field only %}
-            {% endfor %}
-        </div>
         {% if approval %}
-            <button class="btn btn-primary mt-2" type="submit">Approve and reserve</button>
+            {% include "bookings/includes/approval_schedule.html" %}
+            {% if schedule_review %}
+                <button class="btn btn-outline-secondary mt-2" type="submit" name="edit_schedule" value="1">Edit schedule</button>
+            {% endif %}
+            <button class="btn btn-primary mt-2" type="submit">{% if schedule_review %}Approve and reserve{% else %}Review schedule{% endif %}</button>
         {% else %}
+            {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+            <div class="dms-form-grid">
+                {% for field in form.visible_fields %}
+                    {% include "includes/form_field.html" with field=field only %}
+                {% endfor %}
+            </div>
             <p class="small mt-2 mb-0">Confirm rejection to close this booking and release its holds.</p>
             <button class="btn btn-danger mt-2" type="submit">Confirm rejection</button>
         {% endif %}

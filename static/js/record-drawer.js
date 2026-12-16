@@ -86,7 +86,7 @@
         event.preventDefault();
         if (deciding) return;
         const controller = request;
-        const data = new FormData(form);
+        const data = new FormData(form, event.submitter);
         if (queue) data.set("queue_return", location.pathname + location.search);
         const button = event.submitter;
         const error = form.querySelector("[data-decision-error]");
@@ -98,7 +98,7 @@
                 method: "POST", body: data, mode: "same-origin",
                 headers: {"X-Record-Drawer": "booking-decision"},
             });
-            if (response.ok && !response.redirected) {
+            if (response.ok && response.status !== 202 && !response.redirected) {
                 const {location: target} = await response.json();
                 if (queue) {
                     try {
@@ -111,7 +111,7 @@
                 return;
             }
             if (request !== controller || !drawer.open) return;
-            if (response.status === 422) {
+            if (response.status === 202 || response.status === 422) {
                 const html = new DOMParser().parseFromString(await response.text(), "text/html");
                 const replacement = html.querySelector("template[data-booking-decision-result]")
                     ?.content.firstElementChild;

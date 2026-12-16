@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import UUID
 
 from django import forms
@@ -22,11 +23,11 @@ from apps.assignments.forms import (
     ManualAllocationRevisionForm,
     AllocationResolutionForm,
 )
-from apps.assignments.services.allocation_service import AllocationService
+from apps.assignments.services.allocation_service import AllocationService, effective_grace_period
 from apps.assignments.views.allocation_choices import (
     AllocationChoicesMixin, available_beds, compatible_allocation_rooms, rank_recommendations,
 )
-from apps.assignments.views.views import AssignmentServiceFormView
+from apps.assignments.views.views import AllocationScheduleReviewView, AssignmentServiceFormView
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -214,7 +215,7 @@ class AllocationRequestDetailView(
             )
         return context
     
-class AllocationPreparationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
+class AllocationPreparationView(LoginRequiredMixin, AllocationChoicesMixin, AllocationScheduleReviewView):
     """Prepare an allocation within the actor's building scope."""
 
     form_class = AllocationStudentsForm
@@ -228,11 +229,9 @@ class AllocationPreparationView(LoginRequiredMixin, AllocationChoicesMixin, Assi
         """Pass validated inputs to the service that owns the workflow."""
         building = data.pop("building_id")
 
-        return self.run_service(
-            self.operation,
-            form,
+        return self.commit_reviewed_schedule(
+            form, self.operation,
             on_success=self.redirect_to_allocation_request,
-            actor=self.request.user,
             building=building,
             **data,
         )
@@ -429,7 +428,16 @@ class AdministrativeAllocationView(AllocationPreparationView):
         actor = data["actor"]
         students = data["students"]
         can_finalize = AllocationPolicy.can_confirm_selection(actor, building, method)
-        self.review = {"method": methods(method), "students": students, "can_finalize": can_finalize}
+        override = data["grace_period_days"]
+        days = effective_grace_period(building.campus, override)
+        data["reviewed_default"] = days if override is None else None
+        self.review = {
+            "method": methods(method), "students": students, "can_finalize": can_finalize,
+            "grace_days": days, "uses_campus_default": override is None,
+            "last_day": data["check_in_deadline"] + timedelta(days=days),
+        }
+        if method != methods.AUTOMATIC and action in ("reserve", "confirm_reserve") and not can_finalize:
+            raise PermissionDenied("You do not have permission to finalize this selection.")
         self.stage = 2
         if action in ("accommodation", "clear_beds"):
             self.review["choose_method"] = True
@@ -437,7 +445,12 @@ class AdministrativeAllocationView(AllocationPreparationView):
 
         if method == methods.AUTOMATIC:
             self.stage = 3
-            if action == "reserve":
+            salt = "assignments.automatic-schedule-review"
+            snapshot = self.recommendation_context(data)
+            if action == "confirm_reserve":
+                if not self.matches_review(snapshot, salt):
+                    form.add_error(None, "The schedule or campus default changed. Review the allocation again.")
+                    return self.form_invalid(form)
                 return self.run_service(
                     AllocationService.execute_automatic, form,
                     on_success=lambda reservations: self.redirect_to_allocation_request(
@@ -445,6 +458,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
                     ),
                     **data,
                 )
+            self.review["exact_snapshot"] = signing.dumps(snapshot, salt=salt)
         elif method == methods.RECOMMENDED:
             rooms = rank_recommendations(
                 compatible_allocation_rooms(building, roster, data["allow_partial"]), **preferences,
@@ -513,6 +527,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
             [student.pk for student in data["students"]], data["allow_partial"],
             *(str(data[key]) for key in (
                 "expected_check_in", "expected_check_out", "check_in_deadline", "grace_period_days",
+                "reviewed_default", "notes",
             )),
         ]
 
@@ -562,6 +577,13 @@ class AdministrativeAllocationView(AllocationPreparationView):
             form, data, AllocationRequest.AllocationStrategy.RECOMMENDED, dict(mapping), action,
         )
 
+    def matches_review(self, snapshot, salt):
+        try:
+            reviewed = signing.loads(self.request.POST.get("exact_review", ""), salt=salt, max_age=3600)
+        except signing.BadSignature:
+            return False
+        return reviewed == snapshot
+
     def review_exact_mapping(self, form, data, method, mapping, action):
         snapshot = [
             self.recommendation_context(data), method,
@@ -569,16 +591,10 @@ class AdministrativeAllocationView(AllocationPreparationView):
         ]
         salt = "assignments.administrative-exact-review"
         if action in ("confirm_save", "confirm_reserve"):
-            try:
-                reviewed = signing.loads(self.request.POST.get("exact_review", ""), salt=salt, max_age=3600)
-            except signing.BadSignature:
-                reviewed = None
-            if reviewed != snapshot:
-                form.add_error(None, "The bed selection changed or the review expired. Review the beds again.")
+            if not self.matches_review(snapshot, salt):
+                form.add_error(None, "The bed selection changed, the schedule changed, or the review expired. Review the allocation again.")
                 return self.form_invalid(form)
-            action = action.removeprefix("confirm_")
-        if action != "review_selection":
-            return self.submit_mapping(form, data, method, mapping, action)
+            return self.submit_mapping(form, data, method, mapping, action.removeprefix("confirm_"))
         beds = {
             str(bed.pk): bed for bed in available_beds(data["building"]).filter(pk__in=mapping.values())
             .select_related("room__floor")

@@ -282,9 +282,12 @@ class BookingFixtures:
     def schedule(self):
         return {"check_in_deadline": self.day.isoformat(), "grace_period_days": 1}
 
-    def reviewed_schedule(self, booking):
-        response = self.client.get(self.staff_url("approve", booking))
-        return {**self.schedule(), "review_token": response.context["form"]["review_token"].value()}
+    def reviewed_schedule(self, booking, **overrides):
+        url = self.staff_url("approve", booking)
+        response = self.client.get(url)
+        values = {**self.schedule(), **overrides, "review_token": response.context["form"]["review_token"].value()}
+        review = self.client.post(url, values)
+        return {**values, "schedule_review": review.context["schedule_review"]}
 
     def staff_url(self, action, booking=None):
         args = [self.building.pk]
@@ -451,7 +454,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.client.force_login(self.manager)
         approve = self.staff_url("approve", booking)
         drawer = self.client.get(self.staff_url("detail", booking), HTTP_X_RECORD_DRAWER="booking")
-        self.assertContains(drawer, "Approve and reserve")
+        self.assertContains(drawer, "Review schedule")
         self.assertContains(drawer, "<strong>Bed 2</strong> held")
         token = drawer.context["approval_form"]["review_token"].value()
         queue = self.staff_url("queue") + "?section=review&kind=individual&q=TEST201&page=1"
@@ -471,6 +474,9 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
 
         fresh = self.client.get(self.staff_url("detail", booking), HTTP_X_RECORD_DRAWER="booking")
         values["review_token"] = fresh.context["approval_form"]["review_token"].value()
+        review = self.client.post(approve, values, **header)
+        self.assertContains(review, "Last permitted check-in day", status_code=202)
+        values["schedule_review"] = review.context["schedule_review"]
         self.assertEqual(self.client.post(approve, values, **header).json()["location"], queue)
         self.assertFalse(self.client.get(queue).context["bookings"])
         assignment = Assignment.objects.get()
@@ -771,14 +777,31 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.set_strategy(Building.AllocationStrategy.AUTOMATIC)
         booking = self.submit(group=True)
         self.accept(booking)
+        Campus.objects.filter(pk=self.building.campus_id).update(default_check_in_grace_period_days=3)
         self.client.force_login(self.manager)
         url = self.staff_url("approve", booking)
-        self.assertEqual(self.client.post(url, self.reviewed_schedule(booking)).status_code, 302)
+        self.assertEqual(self.client.post(url, self.reviewed_schedule(booking, grace_period_days="")).status_code, 302)
         self.assertEqual(self.client.post(url, self.schedule()).status_code, 404)
         self.assertEqual(Assignment.objects.count(), 2)
+        self.assertEqual(set(Assignment.objects.values_list("grace_period_days", flat=True)), {3})
         self.assertEqual(
             BookingHold.objects.filter(closure_reason=BookingHold.ClosureReason.CONSUMED).count(), 2,
         )
+
+    def test_booking_default_change_requires_another_review_and_zero_is_an_override(self):
+        booking = self.submit()
+        self.client.force_login(self.manager)
+        Campus.objects.filter(pk=self.building.campus_id).update(default_check_in_grace_period_days=3)
+        url = self.staff_url("approve", booking)
+        values = self.reviewed_schedule(booking, grace_period_days="")
+        Campus.objects.filter(pk=self.building.campus_id).update(default_check_in_grace_period_days=5)
+        self.assertContains(self.client.post(url, values), "campus default changed")
+        self.assertFalse(Assignment.objects.exists())
+        self.assertEqual(self.holds(booking).count(), 1)
+        values = self.reviewed_schedule(booking, grace_period_days=0)
+        Campus.objects.filter(pk=self.building.campus_id).update(default_check_in_grace_period_days=6)
+        self.assertEqual(self.client.post(url, values).status_code, 302)
+        self.assertEqual(Assignment.objects.get().grace_period_days, 0)
 
     def verify_deferred_group(self, strategy):
         self.set_strategy(strategy)

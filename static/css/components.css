@@ -590,6 +590,13 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     gap: var(--dms-space-6);
 }
 
+@media (min-width: 992px) {
+    .dms-workspace-workflow {
+        grid-template-columns: clamp(10rem, 15vw, 13.75rem) minmax(0, 1fr);
+        gap: var(--dms-space-4);
+    }
+}
+
 .dms-workflow-progress {
     padding: var(--dms-space-4);
 
@@ -698,55 +705,8 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     font-size: var(--dms-text-sm);
 }
 
-.dms-workflow-compact {
-    display: grid;
-    gap: var(--dms-space-2);
-    padding: var(--dms-space-3);
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-radius-lg);
-    background: var(--dms-surface);
-}
-
-.dms-workflow-compact .dms-workflow-progress-bar { margin: 0; }
-
 .dms-workflow-stage { min-width: 0; }
 .dms-workflow-stage > .dms-form-shell { max-width: none; }
-
-/* Native progress element showing the current step position. */
-
-.dms-workflow-progress-bar {
-    display: block;
-
-    width: 100%;
-    height: 6px;
-
-    margin-bottom: var(--dms-space-6);
-
-    overflow: hidden;
-
-    appearance: none;
-
-    background-color: var(--dms-border);
-    border: 0;
-    border-radius: 999px;
-
-    accent-color: var(--dms-primary);
-}
-
-.dms-workflow-progress-bar::-webkit-progress-bar {
-    background-color: var(--dms-border);
-    border-radius: 999px;
-}
-
-.dms-workflow-progress-bar::-webkit-progress-value {
-    background-color: var(--dms-primary);
-    border-radius: 999px;
-}
-
-.dms-workflow-progress-bar::-moz-progress-bar {
-    background-color: var(--dms-primary);
-    border-radius: 999px;
-}
 
 /* =========================================================
    STUDENT PROFILE LAYOUT
@@ -932,6 +892,23 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 }
 
 @media (max-width: 575.98px) {
+    .dms-workspace-workflow .dms-workflow-progress {
+        padding: var(--dms-space-3);
+    }
+
+    .dms-workspace-workflow .dms-workflow-progress-meta {
+        margin-bottom: var(--dms-space-2);
+    }
+
+    .dms-workspace-workflow .dms-workflow-step-label {
+        font-size: var(--dms-text-xs);
+        overflow-wrap: anywhere;
+    }
+
+    .dms-workspace-workflow .dms-workflow-step:nth-child(2):nth-last-child(2) .dms-workflow-step-label {
+        width: calc(100% + var(--dms-space-3));
+    }
+
     .dms-form-grid {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1846,33 +1823,6 @@ select.dms-select-native[hidden] { display: none !important; }
         width: 100%;
     }
 }
-
-.dms-allocation-progress {
-    margin-bottom: var(--dms-space-3);
-}
-
-.dms-allocation-progress .dms-workflow-progress {
-    padding: var(--dms-space-2) var(--dms-space-3);
-}
-
-.dms-allocation-progress :is(.dms-workflow-progress-title, .dms-workflow-progress-meta) {
-    display: none;
-}
-
-.dms-allocation-progress .dms-workflow-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--dms-space-2) var(--dms-space-4);
-}
-
-.dms-allocation-progress .dms-workflow-step {
-    align-items: center;
-    gap: var(--dms-space-1);
-    padding: 0;
-}
-
-.dms-allocation-progress .dms-workflow-step::after { content: none; }
-.dms-allocation-progress .dms-workflow-step-label { margin: 0; }
 
 .dms-allocation-rosters,
 .dms-allocation-manual,

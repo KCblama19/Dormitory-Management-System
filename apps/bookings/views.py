@@ -1,3 +1,4 @@
+from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlsplit
 
@@ -19,6 +20,8 @@ from django.views.generic import DetailView, FormView, ListView
 from apps.accommodations.inventory import bed_inventory, bed_state
 from apps.accommodations.models import Bed, Building
 from apps.assignments.models import AllocationRequest, Assignment
+from apps.assignments.services.allocation_service import _validate_dates, effective_grace_period
+from apps.assignments.services.assignment_service import _campus_local_date
 from apps.bookings.forms import (
     BookingAllocationConfirmationForm,
     BookingApprovalForm,
@@ -899,21 +902,67 @@ class StaffBookingApproveView(StaffBookingDecisionView):
 
     def form_valid(self, form):
         values = form.cleaned_data.copy()
+        schedule_review = values.pop("schedule_review")
         try:
-            reviewed = signing.loads(values.pop("review_token"), salt="bookings.staff-approval")
+            bed_review = values.pop("review_token")
+            reviewed = signing.loads(bed_review, salt="bookings.staff-approval")
         except signing.BadSignature:
             reviewed = {}
         if (reviewed.get("actor") != str(self.request.user.pk)
                 or reviewed.get("booking") != str(self.booking.pk)):
             form.add_error(None, "Reload booking details and review the current bed selection.")
             return self.form_invalid(form)
+        if reviewed.get("beds") != {
+            str(p.student_id): str(p.selected_bed_id) for p in self.review_participants
+        }:
+            form.add_error(None, "The held beds changed. Reload the booking and review them again.")
+            return self.form_invalid(form)
+
+        campus = self.building.campus
+        override = values["grace_period_days"]
+        days = effective_grace_period(campus, override)
+        try:
+            _validate_dates(
+                expected_check_in=self.booking.planned_check_in,
+                expected_check_out=values["expected_check_out"],
+                check_in_deadline=values["check_in_deadline"],
+                grace_period_days=days,
+                local_today=_campus_local_date(campus, timezone.now()),
+            )
+        except DomainError as exc:
+            form.add_error(None, str(exc))
+            return self.form_invalid(form)
+
+        snapshot = [bed_review, {key: str(value) for key, value in values.items()}, days]
+        salt = "bookings.staff-approval-schedule"
+        if self.request.POST.get("edit_schedule") or not schedule_review:
+            if not self.request.POST.get("edit_schedule"):
+                return self.render_to_response(self.get_context_data(
+                    form=form,
+                    schedule_review=signing.dumps(snapshot, salt=salt),
+                    review_grace_days=days,
+                    review_uses_default=override is None,
+                    review_last_day=values["check_in_deadline"] + timedelta(days=days),
+                ), status=202 if self.inline else 200)
+            return self.render_to_response(
+                self.get_context_data(form=form), status=202 if self.inline else 200,
+            )
+
+        try:
+            signed_schedule = signing.loads(schedule_review, salt=salt, max_age=3600)
+        except signing.BadSignature:
+            signed_schedule = None
+        if signed_schedule != snapshot:
+            form.add_error(None, "The schedule or campus default changed. Review the schedule again.")
+            return self.form_invalid(form)
+
         operation = (
             BookingService.approve_group
             if self.booking.roommate_group_id is not None
             else BookingService.approve_solo
         )
         return self.form_valid_response(self.submit_operation(
-            form, operation, reviewed_beds=reviewed["beds"], **values,
+            form, operation, reviewed_beds=reviewed["beds"], reviewed_default=days, **values,
         ))
 
 

@@ -1,0 +1,24 @@
+{% for hidden in form.hidden_fields %}
+    {% if hidden.name != "schedule_review" %}{{ hidden }}{% endif %}
+{% endfor %}
+{% if schedule_review %}
+    <input type="hidden" name="schedule_review" value="{{ schedule_review }}">
+    {% for field in form.visible_fields %}{{ field.as_hidden }}{% endfor %}
+    <dl>
+        <dt>Check-in deadline</dt><dd>{{ form.cleaned_data.check_in_deadline|date:"M j, Y" }}</dd>
+        <dt>Grace period</dt><dd>{{ review_grace_days }} day{{ review_grace_days|pluralize }} ({% if review_uses_default %}campus default{% else %}override{% endif %})</dd>
+        <dt>Last permitted check-in day</dt><dd>{{ review_last_day|date:"M j, Y" }} (campus local date)</dd>
+        {% if form.cleaned_data.expected_check_out %}
+            <dt>Expected checkout</dt><dd>{{ form.cleaned_data.expected_check_out|date:"M j, Y" }}</dd>
+        {% endif %}
+        {% if form.cleaned_data.decision_notes %}
+            <dt>Decision notes</dt><dd>{{ form.cleaned_data.decision_notes }}</dd>
+        {% endif %}
+    </dl>
+{% else %}
+    <div class="dms-form-grid">
+        {% for field in form.visible_fields %}
+            {% include "includes/form_field.html" with field=field only %}
+        {% endfor %}
+    </div>
+{% endif %}

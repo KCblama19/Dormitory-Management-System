@@ -3,7 +3,8 @@
     <section data-proposal-body>
         <p>{{ allocation_request.building|housing_building }}</p>
         <p>Expected arrival {{ allocation_request.expected_check_in }} · Check in by {{ allocation_request.check_in_deadline|default:"—" }}
-            {% if allocation_request.grace_period_days %} + {{ allocation_request.grace_period_days }} grace day{{ allocation_request.grace_period_days|pluralize }}{% endif %}</p>
+            + {{ allocation_request.grace_period_days }} grace day{{ allocation_request.grace_period_days|pluralize }}.
+            Last permitted check-in day {{ allocation_request.last_check_in_date|date:"M j, Y" }}.</p>
         {% if reviewed_members %}
             {% include "assignments/allocation_proposed_beds.html" %}
             <form method="post" action="{{ request.path }}" data-prevent-repeat-submit>

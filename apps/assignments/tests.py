@@ -134,6 +134,18 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(preview.status_code, 200)
         return url, data, preview.context["review"]["page"]
 
+    def commit_workspace_review(self, url, data, *, action="confirm_reserve"):
+        review = self.client.post(url, {**data, "action": "review_selection"})
+        self.assertContains(review, "Last permitted check-in day")
+        return self.client.post(url, {
+            **data, "action": action, "exact_review": review.context["review"]["exact_snapshot"],
+        })
+
+    def commit_legacy_review(self, url, data):
+        review = self.client.post(url, data)
+        self.assertContains(review, "Last permitted check-in day")
+        return self.client.post(url, {**data, "schedule_review": review.context["schedule_review"]})
+
     def test_workspace_uses_all_three_methods_in_one_building(self):
         placement = self.first.campus_assignments.get()
         placement.academic_year = None
@@ -144,7 +156,9 @@ class AllocationWorkflowTests(TestCase):
         token = rooms[0].options[1]["token"]
         self.assertFalse(AllocationRequest.objects.exists())
         self.assertEqual(self.client.post(url, {**data, "action": "reserve", "recommendation": token}).status_code, 403)
-        self.assertEqual(self.client.post(url, {**data, "action": "save", "recommendation": token}).status_code, 302)
+        self.assertEqual(self.commit_workspace_review(
+            url, {**data, "recommendation": token}, action="confirm_save",
+        ).status_code, 302)
         proposal = AllocationRequest.objects.get()
         self.assertEqual(proposal.members.get().assigned_bed, self.beds[1])
         self.assertFalse(Assignment.objects.exists())
@@ -156,8 +170,8 @@ class AllocationWorkflowTests(TestCase):
         choose = self.client.post(url, {**manual, "choose_room": self.room.pk})
         self.assertContains(choose, "Review allocation")
         self.assertNotContains(choose, 'value="confirm_reserve"')
-        self.assertEqual(self.client.post(url, {
-            **manual, "action": "reserve", "selected_room": self.room.pk,
+        self.assertEqual(self.commit_workspace_review(url, {
+            **manual, "selected_room": self.room.pk,
             f"bed_{self.second.pk}": self.beds[0].pk,
         }).status_code, 302)
         self.assertEqual(Assignment.objects.get(student=self.second).bed, self.beds[0])
@@ -170,10 +184,40 @@ class AllocationWorkflowTests(TestCase):
         forged = self.client.post(url, {**automatic, "bed_id": self.beds[0].pk})
         self.assertContains(forged, "Automatic allocation selects beds for you.")
         self.assertFalse(Assignment.objects.filter(student=another).exists())
-        self.assertEqual(self.client.post(url, automatic).status_code, 302)
+        self.assertEqual(self.commit_workspace_review(url, automatic).status_code, 302)
         assignment = Assignment.objects.get(student=another)
         self.assertEqual(assignment.bed.room, automatic_room)
         self.assertEqual(assignment.allocation_member.allocation_request.allocation_strategy, "AUTOMATIC")
+
+    def test_reviewed_campus_grace_is_stale_but_explicit_zero_survives_default_change(self):
+        self.client.force_login(self.manager)
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="AUTOMATIC", students=[self.first.pk], grace_period_days="")
+        Campus.objects.filter(pk=self.campus.pk).update(default_check_in_grace_period_days=3)
+        review = self.client.post(url, {**data, "action": "configure_method"})
+        self.assertContains(review, "3 days (campus default)")
+        Campus.objects.filter(pk=self.campus.pk).update(default_check_in_grace_period_days=4)
+        stale = self.client.post(url, {
+            **data, "action": "confirm_reserve", "exact_review": review.context["review"]["exact_snapshot"],
+        })
+        self.assertContains(stale, "campus default changed")
+        self.assertFalse(Assignment.objects.exists())
+        self.assertEqual(self.commit_workspace_review(url, {**data, "grace_period_days": 0}).status_code, 302)
+        self.assertEqual(Assignment.objects.get().grace_period_days, 0)
+
+    def test_saved_proposal_and_assignment_keep_reviewed_campus_grace(self):
+        self.client.force_login(self.staff)
+        Campus.objects.filter(pk=self.campus.pk).update(default_check_in_grace_period_days=3)
+        url, data, rooms = self.recommendation(grace_period_days="")
+        result = self.commit_workspace_review(
+            url, {**data, "recommendation": rooms[0].options[0]["token"]}, action="confirm_save",
+        )
+        self.assertEqual(result.status_code, 302)
+        proposal = AllocationRequest.objects.get()
+        self.assertEqual(proposal.grace_period_days, 3)
+        Campus.objects.filter(pk=self.campus.pk).update(default_check_in_grace_period_days=5)
+        self.approve("recommended-allocation-confirm", proposal)
+        self.assertEqual(Assignment.objects.get().grace_period_days, 3)
 
     def test_ranked_recommendation_does_not_substitute_a_stale_bed(self):
         upper = Floor.objects.create(building=self.building, floor_number=2, max_rooms_per_floor=2)
@@ -186,12 +230,12 @@ class AllocationWorkflowTests(TestCase):
         self.assertFalse(AllocationRequest.objects.exists())
         Bed.objects.filter(pk=bed.pk).update(status=Bed.Status.MAINTENANCE)
         stale = self.client.post(url, {**data, "action": "reserve", "recommendation": choice["token"]})
-        self.assertContains(stale, "no longer suitable or available")
+        self.assertContains(stale, "Bed availability changed")
         self.assertFalse(AllocationRequest.objects.exists())
         self.assertFalse(Assignment.objects.exists())
         fresh = stale.context["review"]["page"][0].options[0]
-        self.assertEqual(self.client.post(url, {
-            **data, "action": "reserve", "recommendation": fresh["token"],
+        self.assertEqual(self.commit_workspace_review(url, {
+            **data, "recommendation": fresh["token"],
         }).status_code, 302)
         self.assertEqual(Assignment.objects.get().bed, fresh["mapping"][0][1])
 
@@ -318,7 +362,7 @@ class AllocationWorkflowTests(TestCase):
     def test_proposal_drawer_uses_canonical_approval_and_signed_snapshot(self):
         self.client.force_login(self.staff)
         url, data, rooms = self.recommendation()
-        self.client.post(url, {**data, "action": "save", "recommendation": rooms[0].options[1]["token"]})
+        self.commit_workspace_review(url, {**data, "recommendation": rooms[0].options[1]["token"]}, action="confirm_save")
         proposal = AllocationRequest.objects.get()
         approval_url = allocation_url("recommended-allocation-confirm", proposal.pk)
         headers = {"X-Record-Drawer": "allocation-proposal"}
@@ -349,7 +393,7 @@ class AllocationWorkflowTests(TestCase):
                     if method == "AUTOMATIC":
                         reviewed = self.client.post(url, {**data, "action": "configure_method"})
                         self.assertContains(reviewed, "Reserve beds")
-                        action = "reserve"
+                        action = "confirm_reserve"
                     elif method == "RECOMMENDED":
                         alternatives = self.client.post(url, {**data, "action": "configure_method"})
                         concrete = alternatives.context["review"]["page"][0].options[0]
@@ -366,7 +410,7 @@ class AllocationWorkflowTests(TestCase):
                     if method != "AUTOMATIC":
                         action = "confirm_save" if actor == self.staff else "confirm_reserve"
                         self.assertContains(reviewed, "Submit for approval" if actor == self.staff else "Reserve selected beds")
-                        data["exact_review"] = reviewed.context["review"]["exact_snapshot"]
+                    data["exact_review"] = reviewed.context["review"]["exact_snapshot"]
                     self.assertEqual(Assignment.objects.count(), assignments_before)
                     self.assertFalse(AllocationRequestMember.objects.filter(student=student).exists())
                     result = self.client.post(url, {**data, "action": action})
@@ -399,7 +443,7 @@ class AllocationWorkflowTests(TestCase):
         url = allocation_url("recommended-allocation-prepare")
         data = self.schedule(method="RECOMMENDED", students=[self.first.pk, self.second.pk])
         page = self.client.post(url, data).context["review"]["page"]
-        self.client.post(url, {**data, "action": "save", "recommendation": page[0].options[0]["token"]})
+        self.commit_workspace_review(url, {**data, "recommendation": page[0].options[0]["token"]}, action="confirm_save")
         allocation = AllocationRequest.objects.get()
         self.client.force_login(self.admin)
         directory = allocation_url("allocation-request-list")
@@ -428,7 +472,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertNotContains(page, self.outsider.student_id)
         forged = self.client.post(url, self.schedule(student_id=self.outsider.pk))
         self.assertIn("student_id", forged.context["form"].errors)
-        response = self.client.post(url, self.schedule(student_id=self.first.pk))
+        response = self.commit_legacy_review(url, self.schedule(student_id=self.first.pk))
         assignment = Assignment.objects.get(student=self.first)
         self.assertRedirects(response, allocation_url("assignment-detail", assignment.pk))
         self.assertEqual(assignment.status, Assignment.Status.RESERVED)
@@ -464,10 +508,10 @@ class AllocationWorkflowTests(TestCase):
         self.client.force_login(self.staff)
         url = allocation_url("automatic-group-allocation")
         group = self.schedule(students=[self.first.pk, self.second.pk])
-        self.assertTrue(self.client.post(url, group).context["form"].non_field_errors())
+        self.assertTrue(self.commit_legacy_review(url, group).context["form"].non_field_errors())
         self.assertFalse(AllocationRequest.objects.exists())
 
-        response = self.client.post(url, {**group, "allow_partial": "on"})
+        response = self.commit_legacy_review(url, {**group, "allow_partial": "on"})
         request = AllocationRequest.objects.get()
         self.assertRedirects(response, allocation_url("allocation-request-detail", request.pk))
         self.assertEqual(request.status, AllocationRequest.Status.PARTIALLY_ALLOCATED)
@@ -488,7 +532,7 @@ class AllocationWorkflowTests(TestCase):
     def test_recommended_refresh_and_approval_survive_building_strategy_change(self):
         self.client.force_login(self.staff)
         url, data, rooms = self.recommendation(route="recommended-allocation-prepare")
-        response = self.client.post(url, {**data, "action": "save", "recommendation": rooms[0].options[0]["token"]})
+        response = self.commit_workspace_review(url, {**data, "recommendation": rooms[0].options[0]["token"]}, action="confirm_save")
         request = AllocationRequest.objects.get()
         self.assertRedirects(response, allocation_url("allocation-request-detail", request.pk))
         self.assertFalse(Assignment.objects.exists())
@@ -530,7 +574,7 @@ class AllocationWorkflowTests(TestCase):
             duplicate.context["selection_formset"].forms[1].errors["bed"],
         )
         self.assertFalse(AllocationRequest.objects.exists())
-        self.assertEqual(self.client.post(prepare, payload).status_code, 302)
+        self.assertEqual(self.commit_legacy_review(prepare, payload).status_code, 302)
         request = AllocationRequest.objects.get()
         self.assertEqual(request.members.count(), 2)
         self.assertFalse(Assignment.objects.exists())
@@ -561,7 +605,7 @@ class AllocationWorkflowTests(TestCase):
         })
         self.client.force_login(self.staff)
         self.assertTrue(self.client.post(prepare, {**payload, "allow_partial": "on"}).context["form"].errors)
-        self.assertEqual(self.client.post(prepare, payload).status_code, 302)
+        self.assertEqual(self.commit_legacy_review(prepare, payload).status_code, 302)
         first = AllocationRequest.objects.get()
         self.assertEqual(self.client.post(allocation_url("allocation-request-reject", first.pk)).status_code, 403)
         self.assertEqual(self.client.post(allocation_url("allocation-request-cancel", first.pk), {
@@ -570,7 +614,7 @@ class AllocationWorkflowTests(TestCase):
         first.refresh_from_db()
         self.assertEqual(first.status, AllocationRequest.Status.CANCELLED)
 
-        self.assertEqual(self.client.post(prepare, payload).status_code, 302)
+        self.assertEqual(self.commit_legacy_review(prepare, payload).status_code, 302)
         second = AllocationRequest.objects.exclude(pk=first.pk).get()
         self.client.force_login(self.manager)
         self.assertEqual(self.client.post(allocation_url("allocation-request-reject", second.pk), {
@@ -581,7 +625,7 @@ class AllocationWorkflowTests(TestCase):
         self.assertFalse(Assignment.objects.exists())
 
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.post(prepare, payload).status_code, 302)
+        self.assertEqual(self.commit_legacy_review(prepare, payload).status_code, 302)
         third = AllocationRequest.objects.exclude(pk__in=[first.pk, second.pk]).get()
         self.approve("manual-allocation-approve", third)
         self.assertEqual(third.members.get().assignment.bed, self.beds[0])
@@ -658,7 +702,7 @@ class AllocationWorkflowTests(TestCase):
 
         self.floor.is_restricted = True
         self.floor.save(update_fields=["is_restricted"])
-        unavailable = self.client.post(url, self.schedule(student_id=self.first.pk))
+        unavailable = self.commit_legacy_review(url, self.schedule(student_id=self.first.pk))
         self.assertTrue(unavailable.context["form"].non_field_errors())
         self.first.eligibility_status = Student.EligibilityStatus.INELIGIBLE
         self.first.save(update_fields=["eligibility_status"])

@@ -137,7 +137,8 @@ class BookingService:
         booking_id,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         decision_notes="",
         reviewed_beds=None,
     ):
@@ -230,6 +231,7 @@ class BookingService:
             check_in_deadline=check_in_deadline,
             expected_check_out=expected_check_out,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
     
         booking.status = BookingRequest.Status.APPROVED
@@ -776,7 +778,8 @@ class BookingService:
         booking_id,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         decision_notes="",
         reviewed_beds=None,
     ):
@@ -885,6 +888,7 @@ class BookingService:
             check_in_deadline=check_in_deadline,
             expected_check_out=expected_check_out,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
         booking.status = status.APPROVED

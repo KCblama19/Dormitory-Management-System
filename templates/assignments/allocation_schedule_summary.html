@@ -4,6 +4,8 @@
     {% if not review.choose_method %}<div><dt>Method</dt><dd>{{ review.method.label }}</dd></div>{% endif %}
     <div><dt>Students</dt><dd>{{ review.students|length }}</dd></div>
     <div><dt>Expected arrival</dt><dd>{{ form.cleaned_data.expected_check_in|date:"M j, Y" }}</dd></div>
-    <div><dt>Check in by</dt><dd>{{ form.cleaned_data.check_in_deadline|date:"M j, Y" }}{% if form.cleaned_data.grace_period_days %} + {{ form.cleaned_data.grace_period_days }} grace day{{ form.cleaned_data.grace_period_days|pluralize }}{% endif %}</dd></div>
+    <div><dt>Check-in deadline</dt><dd>{{ form.cleaned_data.check_in_deadline|date:"M j, Y" }}</dd></div>
+    <div><dt>Grace period</dt><dd>{{ review.grace_days }} day{{ review.grace_days|pluralize }} ({% if review.uses_campus_default %}campus default{% else %}override{% endif %})</dd></div>
+    <div><dt>Last permitted check-in day</dt><dd>{{ review.last_day|date:"M j, Y" }} (campus local date)</dd></div>
     {% if form.cleaned_data.expected_check_out %}<div><dt>Expected departure</dt><dd>{{ form.cleaned_data.expected_check_out|date:"M j, Y" }}</dd></div>{% endif %}
 </dl>

@@ -121,6 +121,8 @@ class CampusService:
     @staticmethod
     def _save_campus(campus: Campus) -> Campus:
         """Validate and persist a Campus using a savepoint."""
+        if type(campus.default_check_in_grace_period_days) is not int:
+            raise ValidationError("The default check-in grace period must be a non-negative integer.")
         try:
             with transaction.atomic():
                 campus.full_clean()
@@ -166,6 +168,7 @@ class CampusService:
         country=None,
         description: str = "",
         timezone: str | None = None,
+        default_check_in_grace_period_days: int | None = None,
     ) -> Campus:
         """
         Create a campus under an existing active University.
@@ -231,6 +234,9 @@ class CampusService:
                 else university.default_timezone or settings.TIME_ZONE
             ),
             is_active=True,
+            default_check_in_grace_period_days=(
+                0 if default_check_in_grace_period_days is None else default_check_in_grace_period_days
+            ),
         )
 
         return CampusService._save_campus(campus)
@@ -254,6 +260,7 @@ class CampusService:
         country=None,
         description: str = "",
         timezone: str | None = None,
+        default_check_in_grace_period_days: int | None = None,
     ) -> Campus:
         """
         Update descriptive and location fields.
@@ -317,6 +324,8 @@ class CampusService:
         campus.province = values["province"]
         campus.country = country
         campus.description = values["description"]
+        if default_check_in_grace_period_days is not None:
+            campus.default_check_in_grace_period_days = default_check_in_grace_period_days
         if timezone is not None and timezone != campus.timezone:
             from apps.assignments.services.commitment_queries import (
                 campus_has_unresolved_commitments,

@@ -1,13 +1,16 @@
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
+from django.core import signing
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Value, When
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views.generic import DetailView, FormView, ListView
 
 from apps.accommodations.models import Building, Campus
@@ -51,8 +54,8 @@ from apps.assignments.forms import (
 )
 
 # SERVICES
-from apps.assignments.services.allocation_service import AllocationService
-from apps.assignments.services.assignment_service import AssignmentService, _last_check_in_date
+from apps.assignments.services.allocation_service import AllocationService, _validate_dates, effective_grace_period
+from apps.assignments.services.assignment_service import AssignmentService, _campus_local_date, _last_check_in_date
 
 # DJANGO EXCEPTIONS
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -115,7 +118,64 @@ class AssignmentServiceFormView(FormView):
             **kwargs,
         )
         
-class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
+class AllocationScheduleReviewView(AssignmentServiceFormView):
+    """Review schedules on the individual, group and manual legacy entry routes."""
+
+    def commit_reviewed_schedule(self, form, operation, *, on_success, building, **data):
+        students = data.get("students")
+        if students is not None and data.get("allow_partial") and len(students) == 1:
+            form.add_error(None, "Partial allocation is available only for groups.")
+            return self.form_invalid(form)
+        campus = building.campus
+        override = data["grace_period_days"]
+        days = effective_grace_period(campus, override)
+        deadline = data["check_in_deadline"]
+        try:
+            _validate_dates(
+                expected_check_in=data["expected_check_in"],
+                expected_check_out=data["expected_check_out"],
+                check_in_deadline=deadline,
+                grace_period_days=days,
+                local_today=_campus_local_date(campus, timezone.now()),
+            )
+        except ValidationError as exc:
+            form.add_error(None, str(exc))
+            return self.form_invalid(form)
+
+        # Re-run all input validation on confirmation. Bind the review to
+        # the exact server-rendered form payload, including manual bed rows.
+        fields = sorted(
+            (name, values) for name, values in self.request.POST.lists()
+            if name not in ("csrfmiddlewaretoken", "schedule_review", "edit_schedule")
+        )
+        snapshot = [str(self.request.user.pk), self.request.path, days, [list(pair) for pair in fields]]
+        salt = "assignments.allocation-schedule"
+        if self.request.POST.get("edit_schedule"):
+            return self.render_to_response(self.get_context_data(form=form))
+        signature = self.request.POST.get("schedule_review")
+        if not signature:
+            return self.render_to_response(self.get_context_data(
+                form=form, schedule_review=signing.dumps(snapshot, salt=salt),
+                review={
+                    "grace_days": days, "uses_campus_default": override is None,
+                    "last_day": deadline + timedelta(days=days),
+                },
+                review_post_fields=fields,
+            ))
+        try:
+            reviewed = signing.loads(signature, salt=salt, max_age=3600)
+        except signing.BadSignature:
+            reviewed = None
+        if reviewed != snapshot:
+            form.add_error(None, "The schedule or campus default changed. Review the allocation again.")
+            return self.form_invalid(form)
+        return self.run_service(
+            operation, form, on_success=on_success, actor=self.request.user,
+            building=building, reviewed_default=days, **data,
+        )
+
+
+class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AllocationScheduleReviewView):
     """Allocate one student using system-selected beds."""
 
     form_class = AutomaticAllocationForm
@@ -134,11 +194,9 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
             messages.success(self.request, "Reservation created.")
             return redirect("assignments:assignment-detail", assignment_id=assignment.pk)
 
-        return self.run_service(
-            AllocationService.execute_automatic_allocation,
-            form,
+        return self.commit_reviewed_schedule(
+            form, AllocationService.execute_automatic_allocation,
             on_success=show_reservation,
-            actor=self.request.user,
             student=data["student_id"],
             building=data["building_id"],
             expected_check_in=data["expected_check_in"],

@@ -37,7 +37,36 @@
                 <p class="mb-0">Choose a bed for each student and save the mapping for approval. Availability is checked again at approval.</p>
             {% endif %}
         </aside>
-        {% if review %}
+        {% if schedule_review %}
+            <form method="post" class="dms-panel">
+                {% csrf_token %}
+                <input type="hidden" name="schedule_review" value="{{ schedule_review }}">
+                {% for name, values in review_post_fields %}
+                    {% for value in values %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+                {% endfor %}
+                <section class="dms-form-section">
+                    <h2 class="h5">Review allocation schedule</h2>
+                    {% include "assignments/allocation_schedule_summary.html" %}
+                    {% if form.cleaned_data.student_id %}<p>{{ form.cleaned_data.student_id.full_name }}</p>{% endif %}
+                    {% if form.cleaned_data.students %}
+                        <ul>{% for student in form.cleaned_data.students %}<li>{{ student.full_name }}</li>{% endfor %}</ul>
+                    {% endif %}
+                    {% if selection_formset %}
+                        <ul>
+                            {% for row in selection_formset %}
+                                {% if row.cleaned_data.student and not row.cleaned_data.DELETE %}
+                                    <li>{{ row.cleaned_data.student.full_name }} · {% if row.cleaned_data.bed %}{{ row.cleaned_data.bed|housing_bed }}{% else %}Remains pending{% endif %}</li>
+                                {% endif %}
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                </section>
+                <div class="dms-form-actions">
+                    <button type="submit" name="edit_schedule" value="1" class="btn btn-outline-secondary">Edit schedule</button>
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                </div>
+            </form>
+        {% elif review %}
             {% include "assignments/allocation_review.html" %}
         {% elif buildings %}
             <form method="get" class="dms-panel dms-form-section" data-enhanced-select>
@@ -77,7 +106,7 @@
             <p class="dms-panel p-3">There are no active buildings in your scope.</p>
         {% endif %}
 
-        {% if not review %}
+        {% if not review and not schedule_review %}
         {% if selected_building or form.errors %}
             <form method="post" class="dms-panel" data-enhanced-select>
                 {% csrf_token %}
@@ -127,7 +156,7 @@
                 </section>
                 <div class="dms-form-actions">
                     <a href="{% url 'assignments:allocation-request-list' %}" class="btn btn-outline-secondary">Cancel</a>
-                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                    <button type="submit" class="btn btn-primary">Review allocation</button>
                 </div>
             </form>
         {% endif %}

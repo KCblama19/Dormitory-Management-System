@@ -14,7 +14,9 @@
             <a class="btn btn-outline-secondary" href="{% if is_group %}{% url 'bookings:student_booking_create' %}{% else %}{% url 'bookings:student_group_booking_create' %}{% endif %}{% querystring mode_filters stage='discover' %}">{% if is_group %}Book individually{% else %}Book with roommates{% endif %}</a>
         </div>
     </header>
-    {% include "includes/workflow_progress.html" %}
+    <div class="dms-workflow-layout dms-workspace-workflow">
+        {% include "includes/workflow_progress.html" %}
+        <div class="dms-workflow-stage">
     <form method="get" class="dms-panel dms-form-section mb-3">
         <div class="booking-filter">
             {% for field in discovery %}
@@ -50,4 +52,6 @@
     {% else %}
         {% include "includes/empty_state.html" with title="Start with your check-in date" description="Search to see eligible buildings and their available capacity." icon="bi-calendar3" only %}
     {% endif %}
+        </div>
+    </div>
 {% endblock %}
