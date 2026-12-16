@@ -1,0 +1,5 @@
+<a href="{{ url }}" class="btn {{ button }}"
+   {% if confirmation %}data-bs-toggle="modal" data-bs-target="#accommodation-action-{{ forloop.counter }}"{% endif %}
+   {% if dialog %}data-workspace-dialog aria-haspopup="dialog"{% endif %}>
+    {% if dialog %}<i class="bi bi-pencil" aria-hidden="true"></i>{% endif %} {{ label }}
+</a>

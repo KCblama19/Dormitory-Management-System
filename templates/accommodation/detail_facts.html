@@ -1,0 +1,5 @@
+<dl class="dms-contextual-facts">
+    {% for label, value in facts %}
+        <div><dt>{{ label }}</dt><dd>{% if value is None or value == "" %}—{% else %}{{ value }}{% endif %}</dd></div>
+    {% endfor %}
+</dl>

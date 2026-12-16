@@ -16,7 +16,13 @@
     </nav>
     <form method="get" class="dms-filter-bar dms-inventory-filters" aria-label="Filter floor inventory" data-directory-filters>
         <input type="hidden" name="view" value="{{ children.view }}">
-        <input type="hidden" name="match" value="{{ children.match }}">
+        <div>
+            <label for="inventory-match" class="form-label">Match search against</label>
+            <select id="inventory-match" name="match" class="form-select">
+                <option value="bed"{% if children.match == "bed" %} selected{% endif %}>Bed positions</option>
+                <option value="room"{% if children.match == "room" %} selected{% endif %}>Room positions</option>
+            </select>
+        </div>
         {% for field in children.filters %}
             {% include "includes/form_field.html" with field=field only %}
         {% endfor %}
