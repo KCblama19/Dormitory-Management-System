@@ -58,27 +58,7 @@
                     <input type="hidden" name="review" value="{{ review }}">
                 {% else %}
                     {% if setup or generation %}
-                        <div class="dms-accommodation-workflow">
-                            <div>{% include "accommodation/form_fields.html" with workflow=True %}</div>
-                            <section class="dms-inventory-room" aria-labelledby="generation-plan-title">
-                                <h2 class="dms-panel-title mb-2" id="generation-plan-title">Inventory plan</h2>
-                                {{ bed_capacities|json_script:"setup-bed-capacities" }}
-                                {% if setup %}
-                                    <p>{{ existing_floors }} existing floors · {{ remaining }} remaining · {{ record.max_floors }} maximum</p>
-                                    <p>Building default: {{ record.default_bed_configuration }}</p>
-                                    <p class="small text-muted">
-                                        Up to {{ setup_limits.floors }} new floors, {{ setup_limits.rooms }} rooms and {{ setup_limits.beds }} beds per submission.
-                                        Enter zero rooms to create floors only.
-                                    </p>
-                                    {{ setup_limits|json_script:"setup-limits" }}
-                                    <p id="setup-summary" class="fw-semibold mb-0" data-default="{{ record.default_bed_configuration_id }}" role="status"></p>
-                                {% else %}
-                                    {{ floor_plans|json_script:"generation-floors" }}
-                                    <p class="small text-muted">Up to {{ generation_limit }} new rooms per submission, within the selected floor's limit.</p>
-                                    <p id="generation-summary" class="fw-semibold mb-0" role="status"></p>
-                                {% endif %}
-                            </section>
-                        </div>
+                        {% include "accommodation/inventory_plan_form.html" %}
                     {% else %}
                         {% include "accommodation/form_fields.html" %}
                     {% endif %}

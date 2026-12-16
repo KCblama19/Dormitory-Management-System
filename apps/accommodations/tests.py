@@ -656,6 +656,40 @@ class HierarchyTests(TestCase):
         self.assertContains(self.client.get(parent), "Room and bed overview")
         self.assertEqual(self.client.get(endpoint + "?" + query, HTTP_X_WORKSPACE_DIALOG="1").status_code, 403)
 
+    def test_generate_rooms_dialog_keeps_floor_context_and_validates_batch(self):
+        manager = self.make_staff("GENMANAGER", role=Staff.Role.BUILDING_MANAGER)
+        self.client.force_login(manager)
+        origin = accommodation_url("floor-detail", self.floor) + "?view=table&match=room"
+        endpoint = accommodation_url("room-generate")
+        trigger = f'{endpoint}?floor={self.floor.pk}'
+        floor_page = self.client.get(origin)
+        self.assertContains(floor_page, f'href="{trigger}" class="btn btn-outline-secondary" data-workspace-dialog')
+        self.assertContains(floor_page, "js/building-setup.js")
+
+        dialog_url = endpoint + "?" + urlencode({"floor": self.floor.pk, "dialog_origin": origin})
+        fragment = self.client.get(dialog_url, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertContains(fragment, 'name="workspace-dialog-count"')
+        self.assertContains(fragment, 'id="generation-summary"')
+        self.assertContains(fragment, "Confirm room generation")
+
+        payload = {"workspace-dialog-floor": self.floor.pk, "workspace-dialog-count": 3}
+        invalid = self.client.post(dialog_url, payload)
+        self.assertContains(invalid, "data-workspace-record-form", status_code=422)
+        self.assertTrue(invalid.context["workspace_form_dialog"])
+        self.assertEqual(self.floor.rooms.count(), 1)
+
+        self.assertRedirects(
+            self.client.post(dialog_url, {**payload, "workspace-dialog-count": 2}),
+            origin,
+        )
+        self.assertEqual(self.floor.rooms.count(), 3)
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
+        self.assertContains(self.client.get(trigger), 'name="count"')
+
+        self.client.force_login(self.make_staff("GENSTAFF"))
+        self.assertNotContains(self.client.get(origin), "Generate rooms")
+        self.assertEqual(self.client.get(dialog_url, HTTP_X_WORKSPACE_DIALOG="1").status_code, 403)
+
     def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
         self.client.force_login(self.admin)
         url = accommodation_url("room-generate")

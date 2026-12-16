@@ -49,7 +49,16 @@ class GenerateRoomsForm(CreateRoomForm):
 class GenerateRoomsView(CreateRoomView):
     form_class = GenerateRoomsForm
     description = "Create new rooms and their beds together."
-    submit_label = "Generate rooms"
+    submit_label = "Confirm room generation"
+    dialog_enabled = True
+    dialog_fields = "accommodation/generation_dialog_fields.html"
+
+    def get_form(self, data=None):
+        form = super().get_form(data)
+        if self.dialog_origin() and getattr(self, "parent", None):
+            floor = form.fields["floor"]
+            floor.queryset = floor.queryset.filter(pk=self.parent.pk)
+        return form
 
     def render_form(self, form, **extra):
         floors = form.fields["floor"].queryset.select_related(
@@ -74,6 +83,9 @@ class GenerateRoomsView(CreateRoomView):
     def save(self, form):
         rooms = RoomService.generate_rooms(actor=self.request.user, **form.cleaned_data)
         messages.success(self.request, f"Created {len(rooms)} rooms and their beds.")
+        origin = self.dialog_origin()
+        if origin:
+            return redirect(origin)
         return redirect("accommodation:floor-detail", pk=rooms[0].floor_id)
 
 

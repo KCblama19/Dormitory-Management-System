@@ -90,7 +90,7 @@
                         <div class="dms-contextual-actions">
                             {% if children.directory %}<a href="{{ children.directory }}" class="btn btn-outline-secondary"><i class="bi bi-list-ul" aria-hidden="true"></i> {% translate "Browse" %} {{ children.label|default:detail.section_label|lower }}</a>{% endif %}
                             {% if children.bed_directory %}<a href="{{ children.bed_directory }}" class="btn btn-outline-secondary">{% translate "Browse beds" %}</a>{% endif %}
-                            {% if children.extra %}<a href="{{ children.extra }}" class="btn btn-outline-secondary">{% translate "Generate rooms" %}</a>{% endif %}
+                            {% if children.extra %}<a href="{{ children.extra }}" class="btn btn-outline-secondary" data-workspace-dialog aria-haspopup="dialog">{% translate "Generate rooms" %}</a>{% endif %}
                             {% if children.create and children.page.object_list or children.create and children.view %}
                                 <a href="{{ children.create }}" class="btn btn-dark" data-workspace-dialog aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ children.create_label }}</a>
                             {% endif %}

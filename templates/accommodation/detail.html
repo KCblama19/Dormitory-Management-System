@@ -8,6 +8,11 @@
 
 {% block title %}{{ title }}{% endblock %}
 
+{% block extra_js %}
+    {{ block.super }}
+    {% if children.extra %}<script src="{% static 'js/building-setup.js' %}" defer></script>{% endif %}
+{% endblock %}
+
 {% block workspace_breadcrumbs %}
     {% include "includes/breadcrumbs.html" with parent_label=directory_label parent_url=directory_url ancestors=parents current_label=title only %}
 {% endblock %}

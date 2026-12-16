@@ -306,6 +306,7 @@ class RecordFormView(HierarchyView):
     description = ""
     submit_label = "Save"
     dialog_enabled = False
+    dialog_fields = "accommodation/form_fields.html"
     create_detail = False
 
     def dispatch(self, request, *args, **kwargs):
@@ -406,7 +407,7 @@ class RecordFormView(HierarchyView):
             query = self.request.GET.copy()
             dialog_context = {
                 **context, "dialog_size": "compact" if self.model is Bed else "wide",
-                "dialog_fields": "accommodation/form_fields.html",
+                "dialog_fields": self.dialog_fields,
                 "dialog_action": self.request.path + "?" + query.urlencode(),
             }
             if self.request.method == "GET":

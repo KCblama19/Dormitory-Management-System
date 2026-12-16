@@ -328,7 +328,6 @@ urlpatterns = [
         GenerateRoomsView.as_view(
             **room_views,
             title="Generate rooms",
-            submit_label="Confirm room generation",
         ),
         name="room-generate",
     ),

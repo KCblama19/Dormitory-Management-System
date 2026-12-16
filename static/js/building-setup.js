@@ -1,36 +1,47 @@
 (() => {
-    const read = id => JSON.parse(document.getElementById(id).textContent);
-    const setup = document.querySelector("#setup-summary");
-    const generation = document.querySelector("#generation-summary");
-    const summary = setup || generation;
-    if (!summary) return;
+    const read = (form, id) => JSON.parse(form.querySelector("#" + id).textContent);
 
-    const capacities = read("setup-bed-capacities");
-    const fields = summary.closest("form").elements;
-    const configuration = fields.bed_configuration_override;
+    function initializeGeneration(root) {
+        const summary = root.querySelector("#generation-summary");
+        if (!summary || summary.dataset.initialized) return;
+        summary.dataset.initialized = "true";
+        const form = summary.closest("form");
+        const capacities = read(form, "setup-bed-capacities");
+        const floors = read(form, "generation-floors");
+        const prefix = summary.dataset.formPrefix;
+        const field = name => form.elements.namedItem(prefix ? prefix + "-" + name : name);
+        const floorField = field("floor");
+        const countField = field("count");
+        const configuration = field("bed_configuration_override");
 
-    if (generation) {
-        const floors = read("generation-floors");
-        const update = () => {
-            const floor = floors[fields.floor.value];
+        function update() {
+            const floor = floors[floorField.value];
             if (!floor) {
                 summary.textContent = "Select a floor to estimate inventory.";
                 return;
             }
-            const count = fields.count.valueAsNumber;
+            const count = countField.valueAsNumber;
             const beds = capacities[configuration.value] ?? floor.beds;
             const source = configuration.value ? "Room override" : `${floor.source} · ${floor.configuration}`;
             const slots = floor.remaining === null ? "No floor room limit" : `${floor.remaining} remaining room slots`;
             const estimate = Number.isInteger(count) && count > 0 ? ` · ${count} rooms · ${count * beds} beds` : "";
             const warning = floor.remaining !== null && count > floor.remaining ? " · Exceeds remaining room slots" : "";
             summary.textContent = `${source} · ${beds} beds per room · ${slots}${estimate}${warning}`;
-        };
-        for (const field of [fields.floor, fields.count, configuration]) field.addEventListener("input", update);
+        }
+        for (const control of [floorField, countField, configuration]) control.addEventListener("input", update);
         update();
-        return;
     }
 
-    const limits = read("setup-limits");
+    initializeGeneration(document);
+    document.addEventListener("shown.bs.modal", event => initializeGeneration(event.target));
+
+    const summary = document.querySelector("#setup-summary");
+    if (!summary) return;
+    const form = summary.closest("form");
+    const fields = form.elements;
+    const configuration = fields.bed_configuration_override;
+    const capacities = read(form, "setup-bed-capacities");
+    const limits = read(form, "setup-limits");
     const {floor_count: floors, max_rooms_per_floor: maximum, rooms_per_floor: rooms} = fields;
     let followMaximum = rooms.value === maximum.value;
 
@@ -41,7 +52,7 @@
         }
         const floorCount = floors.valueAsNumber;
         const roomCount = floorCount * rooms.valueAsNumber;
-        const bedsPerRoom = capacities[configuration.value || setup.dataset.default];
+        const bedsPerRoom = capacities[configuration.value || summary.dataset.default];
         const bedCount = roomCount * bedsPerRoom;
         const source = configuration.value ? "Floor override" : "Building default";
         let warning = "";

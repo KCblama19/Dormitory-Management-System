@@ -13,7 +13,11 @@
                 {% if building_create %}
                     <button type="submit" name="continue_to_setup" value="1" class="btn btn-outline-primary">Save and set up</button>
                 {% endif %}
-                {% include "includes/save_button.html" with disabled=disable_save only %}
+                {% if generation %}
+                    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+                {% else %}
+                    {% include "includes/save_button.html" with disabled=disable_save only %}
+                {% endif %}
             </div>
         </form>
     </div>
