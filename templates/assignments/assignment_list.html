@@ -17,6 +17,9 @@
             <h1 class="dms-page-title">{% if self_service %}My accommodation{% elif work_title %}{{ work_title }}{% else %}Assignments{% endif %}</h1>
             <p class="dms-page-description">{% if work_item == 'transfers' %}Review open moves. Building managers handle same-building transfers. Moves between buildings require a global administrator.{% elif show_history %}Browse current and past accommodation records.{% elif work_item == 'arrivals' %}Ordinary reservations within their campus-local arrival window, including early arrivals.{% elif work_item == 'overdue' %}Reservations past their check-in deadline, including those awaiting expiry.{% else %}Review reservations, current stays and housing requests.{% endif %}</p>
         </div>
+        {% if work_item == "transfers" and not self_service %}
+            <a class="btn btn-outline-primary" href="{% url 'assignments:transfer-batch-list' %}">Transfer batches</a>
+        {% endif %}
     </header>
     <nav class="nav nav-tabs mb-3" aria-label="Assignment scope">
         <a class="nav-link{% if not show_history %} active{% endif %}" href="{% querystring scope=None work=None page=None %}" {% if not show_history %}aria-current="page"{% endif %}>Current</a>

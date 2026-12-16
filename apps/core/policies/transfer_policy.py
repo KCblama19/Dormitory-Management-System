@@ -3,6 +3,10 @@ from apps.core.policies.base import BasePolicy
 
 class TransferPolicy(BasePolicy):
     @classmethod
+    def can_start_bulk_transfer(cls, actor):
+        return cls.is_global_admin(actor) or cls.works_in_building(actor, cls.managed_building(actor))
+
+    @classmethod
     def can_request_transfer(cls, actor, *, source, destination_building):
         source_building = source.bed.room.floor.building
 

@@ -1,0 +1,71 @@
+{% extends "layouts/workspace.html" %}
+{% load housing_labels %}
+
+{% block title %}New bulk transfer{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "assignments:transfer-batch-list" as batches_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Transfer batches" parent_url=batches_url current_label="New bulk transfer" only %}
+{% endblock %}
+
+{% block content %}
+<header class="dms-page-header"><h1 class="dms-page-title">New bulk transfer</h1></header>
+<div class="dms-workflow-layout dms-workspace-workflow">
+    {% include "includes/workflow_progress.html" %}
+    <form method="post" class="dms-panel dms-workflow-stage" data-enhanced-select>
+        {% csrf_token %}
+        {% for source in sources %}<input type="hidden" name="sources" value="{{ source.pk }}">{% endfor %}
+        {% if current_step != 1 %}
+            <input type="hidden" name="q" value="{{ q }}">
+            {% for filter in filters %}<input type="hidden" name="{{ filter.name }}" value="{{ filter.selected }}">{% endfor %}
+        {% endif %}
+        <section class="dms-form-section">
+            {% for error in roster_errors %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endfor %}
+            {% include "includes/form_errors.html" with form=form only %}
+            {% if current_step == 1 %}
+                {% include "assignments/includes/transfer_batch_roster.html" %}
+            {% elif current_step == 2 %}
+                <h2 class="h5">Destination beds</h2>
+                {{ form.move_date.as_hidden }}{{ form.reason.as_hidden }}
+                {% if form.authorize_placement %}{{ form.authorize_placement.as_hidden }}{{ form.placement_academic_year.as_hidden }}{% endif %}
+                <div class="dms-form-grid">
+                    {% include "includes/form_field.html" with field=form.method only %}
+                    {% include "includes/form_field.html" with field=form.destination_building only %}
+                </div>
+                <p class="text-muted mt-3">Automatic selects an exact mapping for review. Recommended fills a suggested mapping you can change. Manual accepts the exact beds you choose.</p>
+                <div class="d-flex gap-2 flex-wrap mb-3">
+                    <button type="submit" name="action" value="accommodation" formnovalidate class="btn btn-outline-secondary">Update destination choices</button>
+                    <button type="submit" name="action" value="recommend" formnovalidate class="btn btn-outline-secondary">Suggest exact beds</button>
+                </div>
+                {% if suggested %}<p>Suggested beds are selected below. Review or change them before continuing.</p>{% endif %}
+                {% include "includes/form_errors.html" with form=beds_form only %}
+                <div class="dms-form-grid">
+                    {% for field in beds_form %}{% include "includes/form_field.html" with field=field only %}{% endfor %}
+                </div>
+            {% else %}
+                <h2 class="h5">Review exact transfers</h2>
+                {% for field in form %}{{ field.as_hidden }}{% endfor %}
+                <input type="hidden" name="review" value="{{ signature }}">
+                <dl class="dms-form-grid v8-ticket-facts">
+                    {% include "includes/detail_field.html" with label="Planned move (destination campus)" value=form.cleaned_data.move_date only %}
+                    {% include "includes/detail_field.html" with label="Shared reason" value=form.cleaned_data.reason only %}
+                </dl>
+                <p>Authorization reserves all {{ rows|length }} exact destinations. Each current stay remains occupied until the corresponding physical move.</p>
+                {% include "assignments/includes/transfer_batch_mapping.html" %}
+            {% endif %}
+        </section>
+        <div class="dms-form-actions">
+            {% if current_step == 1 %}
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:transfer-batch-list' %}">Cancel</a>
+                <button type="submit" class="btn btn-primary" name="action" value="accommodation">Choose destinations</button>
+            {% elif current_step == 2 %}
+                <button type="submit" name="action" value="edit_roster" formnovalidate class="btn btn-outline-secondary">Edit roster and schedule</button>
+                <button type="submit" name="action" value="review" formnovalidate class="btn btn-primary">Review transfers</button>
+            {% else %}
+                {% for source, bed, change in rows %}<input type="hidden" name="bed_{{ source.pk }}" value="{{ bed.pk }}">{% endfor %}
+                <button type="submit" name="action" value="accommodation" class="btn btn-outline-secondary">Edit destinations</button>
+                <button type="submit" name="action" value="confirm" class="btn btn-primary">{% if authorized %}Authorize batch{% else %}Submit for approval{% endif %}</button>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}

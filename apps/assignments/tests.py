@@ -1974,15 +1974,19 @@ class CoordinatedTransferMigrationTests(LifecycleFixtures, TransactionTestCase):
         self.make_lifecycle_fixtures()
         transfer = self.transfer(self.occupied())
         old = ("assignments", "0003_allow_transfer_cancellation_request_reason")
-        current = ("assignments", "0004_coordinated_transfer_placement")
+        coordinated = ("assignments", "0004_coordinated_transfer_placement")
+        current = ("assignments", "0005_transfer_batch")
         executor = MigrationExecutor(connection)
         rollback = executor.migration_plan([("profiles", "0013_link_historical_decisions")])
-        self.assertNotIn(current, {(entry.app_label, entry.name) for entry, _ in rollback})
+        affected = {(entry.app_label, entry.name) for entry, _ in rollback}
+        self.assertNotIn(coordinated, affected)
+        self.assertNotIn(current, affected)
 
         with transaction.atomic():
             MigrationExecutor(connection).migrate([old])
             MigrationExecutor(connection).migrate([current])
             transfer.refresh_from_db()
+            self.assertIsNone(transfer.batch_id)
             self.assertEqual(transfer.placement_plan, {})
             self.assertIsNone(transfer.placement_academic_year_id)
             self.assertEqual(transfer.transfer_reason, "A quieter location")

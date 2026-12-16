@@ -75,6 +75,11 @@ class TransferRequest(TimeStampModel):
         ),
     )
 
+    batch = models.ForeignKey(
+        "assignments.TransferBatch", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="transfers", editable=False,
+    )
+
     # =========================================================
     # REQUEST DETAILS
     # =========================================================

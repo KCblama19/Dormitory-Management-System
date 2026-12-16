@@ -1,0 +1,70 @@
+{% load housing_labels %}
+<h2 class="h5">Students and schedule</h2>
+{{ form.method.as_hidden }}{{ form.destination_building.as_hidden }}
+<div class="dms-form-grid">
+    {% include "includes/form_field.html" with field=form.move_date only %}
+    {% if form.placement_academic_year %}
+        {% include "includes/form_field.html" with field=form.placement_academic_year only %}
+    {% endif %}
+    {% include "includes/form_field.html" with field=form.reason full_width=True only %}
+    {% if form.authorize_placement %}
+        {% include "includes/form_field.html" with field=form.authorize_placement full_width=True only %}
+    {% endif %}
+</div>
+<hr>
+<h3 class="h6">Find occupants</h3>
+<div class="dms-form-grid">
+    <div class="dms-form-field">
+        <label for="transfer-batch-q">Student name or ID</label>
+        <input type="search" name="q" id="transfer-batch-q" maxlength="120" value="{{ q }}" class="form-control">
+    </div>
+    {% for filter in filters %}
+        <div class="dms-form-field">
+            <label for="{{ filter.name }}">{{ filter.label }}</label>
+            <select id="{{ filter.name }}" name="{{ filter.name }}" class="form-select">
+                <option value="">All</option>
+                {% for id, label in filter.options %}
+                    <option value="{{ id }}"{% if filter.selected == id|stringformat:"s" %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    {% endfor %}
+</div>
+<div class="d-flex gap-2 flex-wrap mt-3">
+    <button type="submit" name="action" value="find" formnovalidate class="btn btn-outline-primary">Find occupants</button>
+    {% if page.paginator.count %}
+        <button type="submit" name="action" value="add_filtered" formnovalidate class="btn btn-outline-secondary">Add all {{ page.paginator.count }} filtered occupants</button>
+    {% endif %}
+</div>
+<div class="dms-allocation-rosters mt-3">
+    <fieldset>
+        <legend class="h6">Eligible occupants</legend>
+        {% for source in page %}
+            <label class="dms-allocation-student">
+                <input type="checkbox" name="pick" value="{{ source.pk }}" class="form-check-input"{% if source in sources %} checked disabled{% endif %}>
+                <span><strong>{{ source.student|housing_student }}</strong><br><small>{{ source.bed|housing_bed }}</small></span>
+            </label>
+        {% empty %}
+            <p class="text-muted">No eligible occupants match these filters.</p>
+        {% endfor %}
+        {% if page.paginator.count %}
+            <input type="hidden" name="current_page" value="{{ page.number }}">
+            <nav class="d-flex gap-2 flex-wrap mt-2" aria-label="Occupant pages">
+                <span>{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+                {% if page.has_previous %}<button name="page" value="{{ page.previous_page_number }}" type="submit" formnovalidate class="btn btn-sm btn-outline-secondary">Previous</button>{% endif %}
+                {% if page.has_next %}<button name="page" value="{{ page.next_page_number }}" type="submit" formnovalidate class="btn btn-sm btn-outline-secondary">Next</button>{% endif %}
+            </nav>
+        {% endif %}
+    </fieldset>
+    <section aria-label="Selected occupants">
+        <h3 class="h6">Selected occupants ({{ sources|length }})</h3>
+        <ul class="list-unstyled">
+            {% for source in sources %}
+                <li class="dms-allocation-summary-row">
+                    <span>{{ source.student|housing_student }}</span>
+                    <button type="submit" name="remove" value="{{ source.pk }}" formnovalidate class="btn btn-sm btn-outline-secondary">Remove<span class="visually-hidden"> {{ source.student.full_name }}</span></button>
+                </li>
+            {% empty %}<li class="text-muted">Select 2 to 50 occupants.</li>{% endfor %}
+        </ul>
+    </section>
+</div>

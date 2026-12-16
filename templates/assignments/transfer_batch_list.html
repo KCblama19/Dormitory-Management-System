@@ -1,0 +1,31 @@
+{% extends "layouts/workspace.html" %}
+
+{% block title %}Transfer batches{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "assignments:assignment-list" as assignment_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Assignments" parent_url=assignment_url current_label="Transfer batches" only %}
+{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <h1 class="dms-page-title">Transfer batches</h1>
+    <a class="btn btn-primary" href="{% url 'assignments:transfer-batch-new' %}">New bulk transfer</a>
+</header>
+<section class="dms-panel">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Transfer batches">
+        <table class="table align-middle mb-0">
+            <thead><tr><th scope="col">Reason</th><th scope="col">Planned move</th><th scope="col">Decision</th><th scope="col">Physical moves</th></tr></thead>
+            <tbody>
+                {% for batch in batches %}
+                    <tr>
+                        <th scope="row"><a class="text-break" href="{% url 'assignments:transfer-batch-detail' batch.pk %}">{{ batch.reason|truncatechars:110 }}</a></th>
+                        <td>{{ batch.move_date }}</td><td>{{ batch.get_status_display }}</td><td>{{ batch.moved }} of {{ batch.count }} transferred</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4">No transfer batches are available in your scope.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "includes/pagination.html" %}
+</section>
+{% endblock %}

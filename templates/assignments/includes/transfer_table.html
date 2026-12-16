@@ -22,7 +22,9 @@
                                 {% if transfer.requested_move_date %}<div class="text-muted small">Move {{ transfer.requested_move_date|date:"d M Y" }}</div>{% endif %}
                             </td>
                             <td class="text-end">
-                                {% if transfer.available_actions.decide %}
+                                {% if transfer.batch_id and transfer.status == 'PENDING' %}
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'assignments:transfer-batch-detail' transfer.batch_id %}">Review batch</a>
+                                {% elif transfer.available_actions.decide %}
                                     <a class="btn btn-sm btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:transfer-decide' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Review</a>
                                 {% elif transfer.available_actions.complete %}
                                     <a class="btn btn-sm btn-primary" data-record-drawer="housing-action" href="{% url 'assignments:transfer-complete' assignment.pk transfer.pk %}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">Complete move</a>

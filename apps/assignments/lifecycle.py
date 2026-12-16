@@ -64,6 +64,8 @@ def accommodation_entry_actions(actor, assignment, *, has_open_transfer, pending
 
 def transfer_action_state(transfer, action):
     pending = transfer.status == TransferRequest.Status.PENDING
+    if pending and transfer.batch_id:
+        return False
     approved = transfer.status == TransferRequest.Status.APPROVED
     cancellation_requested = transfer.cancellation_requested_at is not None
     if action == "cancel":

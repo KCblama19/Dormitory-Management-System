@@ -1,0 +1,16 @@
+{% load housing_labels %}
+<div class="table-responsive" tabindex="0" role="region" aria-label="Exact transfer mapping">
+    <table class="table align-middle mb-0">
+        <thead><tr><th scope="col">Student</th><th scope="col">Source bed</th><th scope="col">Destination bed</th><th scope="col">Institutional placement</th></tr></thead>
+        <tbody>
+            {% for source, bed, change in rows %}
+                <tr>
+                    <th scope="row">{{ source.student|housing_student }}</th>
+                    <td>{{ source.bed|housing_bed }}</td>
+                    <td>{{ bed|housing_bed }}</td>
+                    <td>{% if change %}Changes when the physical move is confirmed{% else %}Destination is authorized for the planned move date{% endif %}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

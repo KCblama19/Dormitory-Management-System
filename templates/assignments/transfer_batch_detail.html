@@ -1,0 +1,53 @@
+{% extends "layouts/workspace.html" %}
+{% load housing_labels %}
+
+{% block title %}Transfer batch{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "assignments:transfer-batch-list" as batches_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Transfer batches" parent_url=batches_url current_label="Transfer batch" only %}
+{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">Transfer batch</h1>
+        <p class="dms-page-description">{{ batch.get_status_display }} · {{ moved }} of {{ transfers|length }} transferred</p>
+    </div>
+</header>
+<section class="dms-panel dms-form-section mb-3">
+    <dl class="dms-form-grid v8-ticket-facts">
+        {% include "includes/detail_field.html" with label="Planned move (destination campus)" value=batch.move_date only %}
+        {% include "includes/detail_field.html" with label="Selection method" value=batch.get_method_display only %}
+        {% include "includes/detail_field.html" with label="Initiated by" value=batch.initiated_by only %}
+        {% if batch.decided_at %}{% include "includes/detail_field.html" with label="Decision by" value=batch.decided_by only %}{% endif %}
+        {% include "includes/detail_field.html" with label="Reason" value=batch.reason only %}
+    </dl>
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Transfer outcomes">
+        <table class="table align-middle mb-0">
+            <thead><tr><th scope="col">Student</th><th scope="col">Source bed</th><th scope="col">Destination bed</th><th scope="col">Placement</th><th scope="col">Transfer status</th></tr></thead>
+            <tbody>
+                {% for transfer in transfers %}
+                    <tr>
+                        <th scope="row"><a href="{% url 'assignments:assignment-detail' transfer.source_assignment_id %}#housing-requests">{{ transfer.source_assignment.student|housing_student }}</a></th>
+                        <td>{{ transfer.source_assignment.bed|housing_bed }}</td>
+                        <td>{{ transfer.destination_bed|housing_bed }}</td>
+                        <td>{% if transfer.placement_plan.change %}Changes at physical completion{% else %}Destination authorized for planned date{% endif %}</td>
+                        <td>{{ transfer.get_status_display }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% if can_decide %}
+    <form method="post" class="dms-panel">
+        {% csrf_token %}
+        {{ form.snapshot }}
+        <section class="dms-form-section">
+            {% include "includes/form_errors.html" with form=form only %}
+            <p>Authorization reserves all reviewed destinations. Physical moves are confirmed individually.</p>
+            {% include "includes/form_field.html" with field=form.approve only %}
+        </section>
+        <div class="dms-form-actions"><button type="submit" class="btn btn-primary">Record batch decision</button></div>
+    </form>
+{% endif %}
+{% endblock %}

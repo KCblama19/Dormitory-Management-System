@@ -1,4 +1,7 @@
 from django.urls import path
+from apps.assignments.views.transfer_batch_views import (
+    TransferBatchCreateView, TransferBatchDetailView, TransferBatchListView,
+)
 
 from apps.assignments.views.views import (
     AssignmentCheckInView,
@@ -45,6 +48,9 @@ from apps.assignments.views.allocation_views import (
 app_name = "assignments"
 
 urlpatterns = [
+    path("transfers/bulk/", TransferBatchListView.as_view(), name="transfer-batch-list"),
+    path("transfers/bulk/new/", TransferBatchCreateView.as_view(), name="transfer-batch-new"),
+    path("transfers/bulk/<uuid:batch_id>/", TransferBatchDetailView.as_view(), name="transfer-batch-detail"),
     path(
         "allocations/new/",
         AdministrativeAllocationView.as_view(),
