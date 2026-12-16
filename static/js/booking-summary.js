@@ -1,4 +1,39 @@
 (() => {
+    const search = document.querySelector("[data-booking-discovery]");
+    if (!search) return;
+    const help = document.getElementById("room-filter-help");
+    if (help) {
+        help.hidden = false;
+        search.setAttribute("aria-describedby", help.id);
+    }
+
+    function applyFilters() {
+        if (search.matches(":valid")) search.requestSubmit();
+    }
+
+    const date = search.elements.planned_check_in;
+    let pendingDate = false;
+    search.addEventListener("change", event => {
+        const field = event.target;
+        if (field.matches("select")) {
+            applyFilters();
+        } else if (field === date) {
+            // Allow manual editing to finish before navigating. Calendar selection
+            // dispatches change after returning focus to its own trigger.
+            pendingDate = field === document.activeElement;
+            if (!pendingDate) applyFilters();
+        }
+    });
+    search.addEventListener("focusout", event => {
+        if (!pendingDate) return;
+        const dateField = date.closest(".dms-date-field") || date;
+        if (!dateField.contains(event.target) || dateField.contains(event.relatedTarget)) return;
+        pendingDate = false;
+        if (!event.relatedTarget?.closest('button[type="submit"], a')) applyFilters();
+    });
+})();
+
+(() => {
     const summary = document.querySelector(".booking-summary");
     const header = document.querySelector(".dms-workspace-header");
     if (!summary || !header || !window.ResizeObserver) return;

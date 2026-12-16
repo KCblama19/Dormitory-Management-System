@@ -58,7 +58,7 @@
     {% else %}
         <div class="booking-layout">
             <div class="booking-selection">
-                <form method="get" class="dms-panel dms-form-section" aria-label="Accommodation search">
+                <form method="get" class="dms-panel dms-form-section" aria-label="Accommodation search" data-booking-discovery>
                     <input type="hidden" name="stage" value="select">
                     <div class="dms-form-grid">
                         {% include "includes/form_field.html" with field=discovery.planned_check_in only %}
@@ -80,7 +80,13 @@
                     {% if is_group %}
                         <a class="d-inline-block mt-2" href="{% url 'bookings:student_roommate_group_list' %}">Manage roommate groups</a>
                     {% endif %}
-                    <button class="btn btn-primary mt-3 d-block" type="submit">Search rooms</button>
+                    <p id="room-filter-help" class="small text-muted mt-2 mb-0" hidden>Changing a filter refreshes the room results.</p>
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button class="btn btn-primary" type="submit">Search rooms</button>
+                        {% if request.GET.planned_check_in or request.GET.group_id or request.GET.building_id or request.GET.building %}
+                            <a class="btn btn-outline-secondary" href="?stage=select">Clear filters</a>
+                        {% endif %}
+                    </div>
                 </form>
                 <section class="dms-panel dms-form-section" aria-labelledby="search-results">
                     <h2 class="h5" id="search-results">Rooms</h2>
