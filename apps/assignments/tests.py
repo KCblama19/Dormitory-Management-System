@@ -6,7 +6,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core.management import call_command
-from django.db import connection, connections, transaction
+from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
@@ -1351,6 +1351,82 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(transfer.cancellation_reason, "Plans changed")
         self.assertEqual(reservation.cancellation_reason, "Plans changed")
 
+    def test_manager_direct_transfer_requires_exact_review_and_keeps_source_occupied(self):
+        source = self.occupied()
+        destination = self.destination(source)
+        url = allocation_url("transfer-request", source.pk)
+        payload = {
+            "destination_bed": destination.pk, "reason": "Approved relocation",
+            "requested_move_date": self.day,
+        }
+        self.client.force_login(self.student.user)
+        self.assertEqual(self.client.post(url, {**payload, "transfer_action": "review"}).status_code, 403)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.post(url, {**payload, "transfer_action": "authorize"}).status_code, 403)
+        self.assertFalse(TransferRequest.objects.exists())
+
+        self.client.force_login(self.manager)
+        review = self.client.post(url, {**payload, "transfer_action": "review"})
+        self.assertContains(review, "The student already has institutional authorization")
+        self.assertContains(review, "Step 2 of 2")
+        self.assertFalse(TransferRequest.objects.exists())
+        confirmation = {**payload, "transfer_action": "authorize", "direct_review": review.context["direct_review"]}
+        self.assertContains(self.client.post(url, {**confirmation, "reason": "Tampered"}), "details changed")
+        self.assertFalse(TransferRequest.objects.exists())
+        self.assertRedirects(self.client.post(url, confirmation), allocation_url("assignment-detail", source.pk))
+        transfer = TransferRequest.objects.get()
+        self.assertEqual((transfer.status, transfer.initiated_by, transfer.decided_by),
+                         (TransferRequest.Status.APPROVED, self.manager, self.manager))
+        reservation = transfer.destination_assignment
+        self.assertEqual((reservation.bed, reservation.status, reservation.grace_period_days),
+                         (destination, Assignment.Status.RESERVED, source.grace_period_days))
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+        self.client.post(url, confirmation)
+        self.assertEqual(TransferRequest.objects.count(), 1)
+
+    def test_direct_transfer_failed_reservation_rolls_back_the_request(self):
+        source = self.reserve()
+        destination = self.destination(source)
+        options = dict(
+            actor=self.manager, source_assignment=source, destination_bed=destination,
+            reason="Approved relocation", requested_move_date=self.day,
+        )
+        with self.assertRaisesMessage(ConflictError, "checked-in source"):
+            TransferService.authorize_transfer(**options)
+        AssignmentService.check_in(actor=self.staff, assignment=source)
+        with self.assertRaisesMessage(ValidationError, "other than the current bed"):
+            TransferService.authorize_transfer(**{**options, "destination_bed": source.bed})
+        with patch.object(Assignment, "save", side_effect=IntegrityError("Test reservation failure")):
+            with self.assertRaisesMessage(ConflictError, "could not be reserved"):
+                TransferService.authorize_transfer(**options)
+        self.assertFalse(TransferRequest.objects.exists())
+        self.assertEqual(Assignment.objects.count(), 1)
+        source.refresh_from_db()
+        self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+
+    def test_cross_campus_direct_transfer_authorizes_placement_at_physical_completion(self):
+        source = self.occupied()
+        destination = self.transfer_target(cross_campus=True)
+        initial = self.student.current_building_placement
+        options = {
+            "source_assignment": source, "destination_bed": destination,
+            "reason": "Coordinated relocation", "requested_move_date": self.day,
+            "authorize_placement": True, "placement_academic_year": self.year,
+        }
+        with self.assertRaises(PermissionDenied):
+            TransferService.authorize_transfer(actor=self.manager, **options)
+        with self.assertRaisesMessage(ValidationError, "Confirm institutional authorization"):
+            TransferService.authorize_transfer(actor=self.admin, **{**options, "authorize_placement": False})
+        self.assertFalse(TransferRequest.objects.exists())
+        transfer = TransferService.authorize_transfer(actor=self.admin, **options)
+        self.assertEqual(transfer.destination_assignment.bed, destination)
+        self.assertEqual(self.student.current_building_placement, initial)
+        self.assertEqual(self.student.campus_assignments.count(), 1)
+        TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
+        self.assertEqual(self.student.current_building_placement.building, destination.building)
+        self.assertEqual(self.student.campus_assignments.count(), 2)
+
     def test_transfer_completion_and_transfer_origin_guards(self):
         source = self.occupied()
         transfer = self.transfer(source)
@@ -1816,6 +1892,25 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
             self.assertEqual(active.transfer_request, transfer)
         source.refresh_from_db()
         self.assertEqual(source.status, Assignment.Status.CHECKED_IN)
+
+    def test_competing_direct_transfers_reserve_the_exact_bed_once(self):
+        first = self.occupied()
+        second_student = make_student("LIFERACE", self.building.campus, self.year,
+                                      building=self.building, actor=self.admin)
+        second = AssignmentService.check_in(actor=self.staff, assignment=self.reserve(second_student))
+        destination = RoomService.create_room(actor=self.admin, floor=self.floor).beds.first()
+
+        def authorize(source):
+            return TransferService.authorize_transfer(
+                actor=self.manager, source_assignment=source, destination_bed=destination,
+                reason="Room relocation", requested_move_date=self.day,
+            )
+
+        results = self.race(lambda: authorize(first), lambda: authorize(second))
+        self.assertEqual(results.count("conflict"), 1)
+        transfer = TransferRequest.objects.get()
+        self.assertEqual(transfer.destination_assignment.bed, destination)
+        self.assertEqual(Assignment.objects.filter(id__in=[first.pk, second.pk], status="CHECKED_IN").count(), 2)
 
     def test_coordinated_completion_and_cancellation_serialize_with_placement_change(self):
         from apps.profiles.student.services.building_placement_service import BuildingPlacementService

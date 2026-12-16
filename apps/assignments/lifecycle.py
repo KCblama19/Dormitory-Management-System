@@ -53,6 +53,12 @@ def accommodation_entry_actions(actor, assignment, *, has_open_transfer, pending
                 actor, source=assignment, destination_building=assignment.bed.building,
             )
         ),
+        "authorize_transfer": (
+            occupied and not has_open_transfer and eligible_for_arrival(assignment)
+            and TransferPolicy.can_approve_transfer(
+                actor, source=assignment, destination_building=assignment.bed.building,
+            )
+        ),
     }
 
 

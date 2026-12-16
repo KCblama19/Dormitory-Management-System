@@ -20,5 +20,5 @@
     {% else %}
         <a class="btn btn-outline-secondary" data-housing-dismiss href="{{ detail_url }}">Back to assignment</a>
     {% endif %}
-    <button type="submit" class="btn {% if destructive %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>
+    <button type="submit" class="btn {% if destructive %}btn-danger{% else %}btn-primary{% endif %}"{% if direct_entry %} name="transfer_action" value="review"{% endif %}>{{ submit_label }}</button>
 </div>

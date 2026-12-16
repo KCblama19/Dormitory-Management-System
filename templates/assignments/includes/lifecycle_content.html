@@ -31,7 +31,11 @@
                 <form method="post" action="{{ request.get_full_path }}" data-housing-action data-prevent-repeat-submit data-enhanced-select>
                     {% csrf_token %}
                     {% include "assignments/includes/transfer_comparison.html" %}
-                    {% include "assignments/includes/operation_fields.html" %}
+                    {% if direct_review %}
+                        {% include "assignments/includes/direct_transfer_review.html" %}
+                    {% else %}
+                        {% include "assignments/includes/operation_fields.html" %}
+                    {% endif %}
                 </form>
             </section>
         {% endif %}

@@ -17,8 +17,17 @@
             <p class="dms-page-description">{{ assignment.student|housing_student }}</p>
         </div>
     </header>
-    {% include "assignments/includes/lifecycle_content.html" %}
-    {% if not show_destination_filters %}
+    {% if direct_entry and not state_error %}
+        <div class="dms-workflow-layout dms-workspace-workflow">
+            {% include "includes/workflow_progress.html" %}
+            <div class="dms-workflow-stage">
+                {% include "assignments/includes/lifecycle_content.html" %}
+            </div>
+        </div>
+    {% else %}
+        {% include "assignments/includes/lifecycle_content.html" %}
+    {% endif %}
+    {% if not show_destination_filters and not direct_entry %}
         <template data-housing-action-fragment>
             <div data-housing-body data-housing-content>
                 <h2 class="h5">{{ title }}</h2>

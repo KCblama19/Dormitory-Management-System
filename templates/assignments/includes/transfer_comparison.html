@@ -19,7 +19,7 @@
         {% if selected_destination %}
             {% include "assignments/includes/location.html" with bed=selected_destination structured=True only %}
         {% endif %}
-        {% if form.destination_bed %}
+        {% if form.destination_bed and not direct_review %}
             {% include "includes/form_field.html" with field=form.destination_bed full_width=True only %}
         {% endif %}
         {% if workflow_request %}

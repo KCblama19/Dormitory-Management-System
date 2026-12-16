@@ -1,3 +1,4 @@
+from django.core import signing
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
@@ -28,6 +29,7 @@ class TransferRequestView(AssignmentActionView):
     title = "Request transfer"
     description = "The current bed stays assigned. The destination is reserved only after approval."
     success_message = "Transfer requested."
+    review_salt = "assignments.direct-transfer-review"
     location_fields = (
         ("destination_campus", "Campus", "room__floor__building__campus_id"),
         ("destination_building", "Building", "room__floor__building_id"),
@@ -55,6 +57,13 @@ class TransferRequestView(AssignmentActionView):
         if self.assignment.transfer_requests.filter(status__in=TransferRequest.OPEN_STATUSES).exists():
             return "This assignment already has an open transfer."
         return ""
+
+    @cached_property
+    def can_authorize_direct(self):
+        return TransferPolicy.can_approve_transfer(
+            self.request.user, source=self.assignment,
+            destination_building=self.assignment.bed.room.floor.building,
+        )
 
     @cached_property
     def destination_date(self):
@@ -85,13 +94,37 @@ class TransferRequestView(AssignmentActionView):
                     break
                 beds = beds.filter(**{lookup: int(value)})
         kwargs["destination_beds"] = beds
-        kwargs["require_move_date"] = TransferPolicy.is_student_account(self.request.user)
+        kwargs["require_move_date"] = (
+            TransferPolicy.is_student_account(self.request.user)
+            or self.request.POST.get("transfer_action") in ("review", "authorize")
+            or self.request.method == "GET" and self.can_authorize_direct
+        )
         kwargs["can_authorize"] = TransferPolicy.is_global_admin(self.request.user)
         return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["transfer_operation"] = True
+        if self.can_authorize_direct:
+            reviewing = "direct_review" in context
+            context.update(
+                title="Authorize transfer",
+                submit_label="Review transfer",
+                direct_entry=True,
+                current_step=2 if reviewing else 1,
+                steps=[
+                    {"label": "Destination", "state": "completed" if reviewing else "current"},
+                    {"label": "Review", "state": "current" if reviewing else "upcoming"},
+                ],
+            )
+            if reviewing:
+                context["description"] = (
+                    "Authorization reserves the exact destination bed. The student remains "
+                    "checked in to the current bed until an authorized manager or administrator confirms the move."
+                )
+                return context
+        elif not TransferPolicy.is_student_account(self.request.user):
+            context.update(title="Propose transfer", submit_label="Propose transfer")
         if not kwargs.get("state_error"):
             filters = [
                 {"name": name, "label": label, "selected": self.request.GET.get(name, ""), "options": {}}
@@ -123,15 +156,57 @@ class TransferRequestView(AssignmentActionView):
         return context
 
     def form_valid(self, form):
-        # The service checks the selected destination and current bed
-        # availability again before accepting the request.
-        return self.save_assignment(
-            TransferService.request_transfer,
-            form,
-            redirect_assignment_id=self.assignment.pk,
+        values = form.cleaned_data
+        action = self.request.POST.get("transfer_action")
+        arguments = dict(
             actor=self.request.user,
             source_assignment=self.assignment,
-            **form.cleaned_data,
+            **values,
+        )
+        if action == "edit" and self.can_authorize_direct:
+            return self.render_to_response(self.get_context_data(form=form))
+        if action not in ("review", "authorize"):
+            return self.save_assignment(
+                TransferService.request_transfer, form,
+                redirect_assignment_id=self.assignment.pk, **arguments,
+            )
+        if not self.can_authorize_direct:
+            raise DjangoPermissionDenied("You do not have permission to authorize this transfer.")
+
+        destination = values["destination_bed"]
+        day = values["requested_move_date"]
+        year = values.get("placement_academic_year")
+        payload = [
+            str(self.request.user.pk), str(self.assignment.pk), str(destination.pk),
+            day.isoformat(), values["reason"], bool(values.get("authorize_placement")),
+            year.pk if year else None,
+        ]
+        if action == "review":
+            def show_review(result):
+                plan, reviewed_year = result
+                return self.render_to_response(self.get_context_data(
+                    form=form, selected_destination=destination, placement_plan=plan,
+                    placement_year=reviewed_year,
+                    direct_review=signing.dumps([payload, plan], salt=self.review_salt),
+                ))
+
+            return self.run_service(TransferService.review_authorized_transfer, form,
+                                    on_success=show_review, **arguments)
+
+        try:
+            reviewed, plan = signing.loads(
+                self.request.POST.get("direct_review", ""), salt=self.review_salt, max_age=3600,
+            )
+        except signing.BadSignature:
+            reviewed, plan = None, None
+        if payload != reviewed:
+            form.add_error(None, "The transfer details changed or the review expired. Review the transfer again.")
+            return self.form_invalid(form)
+
+        self.success_message = "Transfer authorized. The exact destination bed is reserved."
+        return self.save_assignment(
+            TransferService.authorize_transfer, form,
+            redirect_assignment_id=self.assignment.pk, reviewed_plan=plan, **arguments,
         )
 
 
