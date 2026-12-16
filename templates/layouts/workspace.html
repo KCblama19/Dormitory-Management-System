@@ -36,7 +36,7 @@
                         data-sidebar-toggle aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Collapse navigation" hidden>
                     <i class="bi bi-layout-sidebar" aria-hidden="true"></i>
                 </button>
-                <span class="dms-language d-lg-none ms-auto" aria-label="Language switching unavailable">
+                <span class="dms-language d-lg-none ms-auto" role="group" aria-label="Language switching unavailable">
                     <span>EN</span><span lang="zh">中文</span>
                 </span>
                 <button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas"
@@ -80,7 +80,7 @@
                 </div>
                 <div class="dms-topbar-actions">
                     {% include "includes/workspace_date.html" %}
-                    <span class="dms-language d-none d-md-inline-flex" aria-label="Language switching unavailable" title="Language switching unavailable">
+                    <span class="dms-language d-none d-md-inline-flex" role="group" aria-label="Language switching unavailable" title="Language switching unavailable">
                         <span>EN</span><span lang="zh">中文</span>
                     </span>
                     <span class="dms-notifications d-none d-md-inline-flex" role="img" aria-label="Notifications unavailable" title="Notifications unavailable">

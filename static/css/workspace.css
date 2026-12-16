@@ -95,6 +95,10 @@
     color: var(--dms-neutral);
 }
 .dms-icon-button:hover { background: var(--dms-neutral-soft); }
+.dms-icon-button:focus-visible {
+    outline: 2px solid var(--dms-primary);
+    outline-offset: 3px;
+}
 .dms-breadcrumb-list, .dms-breadcrumb-item {
     display: flex;
     flex-wrap: wrap;
