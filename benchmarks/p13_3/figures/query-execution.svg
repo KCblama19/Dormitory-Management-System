@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="0 0 760 470" role="img">
+<title>PostgreSQL roster page query</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#152536">
+<text x="380" y="34" font-size="21" text-anchor="middle">PostgreSQL roster page query</text>
+<path d="M 108 350.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="355.0" font-size="14" text-anchor="end">0</text>
+<path d="M 108 294.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="299.0" font-size="14" text-anchor="end">31.7</text>
+<path d="M 108 238.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="243.0" font-size="14" text-anchor="end">63.4</text>
+<path d="M 108 181.99999999999997 h 620" stroke="#d6dee7"/>
+<text x="96" y="186.99999999999997" font-size="14" text-anchor="end">95.1</text>
+<path d="M 108 125.99999999999999 h 620" stroke="#d6dee7"/>
+<text x="96" y="131.0" font-size="14" text-anchor="end">127</text>
+<path d="M 108 70.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="75.0" font-size="14" text-anchor="end">159</text>
+<path d="M 108 70 v 280 h 620" fill="none" stroke="#49596a"/>
+<text x="108.0" y="373" font-size="14" text-anchor="middle">110</text>
+<text x="257.11392405063293" y="373" font-size="14" text-anchor="middle">300</text>
+<text x="728.0" y="373" font-size="14" text-anchor="middle">900</text>
+<text x="418.0" y="402" font-size="14" text-anchor="middle">Scoped students</text>
+<g transform="translate(28 210.0) rotate(-90)"><text x="0" y="0" font-size="14" text-anchor="middle">Median execution time (ms)</text></g>
+<polyline points="108.00,294.24 257.11,241.41 728.00,100.00" stroke="#1d5075" stroke-width="2.4" fill="none"/>
+<circle cx="108.00" cy="294.24" r="4.2" fill="#1d5075"/>
+<circle cx="257.11" cy="241.41" r="4.2" fill="#1d5075"/>
+<circle cx="728.00" cy="100.00" r="4.2" fill="#1d5075"/>
+<path d="M 111 433 h 20" stroke="#1d5075" stroke-width="3"/>
+<text x="137" y="438" font-size="14" text-anchor="start">9781582</text>
+<polyline points="108.00,337.23 257.11,325.21 728.00,323.33" stroke="#ad491b" stroke-width="2.4" fill="none"/>
+<circle cx="108.00" cy="337.23" r="4.2" fill="#ad491b"/>
+<circle cx="257.11" cy="325.21" r="4.2" fill="#ad491b"/>
+<circle cx="728.00" cy="323.33" r="4.2" fill="#ad491b"/>
+<path d="M 301 433 h 20" stroke="#ad491b" stroke-width="3"/>
+<text x="327" y="438" font-size="14" text-anchor="start">optimized</text>
+</g></svg>

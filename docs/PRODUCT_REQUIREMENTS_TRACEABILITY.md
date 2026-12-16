@@ -69,4 +69,4 @@ The classifications below apply to the current product requirements and the comp
 | Full Chinese interface | Missing | English interface and Unicode data presentation are present. The shell advertises language switching as unavailable. |
 | Independent booking-period switch (CD-017) | Requires owner policy decision | Define what happens to active requests and holds. |
 | Project-independent frontend guide (CD-031) | Intentionally deferred | Follows integrated design acceptance. |
-| Ordinary-planner allocation performance | Intentionally deferred | Tracked under P13.3 with the affected paths and local diagnostic planner settings. |
+| Ordinary-planner allocation performance | Verified on synthetic PostgreSQL fixtures | P13.3 rewrote the advisory roster predicate. Measured first-page, last-page and exact-ID reads, added a query-growth test and ran all 1,497 tests with ordinary planner settings. [P13.3 acceptance](P13_3_PERFORMANCE_ACCEPTANCE.md) |

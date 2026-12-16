@@ -6,7 +6,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | --- | --- | --- |
 | P13.1 Security and production configuration | Audit authentication, authorization, data, HTTP and dependencies. Correct and retest verified high-risk defects. Establish fail-safe production settings and record checks and open risks. | Deployment controls and owner decisions are tracked in the [P13.1 acceptance report](P13_1_SECURITY_CONFIGURATION_ACCEPTANCE.md). |
 | P13.2 Functional and accessibility acceptance | Complete role-based browser flows using fictional data, keyboard-only operation, automated scans, screen-reader checks and supported browsers. Verify CDN assets or their approved replacements. | The [P13.2 acceptance report](P13_2_FUNCTIONAL_ACCESSIBILITY_ACCEPTANCE.md) records the verified import correction, outstanding browser and manual accessibility work, and the asset hosting decision. |
-| P13.3 Performance, concurrency and database reliability | Establish workload targets and measure latency and database behavior. Verify transaction contention, privilege-change races and recovery under concurrent workloads. | Set workload and capacity targets and exercise query and lock behavior. |
+| P13.3 Performance, concurrency and database reliability | Establish workload targets and measure latency and database behavior. Verify transaction contention, privilege-change races and recovery under concurrent workloads. | The [P13.3 acceptance report](P13_3_PERFORMANCE_ACCEPTANCE.md) records the roster change, ordinary-planner regression and repeatable research evidence. Production SLOs and capacity targets remain for production-equivalent load verification. |
 | P13.4 Operational infrastructure and observability | Choose topology, configure TLS and network boundaries, verify throttling across workers, and demonstrate actionable private telemetry and operational job health. | Validate host, proxy, upload, logging, cleanup and alerting contracts. |
 | P13.5 Deployment and disaster recovery | Rehearse release, schema upgrade, rollback and restoration with approved recovery objectives and documented operator roles. | Verify backup restore, secret rotation and rollback runbooks on a separate environment. |
 | P13.6 Release acceptance | Review prior gates, resolve release blockers, and obtain owner sign-off against the deployed release candidate. | Production readiness decision. |
@@ -15,7 +15,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 
 D10 completed the local product and stabilization checkpoint. The corrected checkout passed 1,496 PostgreSQL tests and all 40 focused tests. The browser acceptance covered representative pages at six widths, exact reservation persistence and focused keyboard and axe replays. P13.2 remains open for spoken screen-reader verification, broader browser and zoom coverage, saved-password reproduction and the approved deployment asset path. Production release remains gated on Phase 13 evidence and owner review. [D10 acceptance report](UAT_D10_INTEGRATED_PRODUCT_ACCEPTANCE.md)
 
-P13.3 is the next implementation checkpoint. The D10 regression retained the isolated diagnostic planner settings recorded below.
+The D10 regression retained the isolated diagnostic planner settings recorded below. P13.3 subsequently ran with ordinary planner settings. P13.4 is the next implementation checkpoint after review.
 
 ## P13.2 handoff from V10-R
 
@@ -29,7 +29,7 @@ See [V10-R post-alignment acceptance](V10_POST_ALIGNMENT_ACCEPTANCE.md).
 
 The D9.4 serial PostgreSQL run with ordinary planner settings stalled in `AllocationWorkflowTests.test_roster_pagination_and_exact_institutional_ids`. A retry reached `test_select_visible_is_bounded_and_modified_rosters_are_rejected` and stalled in the same roster workflow. The affected paths include paginated eligibility, institutional-ID search and selecting the visible roster. The D9 integrated run passed with process-local `jit=off`, `enable_nestloop=off`, and `statement_timeout=120000`. D9.5 reused those verification settings. This evidence concerns the local fixture workload. Production frequency and the underlying query plan remain unmeasured. [D9 acceptance](UAT_D9_BUSINESS_POLICY_AND_TRANSFER_ACCEPTANCE.md)
 
-At P13.3, capture `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)` on representative PostgreSQL data for default and diagnostic plans. Compare estimates with actual rows and loops, test with current statistics, and measure the affected roster paths at realistic sizes and selectivity. Keep production planner defaults unless independently justified by that investigation.
+P13.3 captured ordinary and diagnostic plans across three synthetic hall sizes. It reduced repeated campus and building placement probes while keeping ordinary planner settings and the existing write locks. The [research evaluation](research/CAMPUSDORM_PERFORMANCE_EVALUATION.md) records those measurements and the remaining limits.
 
 ## Historical account activation report
 

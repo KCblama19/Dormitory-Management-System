@@ -259,6 +259,24 @@ class AllocationWorkflowTests(TestCase):
         self.assertEqual(preview.context["review"]["students"], [last])
         self.assertFalse(Assignment.objects.exists())
 
+    def test_roster_query_count_does_not_grow_with_the_page(self):
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_login(self.staff)
+        url = allocation_url("allocation-new")
+        context = {"building_id": self.building.pk, "expected_check_in": self.day}
+        with CaptureQueriesContext(connection) as small:
+            page = self.client.get(url, context)
+        self.assertEqual(len(page.context["candidate_page"]), 2)
+
+        for index in range(49):
+            make_student(f"PERF{index:03}", self.campus, self.year, building=self.building, actor=self.admin)
+        with CaptureQueriesContext(connection) as large:
+            page = self.client.get(url, context)
+        self.assertEqual(len(page.context["candidate_page"]), 50)
+        self.assertEqual(page.context["candidate_page"].paginator.count, 51)
+        self.assertLessEqual(len(large), len(small))
+
     def test_guided_roster_preserves_selections_across_pages_search_and_errors(self):
         for index in range(51):
             make_student(f"D5{index:03d}", self.campus, self.year, building=self.building, actor=self.admin)

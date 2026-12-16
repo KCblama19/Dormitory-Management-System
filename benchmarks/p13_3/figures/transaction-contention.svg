@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="0 0 760 470" role="img">
+<title>Transaction contention in exact-bed race fixtures</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#152536">
+<text x="380" y="34" font-size="21" text-anchor="middle">Transaction contention in exact-bed race fixtures</text>
+<path d="M 108 350.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="355.0" font-size="14" text-anchor="end">0</text>
+<path d="M 108 294.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="299.0" font-size="14" text-anchor="end">15</text>
+<path d="M 108 238.00000000000003 h 620" stroke="#d6dee7"/>
+<text x="96" y="243.00000000000003" font-size="14" text-anchor="end">30</text>
+<path d="M 108 182.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="187.0" font-size="14" text-anchor="end">44.9</text>
+<path d="M 108 126.00000000000003 h 620" stroke="#d6dee7"/>
+<text x="96" y="131.00000000000003" font-size="14" text-anchor="end">59.9</text>
+<path d="M 108 70.0 h 620" stroke="#d6dee7"/>
+<text x="96" y="75.0" font-size="14" text-anchor="end">74.9</text>
+<path d="M 108 70 v 280 h 620" fill="none" stroke="#49596a"/>
+<text x="185.5" y="373" font-size="12" text-anchor="middle">Solo booking</text>
+<text x="340.5" y="373" font-size="12" text-anchor="middle">Mixed booking</text>
+<text x="495.5" y="373" font-size="12" text-anchor="middle">Direct transfer</text>
+<text x="650.5" y="373" font-size="12" text-anchor="middle">Transfer / allocation</text>
+<text x="418.0" y="402" font-size="14" text-anchor="middle">Concurrent scenario</text>
+<g transform="translate(28 210.0) rotate(-90)"><text x="0" y="0" font-size="14" text-anchor="middle">Share of observations or attempts (%)</text></g>
+<circle cx="185.50" cy="293.91" r="4.2" fill="#1d5075"/>
+<circle cx="340.50" cy="155.33" r="4.2" fill="#1d5075"/>
+<circle cx="495.50" cy="100.00" r="4.2" fill="#1d5075"/>
+<circle cx="650.50" cy="195.87" r="4.2" fill="#1d5075"/>
+<path d="M 111 433 h 20" stroke="#1d5075" stroke-width="3"/>
+<text x="137" y="438" font-size="14" text-anchor="start">Lock observed</text>
+<circle cx="185.50" cy="163.04" r="4.2" fill="#ad491b"/>
+<circle cx="340.50" cy="350.00" r="4.2" fill="#ad491b"/>
+<circle cx="495.50" cy="163.04" r="4.2" fill="#ad491b"/>
+<circle cx="650.50" cy="163.04" r="4.2" fill="#ad491b"/>
+<path d="M 301 433 h 20" stroke="#ad491b" stroke-width="3"/>
+<text x="327" y="438" font-size="14" text-anchor="start">ConflictError</text>
+</g></svg>

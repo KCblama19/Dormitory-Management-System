@@ -1,0 +1,403 @@
+{
+  "django": "5.2.13",
+  "import": [
+    {
+      "rows": 25,
+      "repeat": 0,
+      "warmup": true,
+      "elapsed_ms": 1506.166099999973,
+      "sql_client_ms": 583.191199999419,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 0,
+      "warmup": true,
+      "elapsed_ms": 5005.5573000008735,
+      "sql_client_ms": 2031.3091000080021,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 0,
+      "warmup": true,
+      "elapsed_ms": 13795.457899999747,
+      "sql_client_ms": 5552.9180000048655,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    },
+    {
+      "rows": 25,
+      "repeat": 1,
+      "warmup": false,
+      "elapsed_ms": 948.0173000010836,
+      "sql_client_ms": 379.2124999981752,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 1,
+      "warmup": false,
+      "elapsed_ms": 4129.851599998801,
+      "sql_client_ms": 1648.340600040683,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 1,
+      "warmup": false,
+      "elapsed_ms": 11559.239299998808,
+      "sql_client_ms": 4534.932900038257,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    },
+    {
+      "rows": 25,
+      "repeat": 2,
+      "warmup": false,
+      "elapsed_ms": 831.5289999991364,
+      "sql_client_ms": 326.564299994061,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 2,
+      "warmup": false,
+      "elapsed_ms": 3357.569899999362,
+      "sql_client_ms": 1324.3253000218829,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 2,
+      "warmup": false,
+      "elapsed_ms": 11526.407300001665,
+      "sql_client_ms": 4578.886700084695,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    },
+    {
+      "rows": 25,
+      "repeat": 3,
+      "warmup": false,
+      "elapsed_ms": 795.2499000002717,
+      "sql_client_ms": 317.0075000161887,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 3,
+      "warmup": false,
+      "elapsed_ms": 3625.416299999415,
+      "sql_client_ms": 1458.7474999898404,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 3,
+      "warmup": false,
+      "elapsed_ms": 12788.877000000866,
+      "sql_client_ms": 5108.896199959418,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    },
+    {
+      "rows": 25,
+      "repeat": 4,
+      "warmup": false,
+      "elapsed_ms": 918.4118000011949,
+      "sql_client_ms": 364.2180000224471,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 4,
+      "warmup": false,
+      "elapsed_ms": 3911.7380999996385,
+      "sql_client_ms": 1579.0752000339126,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 4,
+      "warmup": false,
+      "elapsed_ms": 10958.719700000074,
+      "sql_client_ms": 4356.263599907834,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    },
+    {
+      "rows": 25,
+      "repeat": 5,
+      "warmup": false,
+      "elapsed_ms": 1249.4934999995166,
+      "sql_client_ms": 471.27440001349896,
+      "queries": 800,
+      "outcomes": {
+        "created": 25
+      }
+    },
+    {
+      "rows": 100,
+      "repeat": 5,
+      "warmup": false,
+      "elapsed_ms": 4095.081499999651,
+      "sql_client_ms": 1561.385099999825,
+      "queries": 3200,
+      "outcomes": {
+        "created": 100
+      }
+    },
+    {
+      "rows": 300,
+      "repeat": 5,
+      "warmup": false,
+      "elapsed_ms": 12815.63079999978,
+      "sql_client_ms": 5146.219700010988,
+      "queries": 9600,
+      "outcomes": {
+        "created": 300
+      }
+    }
+  ],
+  "allocation": [
+    {
+      "method": "AUTOMATIC",
+      "repeat": 0,
+      "warmup": true,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 366.8937000002188,
+      "sql_client_ms": 195.88960001601663,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 0,
+      "warmup": true,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 378.3086000003095,
+      "sql_client_ms": 157.31909999340132,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 0,
+      "warmup": true,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 308.39340000056836,
+      "sql_client_ms": 119.83320000945241,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "AUTOMATIC",
+      "repeat": 1,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 199.123000000327,
+      "sql_client_ms": 76.78280000072846,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 1,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 249.10199999976612,
+      "sql_client_ms": 104.16499998791551,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 1,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 184.32930000017222,
+      "sql_client_ms": 69.01399999878777,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "AUTOMATIC",
+      "repeat": 2,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 219.84359999987646,
+      "sql_client_ms": 82.9842000039207,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 2,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 298.20229999859293,
+      "sql_client_ms": 115.48290001883288,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 2,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 197.6518000010401,
+      "sql_client_ms": 72.64429999850108,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "AUTOMATIC",
+      "repeat": 3,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 206.78199999929348,
+      "sql_client_ms": 80.51379999960773,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 3,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 240.76850000164995,
+      "sql_client_ms": 99.49280000182625,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 3,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 175.60100000082457,
+      "sql_client_ms": 67.19629999679455,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "AUTOMATIC",
+      "repeat": 4,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 224.40389999974286,
+      "sql_client_ms": 84.61930000885332,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 4,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 284.81939999983297,
+      "sql_client_ms": 115.52910000864358,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 4,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 221.66350000043167,
+      "sql_client_ms": 82.22819999537023,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "AUTOMATIC",
+      "repeat": 5,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 196.95669999964593,
+      "sql_client_ms": 75.64030000685307,
+      "queries": 174,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "RECOMMENDED",
+      "repeat": 5,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 247.22359999941546,
+      "sql_client_ms": 101.77690000273287,
+      "queries": 173,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    },
+    {
+      "method": "MANUAL",
+      "repeat": 5,
+      "warmup": false,
+      "fixture_rollback_verified": true,
+      "elapsed_ms": 192.1851000006427,
+      "sql_client_ms": 71.35460000245075,
+      "queries": 171,
+      "reservations": 1,
+      "exact_selection_preserved": true
+    }
+  ]
+}
