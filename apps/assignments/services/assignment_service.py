@@ -150,7 +150,7 @@ class AssignmentService:
         """Cancel a reservation and record who cancelled it and why."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_cancel_reservation(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to cancel this reservation."
@@ -182,7 +182,7 @@ class AssignmentService:
         """Check in a student, recording explicit early approval when needed."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_check_in(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to check in this student."
@@ -316,7 +316,7 @@ class AssignmentService:
         """Request a later check-in deadline for the student's reservation."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_request_extension(actor, assignment):
             raise PermissionDenied(
                 "You can only request an extension for your own assignment."
@@ -379,7 +379,7 @@ class AssignmentService:
 
         extension.assignment = assignment
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_decide_extension(actor, extension):
             raise PermissionDenied(
                 "You do not have permission to decide this extension."
@@ -442,7 +442,7 @@ class AssignmentService:
         """Submit a checkout request for the student's occupied assignment."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_request_checkout(actor, assignment):
             raise PermissionDenied(
                 "You can only request checkout for your own assignment."
@@ -509,7 +509,7 @@ class AssignmentService:
 
         checkout_request.assignment = assignment
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_resolve_checkout_request(actor, checkout_request):
             raise PermissionDenied(
                 "You do not have permission to resolve this checkout request."
@@ -599,7 +599,7 @@ class AssignmentService:
         """Record the decision on an active assignment's pending review."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_review_eligibility(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to decide this eligibility review."
@@ -654,7 +654,7 @@ class AssignmentService:
         """Administratively end a checked-in assignment after departure."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_terminate_assignment(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to terminate this assignment."

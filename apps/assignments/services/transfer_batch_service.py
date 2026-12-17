@@ -121,7 +121,7 @@ class TransferBatchService:
     def submit(*, actor, selection, method, reason, move_date, reviewed_plans,
                authorize=False, authorize_placement=False, placement_academic_year=None, kind=TransferBatch.Kind.BULK):
         """Save a pending proposal or authorize the exact reviewed batch atomically."""
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         pairs, plans = _prepare_batch(
             actor, selection, reason=reason, move_date=move_date,
             authorize_placement=authorize_placement, placement_academic_year=placement_academic_year,
@@ -182,7 +182,7 @@ class TransferBatchService:
         ):
             raise ConflictError("The batch changed. Review all transfers again.")
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         for source, bed in pairs:
             TransferService._require_approval_access(actor, source, bed)
         if approve and group is not None:

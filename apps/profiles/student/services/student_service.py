@@ -13,6 +13,7 @@ from apps.profiles.student.models.student_models import Student
 
 # Database & locking
 from apps.core.db.locking import get_locked_instance
+from apps.core.policies.actor import current_actor
 from apps.core.db.identity_references import get_identity_references
 
 # POLICIES
@@ -194,6 +195,7 @@ class StudentService:
 
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_create_student(actor):
             raise PermissionDenied(
                 "You do not have permission to create students."
@@ -287,6 +289,7 @@ class StudentService:
 
         student = StudentService._get_locked_student(student)
 
+        actor = current_actor(actor, lock=True)
         # Recheck ownership against the freshly loaded record.
         if not (
             StudentPolicy.can_update_own_profile(actor, student)
@@ -390,6 +393,7 @@ class StudentService:
     ) -> Student:
         """Accept a student whose admission decision is pending."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_accept_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to accept this student."
@@ -420,6 +424,7 @@ class StudentService:
     ) -> Student:
         """Reject a student whose admission decision is pending."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_reject_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to reject this student."
@@ -456,6 +461,7 @@ class StudentService:
         the withdrawal removes the student's housing eligibility.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_withdraw_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to withdraw this student."
@@ -498,6 +504,7 @@ class StudentService:
         review, but does not automatically terminate accommodation.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_set_eligibility(actor, student):
             raise PermissionDenied(
                 "You do not have permission to change this "
@@ -540,6 +547,7 @@ class StudentService:
     ) -> Student:
         """Unlock a student account without bypassing suspension."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_activate_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to activate this account."
@@ -561,6 +569,7 @@ class StudentService:
     ) -> Student:
         """Lock an active student account and restrict authentication."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_deactivate_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to lock this account."
@@ -582,6 +591,7 @@ class StudentService:
     ) -> Student:
         """Suspend an active or locked student account."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_suspend_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to suspend this account."
@@ -603,6 +613,7 @@ class StudentService:
     ) -> Student:
         """Restore a suspended student account to active status."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_restore_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to restore this account."
@@ -863,6 +874,7 @@ class StudentService:
                         "The associated student account no longer exists."
                     ) from exc
 
+                actor = current_actor(actor, lock=True)
                 if not StudentPolicy.can_delete_student(actor, student):
                     raise PermissionDenied(
                         "You do not have permission to delete this student."

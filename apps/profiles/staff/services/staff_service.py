@@ -16,6 +16,7 @@ from apps.accommodations.models import Building
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.core.policies import StaffPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.staff.models.staff_models import Staff
 
 
@@ -262,6 +263,7 @@ class StaffService:
         caller explicitly requests a different role.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StaffPolicy.can_transfer_staff(
             actor,
             staff,
@@ -301,6 +303,7 @@ class StaffService:
     ) -> Staff:
         """Change operational authority without modifying account access."""
 
+        actor = current_actor(actor, lock=True)
         if not StaffPolicy.can_change_staff_role(actor, staff):
             raise PermissionDenied(
                 "You do not have permission to change staff roles."
@@ -442,6 +445,9 @@ class StaffService:
         # Global administrators do not have a building staff profile.
         # Preserve the existing administrator locking path.
         if StaffPolicy.is_global_admin(actor):
+            actor = current_actor(actor, lock=True)
+            if not StaffPolicy.is_global_admin(actor):
+                raise PermissionDenied("Your staff management authority has changed.")
             target = (
                 StaffService._lock_staff_for_management(
                     actor=actor,
@@ -1012,6 +1018,7 @@ class StaffService:
                         "The associated staff account no longer exists."
                     ) from exc
 
+                actor = current_actor(actor, lock=True)
                 if not StaffPolicy.can_delete_staff(actor, staff):
                     raise PermissionDenied(
                         "You do not have permission "

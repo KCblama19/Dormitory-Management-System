@@ -193,7 +193,7 @@ class TransferService:
             destination_bed_id=destination_bed.pk,
         )
         return TransferService._request_locked(
-            actor=current_actor(actor), source=source, destination=destination,
+            actor=current_actor(actor, lock=True), source=source, destination=destination,
             reason=reason, requested_move_date=requested_move_date,
             authorize_placement=authorize_placement, placement_academic_year=placement_academic_year,
         )
@@ -295,7 +295,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         TransferService._require_individual_decision(transfer)
         return TransferService._approve_locked(
-            actor=current_actor(actor), transfer=transfer, source=source,
+            actor=current_actor(actor, lock=True), transfer=transfer, source=source,
             destination=destination, approved_move_date=approved_move_date,
         )
 
@@ -307,7 +307,7 @@ class TransferService:
         source, destination = _lock_transfer_context(
             source_id=source_assignment.pk, destination_bed_id=destination_bed.pk,
         )
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         TransferService._require_approval_access(actor, source, destination)
         transfer = TransferService._request_locked(
             actor=actor, source=source, destination=destination, reason=reason,
@@ -391,7 +391,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_complete_transfer(
             actor,
             source=source,
@@ -488,7 +488,7 @@ class TransferService:
         """Reject a pending transfer before a destination is reserved."""
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         TransferService._require_individual_decision(transfer)
-        return TransferService._reject_locked(actor=current_actor(actor), transfer=transfer,
+        return TransferService._reject_locked(actor=current_actor(actor, lock=True), transfer=transfer,
                                               source=source, destination=destination)
 
     @staticmethod
@@ -521,7 +521,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_request_transfer_cancellation(
             actor, source=source, destination_building=building,
         ):
@@ -559,7 +559,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_cancel_transfer(
             actor, source=source, destination_building=building,
         ):

@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 # Abstract Models
@@ -64,9 +65,10 @@ class Major(TimeStampModel):
         verbose_name_plural = _("Majors")
 
         constraints = [
+            models.UniqueConstraint(Lower("code"), name="profiles_major_code_ci"),
             models.UniqueConstraint(
-                fields=["name", "department"],
-                name="unique_major_name_per_department"
+                Lower("name"), "department",
+                name="profiles_major_department_name_ci"
             )
         ]
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core.management import call_command
-from django.db import IntegrityError, connection, connections, transaction
+from django.db import IntegrityError, OperationalError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
@@ -1889,6 +1889,47 @@ class HousingLifecycleContentionTests(LifecycleFixtures, TransactionTestCase):
         with ThreadPoolExecutor(max_workers=len(operations)) as pool:
             attempts = [pool.submit(run, operation) for operation in operations]
             return [attempt.result(timeout=20) for attempt in attempts]
+
+    def test_check_in_holds_staff_account_authority_until_commit(self):
+        reservation = self.reserve()
+
+        def suspend_account():
+            try:
+                with transaction.atomic(), connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '500ms'")
+                    User.objects.filter(pk=self.staff.pk).update(
+                        accountStatus=User.AccountStatus.SUSPENDED, is_active=False,
+                    )
+            finally:
+                connection.close()
+
+        with transaction.atomic():
+            AssignmentService.check_in(actor=self.staff, assignment=reservation)
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                with self.assertRaises(OperationalError) as blocked:
+                    worker.submit(suspend_account).result(timeout=5)
+            self.assertEqual(blocked.exception.__cause__.sqlstate, "55P03")
+        suspend_account()
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Assignment.Status.CHECKED_IN)
+
+    def test_termination_rejects_in_progress_and_committed_manager_demotion(self):
+        assignment = self.occupied()
+        manager_profile = self.manager.staff_profile
+
+        def terminate():
+            return AssignmentService.terminate_assignment(
+                actor=self.manager, assignment=assignment,
+                reason="Resident departed", departure_confirmed=True,
+            )
+
+        with transaction.atomic():
+            Staff.objects.filter(pk=manager_profile.pk).update(role=Staff.Role.BUILDING_STAFF)
+            self.assertEqual(self.race(terminate), ["conflict"])
+        with self.assertRaises(PermissionDenied):
+            terminate()
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, Assignment.Status.CHECKED_IN)
 
     def test_transfer_approval_and_allocation_contend_for_exact_destination(self):
         source = self.occupied()

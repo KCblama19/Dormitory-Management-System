@@ -42,7 +42,7 @@ class BuildingPlacementService:
     @staticmethod
     @transaction.atomic
     def end(*, actor, student, placement_id, end_date, reason):
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.is_global_admin(actor):
             raise PermissionDenied("Only global administrators can end building placement.")
         Student.objects.select_for_update().get(pk=student.pk)
@@ -87,7 +87,7 @@ class BuildingPlacementService:
     @transaction.atomic
     def authorize(*, actor, student, building, start_date, reason):
         """Authorize a building from the effective date without committing a bed."""
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.is_global_admin(actor):
             raise PermissionDenied("Only global administrators can authorize building placement.")
         student = Student.objects.select_for_update(of=("self",)).select_related("gender").get(pk=student.pk)

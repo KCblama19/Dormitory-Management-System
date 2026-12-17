@@ -880,7 +880,7 @@ class AllocationService:
             raise ValidationError("Allocation notes must be text.")
 
         students, university, campus, building = _lock_allocation_context(student_ids, building.pk)
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         strategies = AllocationRequest.AllocationStrategy
         can_process = {
             strategies.AUTOMATIC: AllocationPolicy.can_execute_automatic_allocation,
@@ -986,7 +986,7 @@ class AllocationService:
             _request_context(allocation_request.pk)
         )
         is_manual = strategy == AllocationRequest.AllocationStrategy.MANUAL
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         can_prepare = (
             AllocationPolicy.can_prepare_manual_allocation
             if is_manual
@@ -1064,7 +1064,7 @@ class AllocationService:
         request, members, students, university, campus, building, schedule = (
             _request_context(allocation_request.pk)
         )
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AllocationPolicy.can_confirm_selection(actor, building, strategy):
             raise PermissionDenied("You do not have permission to approve this proposal.")
 
@@ -1137,7 +1137,7 @@ class AllocationService:
             raise ValidationError("The reason must be text.")
 
         request, members, _, _, _, building, _ = _request_context(request_id)
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         can_manage = AllocationPolicy.can_approve_allocation(actor, building)
 
         if member_status == AllocationRequestMember.Status.REJECTED:

@@ -64,6 +64,9 @@ class StudentGroupTransferService:
             raise PermissionDenied("Student group transfers require roommate consent and authorized review.")
         actor = current_actor(actor)
         group, pairs = _lock_proposed_group(actor, group_id, selection)
+        actor = current_actor(actor, lock=True)
+        if not TransferPolicy.is_student_account(actor):
+            raise PermissionDenied("Only the roommate group's student organizer may request consent.")
         if _validate_student_pairs(move_date, reason, pairs) != reviewed_plans:
             raise ConflictError("The group transfer changed. Review the exact destinations again.")
         # A repeated confirmation for the same plan reopens the same
@@ -112,7 +115,7 @@ class StudentGroupTransferService:
         ):
             raise ConflictError("The group transfer changed. Reopen it before responding.")
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.is_student_account(actor):
             raise PermissionDenied("Only an active student may respond to a group invitation.")
         own_sources = {source.pk for source, _ in pairs if source.student.user_id == actor.pk}

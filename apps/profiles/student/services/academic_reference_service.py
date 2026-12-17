@@ -3,10 +3,10 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 
-from apps.accounts.models import User
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.academic_reference import StudentAcademicReference
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.program import Program
@@ -42,8 +42,8 @@ def _record_change(reference, actor, message, *, created=False):
 @transaction.atomic
 def update_academic_reference(*, actor, student, values, expected_version=None):
     """Apply an explicit patch. A supplied null clears that field."""
-    actor = User.objects.filter(pk=actor.pk).first()
-    if actor is None or not AcademicPolicy.can_manage_academic_catalog(actor):
+    actor = current_actor(actor, lock=True)
+    if not AcademicPolicy.can_manage_academic_catalog(actor):
         raise PermissionDenied("You do not have permission to edit academic information.")
     try:
         student = Student.objects.select_for_update().get(pk=student.pk)

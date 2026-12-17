@@ -9,10 +9,10 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from apps.accounts.models import User
 from apps.core.db.locking import lock_rows
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.academic_catalog.degree_service import DegreeService
 from apps.profiles.academic_catalog.department_service import DepartmentService
 from apps.profiles.academic_catalog.major_service import MajorService
@@ -75,9 +75,9 @@ def parse_catalog_upload(upload, catalog):
     )
 
 
-def _require_admin(actor):
-    fresh = User.objects.filter(pk=actor.pk).first()
-    if fresh is None or not AcademicPolicy.can_manage_academic_catalog(fresh):
+def _require_admin(actor, *, lock=False):
+    fresh = current_actor(actor, lock=lock)
+    if not AcademicPolicy.can_manage_academic_catalog(fresh):
         raise PermissionDenied("You do not have permission to import academic catalogs.")
     return fresh
 
@@ -178,7 +178,7 @@ def preview_catalog_import(*, actor, kind, rows):
 
 @transaction.atomic
 def execute_catalog_import(*, actor, kind, token):
-    actor = _require_admin(actor)
+    actor = _require_admin(actor, lock=True)
     try:
         reviewed = signing.loads(token, salt=REVIEW_SALT, max_age=1800)
     except signing.BadSignature as exc:

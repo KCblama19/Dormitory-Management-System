@@ -38,7 +38,7 @@ class CampusAssignmentService:
         building: Building | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_create_campus_assignment(actor):
             raise PermissionDenied("You do not have permission to assign students to a campus.")
 
@@ -140,7 +140,7 @@ class CampusAssignmentService:
 
         current = candidates[0]
 
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_transfer_campus_assignment(
             actor,
             current,
@@ -247,7 +247,7 @@ class CampusAssignmentService:
         actual arrival information. It does not modify enrollment,
         admission, eligibility or accommodation assignments.
         """
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_end_campus_assignment(
             actor,
             assignment,
@@ -320,7 +320,7 @@ class CampusAssignmentService:
 
         Historical placements remain eligible for arrival corrections.
         """
-        actor = current_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_record_campus_arrival(
             actor,
             assignment,

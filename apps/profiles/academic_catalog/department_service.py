@@ -14,6 +14,7 @@ from apps.core.exceptions import (
     ValidationError,
 )
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.department import Department
 
 
@@ -24,7 +25,7 @@ class DepartmentService:
     def _require_permission(actor) -> None:
         """Enforce catalog authorization for every service operation."""
 
-        if not AcademicPolicy.can_manage_academic_catalog(actor):
+        if not AcademicPolicy.can_manage_academic_catalog(current_actor(actor, lock=True)):
             raise PermissionDenied(
                 "You do not have permission to manage departments."
             )

@@ -5,6 +5,7 @@ from django.db import transaction
 
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.models import AcademicHistoryReview, Student, StudentAssignCampus, StudentEnrollment
 
 
@@ -62,6 +63,7 @@ def confirm_history_review(
     remain consistent. Repeating a confirmed decision is safe and
     may restore a missing reference without creating another review.
     """
+    actor = current_actor(actor, lock=True)
     current = history_review_pair(
         actor=actor,
         kind=kind,

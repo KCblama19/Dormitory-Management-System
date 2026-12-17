@@ -6,6 +6,7 @@ from apps.bookings.models.roommates_models import (
 )
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import NotFoundError, PermissionDenied, ValidationError
+from apps.core.policies.actor import current_actor
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.profiles.student.models.student_models import Student
 
@@ -50,7 +51,8 @@ def save_roommate_group(*, actor, name, roommate_numbers, group_id=None):
         student_pk: get_locked_instance(Student, student_pk, mode="exclusive")
         for student_pk in sorted(roster_ids)
     }
-    if students[organizer_id].user_id != actor.pk:
+    actor = current_actor(actor, lock=True)
+    if not BookingPolicy.is_student_account(actor) or students[organizer_id].user_id != actor.pk:
         raise PermissionDenied("You can only manage your own roommate groups.")
 
     locked_numbers = {str(students[student_pk].student_id) for student_pk in roommate_ids}

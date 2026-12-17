@@ -7,6 +7,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.enrollment import EnrollmentProgramChange, EnrollmentProgression, StudentEnrollment
 from apps.profiles.student.models.program import Program
@@ -47,6 +48,7 @@ class EnrollmentService:
         The student and academic references remain locked until the
         enrollment is persisted.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_create_enrollment(actor):
             raise PermissionDenied(
                 "You do not have permission to create enrollments."
@@ -110,6 +112,7 @@ class EnrollmentService:
         """
         Record academic progression while retaining the original program start and intake.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_create_enrollment(actor):
             raise PermissionDenied(
                 "You do not have permission to create academic enrollments."
@@ -193,6 +196,7 @@ class EnrollmentService:
         Closed enrollments permit limited corrections, but their
         associated academic program must remain unchanged.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_update_enrollment(actor, enrollment):
             raise PermissionDenied(
                 "You do not have permission to edit this enrollment."
@@ -423,6 +427,7 @@ class EnrollmentService:
         An expected_primary_id of zero explicitly means that the
         administrator reviewed a record with no existing primary.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_set_primary_enrollment(
             actor,
             enrollment,
@@ -569,6 +574,7 @@ class EnrollmentService:
         The expected version protects an administrator from acting on
         a record that changed after the confirmation dialog was opened.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_change_enrollment_status(
             actor,
             enrollment,
