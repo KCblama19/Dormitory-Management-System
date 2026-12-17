@@ -24,6 +24,7 @@
                         <li>
                             <a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }} · {{ assignment.bed|housing_bed }}</a>
                             <span class="text-muted"> · {{ assignment.get_status_display }}</span>
+                            {% include "assignments/includes/slip_link.html" with assignment=assignment only %}
                             <div class="small">Check-in deadline {{ assignment.check_in_deadline }}{% if assignment.expected_check_out %} · Expected checkout {{ assignment.expected_check_out }}{% endif %}</div>
                         </li>
                     {% endfor %}

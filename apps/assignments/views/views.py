@@ -216,7 +216,7 @@ def assignment_queue_return(request):
         target = urlsplit(raw)
     except ValueError:
         return ""
-    if target.path != reverse("assignments:assignment-list") or raw.startswith("//"):
+    if target.path not in {reverse("assignments:assignment-list"), reverse("assignments:reception")} or raw.startswith("//"):
         return ""
     if target.scheme or target.netloc or target.fragment:
         return ""

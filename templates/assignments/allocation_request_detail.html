@@ -1,5 +1,5 @@
 {% extends "layouts/workspace.html" %}
-{% load workspace_tags housing_labels %}
+{% load i18n workspace_tags housing_labels %}
 {% load tz %}
 
 {% block title %}Allocation request{% endblock %}
@@ -17,6 +17,9 @@
             {% include "assignments/includes/status.html" with record=allocation_request only %}
         </div>
         <div class="dms-page-actions flex-wrap">
+            {% if has_assignment_slips %}
+                <a class="btn btn-outline-secondary" href="{% url 'assignments:allocation-slips' allocation_request.pk %}">{% translate "Print reservation slips" %}</a>
+            {% endif %}
             {% if allocation_request.allocation_strategy == "RECOMMENDED" %}
                 {% if can_prepare %}
                     <a class="btn btn-outline-secondary" href="{% url 'assignments:recommended-allocation-refresh' allocation_request.pk %}">Refresh recommendation</a>
@@ -93,6 +96,7 @@
                             <td>
                                 {% if member.assignment %}
                                     <a href="{% url 'assignments:assignment-detail' member.assignment.pk %}">View assignment</a>
+                                    {% include "assignments/includes/slip_link.html" with assignment=member.assignment only %}
                                 {% elif can_cancel and member.status in member.UNRESOLVED_STATUSES %}
                                     <a href="{% url 'assignments:allocation-member-withdraw' allocation_request.pk member.pk %}">Withdraw {{ member.student.full_name }}</a>
                                 {% else %}

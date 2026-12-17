@@ -1,0 +1,138 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n workspace_tags %}
+{% block title %}{% translate "Reception" %}{% endblock %}
+{% block workspace_breadcrumbs %}{% translate "Reception" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">{% translate "Reception" %}</h1>
+        <p class="dms-page-description">{% translate "Review arrivals and departures using each campus’s local calendar." %}</p>
+    </div>
+</header>
+<nav class="row g-2 mb-3" aria-label="{% translate 'Reception queues' %}">
+    {% for key, label, count in navigation %}
+    <div class="col-6 col-lg-3">
+        <a class="d-block border rounded p-2 h-100 text-decoration-none {% if queue == key %}bg-success-subtle border-success{% else %}bg-white{% endif %}" href="{% querystring queue=key page=None %}"{% if queue == key %} aria-current="page"{% endif %}>
+            <strong class="d-block fs-5">{{ count }}</strong>{{ label }}
+        </a>
+    </div>
+    {% endfor %}
+</nav>
+<section class="dms-panel dms-directory-panel" aria-label="{% translate 'Reception filters and assignments' %}">
+    <form method="get" class="p-3 border-bottom">
+        <input type="hidden" name="queue" value="{{ queue }}">
+        <div class="row g-2 align-items-end">
+            {% for field in filters %}
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}</label>
+                    {{ field }}
+                    {{ field.errors }}
+                </div>
+            {% endfor %}
+            <div class="col-auto">
+                <button class="btn btn-dark btn-sm">{% translate "Apply filters" %}</button>
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'assignments:reception' %}?queue={{ queue }}">{% translate "Clear filters" %}</a>
+            </div>
+        </div>
+    </form>
+    {% if page_obj %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="shown" value="{{ shown }}">
+        {% if queue != "recent" %}
+        <div class="d-flex flex-wrap gap-2 align-items-center p-3 border-bottom">
+            <button class="btn btn-dark btn-sm" name="action" value="review">{% translate "Review selected" %}</button>
+            <button class="btn btn-outline-secondary btn-sm" name="action" value="save">{% translate "Save selection" %}</button>
+            {% if operation == "arrival" %}<button class="btn btn-outline-secondary btn-sm" name="action" value="print">{% translate "Print selected slips" %}</button>{% endif %}
+            {% if filters.cleaned_data.group and page_obj.object_list %}<button class="btn btn-outline-secondary btn-sm" name="action" value="select-group">{% translate "Select eligible group members on this page" %}</button>{% endif %}
+            {% if selected_count %}
+                <button class="btn btn-outline-secondary btn-sm" name="action" value="clear">{% translate "Clear selection" %}</button>
+                <span class="small">{% blocktranslate count count=selected_count %}{{ count }} saved assignment{% plural %}{{ count }} saved assignments{% endblocktranslate %}</span>
+            {% endif %}
+        </div>
+        {% endif %}
+        <div class="table-responsive" tabindex="0" role="region" aria-label="{% translate 'Reception assignments' %}">
+            <table class="table dms-table mb-0 align-middle">
+                <thead><tr>
+                    {% if queue != "recent" %}<th scope="col"><span class="visually-hidden">{% translate "Select" %}</span></th>{% endif %}
+                    <th scope="col">{% translate "Student" %}</th>
+                    <th scope="col">{% translate "Accommodation" %}</th>
+                    <th scope="col">{% translate "Schedule" %}</th>
+                    <th scope="col">{% translate "Status" %}</th>
+                    <th scope="col">{% translate "Actions" %}</th>
+                </tr></thead>
+                <tbody>
+                {% for row in page_obj %}
+                    {% with campus=row.bed.room.floor.building.campus %}
+                    <tr>
+                        {% if queue != "recent" %}
+                        <td>{% if row.selectable %}
+                            <input type="checkbox" name="selected" value="{{ row.pk }}" id="select-{{ row.pk }}" class="form-check-input"{% if row.selected %} checked{% endif %}>
+                            <label class="visually-hidden" for="select-{{ row.pk }}">{% translate "Select" %} {{ row.student.full_name }} ({{ row.student.student_id }})</label>
+                        {% endif %}</td>
+                        {% endif %}
+                        <th scope="row">
+                            <a data-record-drawer="housing" href="{% url 'assignments:assignment-detail' row.pk %}?queue={{ return_url|urlencode:'' }}">{{ row.student.full_name }}</a>
+                            <div class="small fw-normal">{{ row.student.student_id }}</div>
+                            <div class="small fw-normal text-break">{{ row.pk }}</div>
+                            {% if row.group_reference %}
+                            <a class="small fw-normal" href="{% querystring group=row.group_reference page=None %}">{{ row.group_name }}</a>
+                            {% if filters.cleaned_data.group %}<div class="small fw-normal text-break">{{ row.group_reference }}</div>{% endif %}
+                            {% endif %}
+                        </th>
+                        <td>{% include "assignments/includes/location.html" with bed=row.bed only %}</td>
+                        <td class="small">
+                            {% if queue == "recent" %}
+                                {% if row.actual_check_out %}
+                                    {% format_campus_arrival row.actual_check_out campus as departed %}{% translate "Departed" %} {{ departed }}
+                                {% else %}
+                                    {% format_campus_arrival row.actual_check_in campus as arrived %}{% translate "Arrived" %} {{ arrived }}
+                                {% endif %}
+                            {% elif operation == "arrival" %}
+                                <div>{% translate "Expected" %} {{ row.expected_check_in }}</div>
+                                <div>{% translate "Deadline" %} {{ row.check_in_deadline }}</div>
+                                <div>{% translate "Last eligible day" %} {{ row.last_arrival }}</div>
+                            {% else %}
+                                {% if row.expected_check_out %}<div>{% translate "Expected" %} {{ row.expected_check_out }}</div>{% endif %}
+                                {% if row.pending_departure %}<div>{% translate "Requested" %} {{ row.pending_departure }}</div>{% endif %}
+                            {% endif %}
+                            {% if queue != "recent" %}<div class="text-body-secondary">{{ campus.timezone|timezone_offset }}</div>{% endif %}
+                        </td>
+                        <td>
+                            {% include "assignments/includes/status.html" with record=row only %}
+                            {% if row.blocker %}<div class="small mt-1">{{ row.blocker }}</div>
+                            {% elif row.early %}<div class="small mt-1">{% translate "Early approval required." %}</div>
+                            {% elif queue == "overdue" %}<div class="small mt-1">{% translate "Overdue · within grace period" %}</div>
+                            {% elif row.pending_departure %}<div class="small mt-1">{% translate "Decision and physical departure confirmation required." %}</div>{% endif %}
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-2">
+                                {% if row.selectable %}
+                                <button class="btn btn-dark btn-sm" name="individual" value="{{ row.pk }}">{% if operation == "arrival" %}{% translate "Review check-in" %}{% else %}{% translate "Review checkout" %}{% endif %}<span class="visually-hidden"> · {{ row.student.full_name }}</span></button>
+                                {% endif %}
+                                {% if row.transfer_url %}<a class="btn btn-outline-secondary btn-sm" href="{{ row.transfer_url }}?queue={{ return_url|urlencode:'' }}">{% translate "Review transfer" %}</a>{% endif %}
+                                {% if row.status == "RESERVED" %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'assignments:assignment-slip' row.pk %}">{% translate "Print slip" %}<span class="visually-hidden"> · {{ row.student.full_name }}</span></a>{% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                {% empty %}
+                    <tr><td colspan="{% if queue == 'recent' %}5{% else %}6{% endif %}" class="dms-empty-state">{% translate "No assignments match this queue and filters." %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages and queue != "recent" %}
+        <nav class="dms-pagination" aria-label="{% translate 'Pagination' %}">
+            <span class="dms-pagination-summary">{% blocktranslate with start=page_obj.start_index end=page_obj.end_index total=page_obj.paginator.count %}Showing {{ start }}–{{ end }} of {{ total }} records{% endblocktranslate %}</span>
+            <div class="dms-pagination-controls">
+                {% if page_obj.has_previous %}<button class="btn btn-outline-secondary btn-sm" name="action" value="previous">{% translate "Previous" %}</button>{% endif %}
+                {% if page_obj.has_next %}<button class="btn btn-outline-secondary btn-sm" name="action" value="next">{% translate "Next" %}</button>{% endif %}
+            </div>
+        </nav>
+        {% endif %}
+    </form>
+    {% if queue == "recent" %}{% include "includes/pagination.html" %}{% endif %}
+    {% endif %}
+</section>
+{% endblock %}

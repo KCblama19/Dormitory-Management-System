@@ -61,6 +61,8 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-037 | Surface role-scoped in-app notifications, unread state and contextual workflow links | D11.3 | Implemented | Transaction rollback, repeat processing, CSRF, scope revocation, pagination and bounded preview tests | See acceptance report | [D11.3 evidence](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 | CD-038 | Search and review read-only administrative audit records with historical actor authority | D11.4 | Implemented for covered events | Authorization, rollback, historical snapshots, filters and pagination | See acceptance report | [D11.4 evidence](UAT_D11_4_AUDIT_LOGS_ACCEPTANCE.md) |
 | CD-039 | Review operational housing and import reports with authorized filters and export matching results | D11.5 | Implemented | Inventory, workflows, scope, calendar boundaries, pagination and CSV coverage | See acceptance report | [D11.5 evidence](UAT_D11_5_REPORTS_AND_EXPORTS_ACCEPTANCE.md) |
+| CD-040 | Review and complete authorized arrivals and departures, individually or by explicitly selected batch | D11.6 | Implemented | Scope, campus dates, exact mappings, transfer boundary, contention and atomic rollback | See acceptance report | [D11.6 evidence](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
+| CD-041 | Print scoped individual reservation slips from finalized housing assignments | D11.6 | Implemented | Individual ownership, scope, lifecycle status and isolation between printed slips | See acceptance report | [D11.6 evidence](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
 
 ## D10 functional reconciliation
 

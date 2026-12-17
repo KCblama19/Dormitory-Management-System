@@ -198,6 +198,7 @@ class AllocationRequestDetailView(
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["members"] = self.object.members.all()
+        context["has_assignment_slips"] = any(getattr(member, "assignment", None) for member in context["members"])
         allocation = self.object
         context["campus"] = allocation.building.campus
         if allocation.source == AllocationRequest.Source.ADMINISTRATIVE:

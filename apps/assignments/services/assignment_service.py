@@ -24,7 +24,7 @@ from apps.assignments.models import (
 )
 
 # CORE AND APPLICATION EXCEPTIONS
-from apps.core.db.locking import lock_instance, get_locked_instance
+from apps.core.db.locking import get_locked_instance, lock_instance, lock_rows
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -80,14 +80,14 @@ def notify_arrival(event, assignment):
 class AssignmentService:
     """Manage the reservation lifecycle for allocation-origin assignments."""
 
-    @staticmethod
-    def _get_locked_assignment(assignment_id):
-        """
-        Lock the student, accommodation hierarchy, and assignment in order.
+    @classmethod
+    def _get_locked_assignment(cls, assignment_id):
+        assignment_id = Assignment._meta.pk.to_python(assignment_id)
+        return cls.lock_assignments([assignment_id])[assignment_id]
 
-        The initial read identifies the rows to lock. The second read
-        supplies the current state for authorization and validation.
-        """
+    @staticmethod
+    def lock_assignments(assignment_ids):
+        """Lock all students and accommodation paths by tier before assignment rows."""
         assignments = Assignment.objects.select_related(
             "student",
             "bed__room__floor__building__campus__university",
@@ -111,27 +111,26 @@ class AssignmentService:
             )
 
         try:
-            reference = assignments.get(pk=assignment_id)
-            resources = lock_path(reference)
+            references = assignments.in_bulk(assignment_ids)
+            paths = {pk: lock_path(references[pk]) for pk in assignment_ids}
 
             # The accommodation services take exclusive locks when
-            # changing these resources. Check-in only reads their state.
-            for resource in resources:
-                lock_instance(resource, mode="shared")
-
-            lock_instance(reference, mode="exclusive")
-            assignment = assignments.get(pk=assignment_id)
-        except ObjectDoesNotExist as exc:
+            # changing these resources. Assignment operations only read them.
+            for tier in zip(*paths.values(), strict=True):
+                lock_rows(type(tier[0]), (resource.pk for resource in tier), mode="shared")
+            lock_rows(Assignment, assignment_ids)
+            current = assignments.in_bulk(assignment_ids)
+        except (ObjectDoesNotExist, KeyError) as exc:
             raise NotFoundError(
                 "The assignment or its accommodation could not be found."
             ) from exc
 
-        if lock_path(assignment) != resources:
+        if {pk: lock_path(assignment) for pk, assignment in current.items()} != paths:
             raise ConflictError(
                 "The assignment's student or accommodation changed. Please retry."
             )
 
-        return assignment
+        return current
 
     @staticmethod
     def _require_allocation_reservation(assignment):
@@ -204,21 +203,11 @@ class AssignmentService:
                 "You do not have permission to check in this student."
             )
 
-        cls._require_allocation_reservation(assignment)
-
-        bed = assignment.bed
-        building = bed.room.floor.building
-        campus = building.campus
-
         # Take the timestamp after locking. A call that waited across
         # midnight must use the new campus-local date.
         now = timezone.now()
-        local_date = _campus_local_date(campus, now)
-
-        if local_date > _last_check_in_date(assignment):
-            raise ConflictError("The check-in deadline and grace period have passed.")
-
-        is_early = local_date < assignment.expected_check_in
+        day = cls.arrival_date(assignment, now=now)
+        is_early = day < assignment.expected_check_in
 
         if is_early:
             if approve_early is not True:
@@ -229,17 +218,7 @@ class AssignmentService:
                     "You do not have permission to approve early check-in."
                 )
 
-        student = assignment.student
-        validate_housing_student(student, assignment)
-        require_building_authorization(student, building, local_date)
-        member = assignment.allocation_member
-        if (
-            member is None or member.student_id != student.pk or member.assigned_bed_id != bed.pk
-            or member.allocation_request.building_id != building.pk or member.status != member.Status.ALLOCATED
-        ):
-            raise ConflictError("The reservation no longer matches its allocation. Review the allocation before check-in.")
-        validate_housing_bed(student, bed, reservation=assignment)
-
+        cls.validate_arrival_mapping(assignment, day=day)
         assignment.status = Assignment.Status.CHECKED_IN
         assignment.actual_check_in = now
         assignment.early_check_in_approved_by = actor if is_early else None
@@ -250,6 +229,31 @@ class AssignmentService:
             assignment,
             fields=["status", "actual_check_in", "early_check_in_approved_by"],
         )
+
+    @classmethod
+    def arrival_date(cls, assignment, *, now):
+        """Return the campus-local check-in date for an open ordinary reservation."""
+        cls._require_allocation_reservation(assignment)
+        day = _campus_local_date(assignment.bed.room.floor.building.campus, now)
+        if day > _last_check_in_date(assignment):
+            raise ConflictError("The check-in deadline and grace period have passed.")
+        return day
+
+    @staticmethod
+    def validate_arrival_mapping(assignment, *, day):
+        """Validate the student and the exact reserved bed on the campus-local day."""
+        bed = assignment.bed
+        building = bed.room.floor.building
+        student = assignment.student
+        validate_housing_student(student, assignment)
+        require_building_authorization(student, building, day)
+        member = assignment.allocation_member
+        if (
+            member is None or member.student_id != student.pk or member.assigned_bed_id != bed.pk
+            or member.allocation_request.building_id != building.pk or member.status != member.Status.ALLOCATED
+        ):
+            raise ConflictError("The reservation no longer matches its allocation. Review the allocation before check-in.")
+        validate_housing_bed(student, bed, reservation=assignment)
         
     @classmethod
     @transaction.atomic

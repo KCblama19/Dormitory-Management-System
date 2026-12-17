@@ -21,6 +21,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | UAT-D11.3 | In-app notification feed, unread state, staff and student workflow events, and scheduled operational reminders | [D11.3 acceptance report](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 | UAT-D11.4 | Global-administrator audit directory, read-only event details, and transaction-bound business event evidence | [D11.4 acceptance report](UAT_D11_4_AUDIT_LOGS_ACCEPTANCE.md) |
 | UAT-D11.5 | Scoped operational reporting, filtered CSV downloads and browser printing | [D11.5 acceptance report](UAT_D11_5_REPORTS_AND_EXPORTS_ACCEPTANCE.md) |
+| UAT-D11.6 | Scoped reception queues, reviewed individual and bulk operations, and printable reservation slips | [D11.6 acceptance report](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
 
 ## D10 integrated stabilization
 

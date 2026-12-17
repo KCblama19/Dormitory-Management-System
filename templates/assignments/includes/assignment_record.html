@@ -11,6 +11,7 @@
                     {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}Transfer destination reservation{% elif assignment.status == 'RESERVED' %}Arrival schedule{% elif assignment.status == 'CHECKED_IN' %}Current stay{% else %}Past accommodation{% endif %}
                 </h2>
                 {% include "assignments/includes/status.html" with record=assignment only %}
+                {% include "assignments/includes/slip_link.html" with assignment=assignment only %}
             </div>
             {% include "assignments/includes/location.html" with bed=assignment.bed title_class="v8-location-title" structured=True only %}
             {% if assignment.status == 'RESERVED' %}
