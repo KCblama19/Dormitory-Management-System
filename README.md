@@ -4,11 +4,11 @@ A Django-based housing management application for universities. It supports mult
 
 The project is designed around a practical university housing process: administrators configure accommodation and provision accounts, students claim their accounts and request housing, and authorized housing staff allocate beds and manage occupancy.
 
-> **Project status:** Active development. The backend contains the principal domain models, services, policies, forms, and views. The PostgreSQL development baseline is established; the server-rendered frontend is being rebuilt and integrated incrementally. Not all workflows are currently available through a complete user interface, and additional automated coverage is planned for critical housing operations.
+> **Project status:** CampusDorm has reached its final engineering acceptance checkpoint. The local thesis demonstration and institutional production have separate release decisions. See the [release decision](docs/RELEASE_READINESS_DECISION.md) for the current disposition and remaining verification.
 
 ## Features
 
-The following summarizes the backend capabilities and intended application scope. It is not a claim that every workflow is already fully integrated or verified end to end.
+The following summarizes the implemented scope. The [requirements trace](docs/PRODUCT_REQUIREMENTS_TRACEABILITY.md) records verification and remaining limitations.
 
 | Area | Capabilities |
 | --- | --- |
@@ -194,14 +194,10 @@ Run tests against PostgreSQL so database constraints and locking behavior are ex
 - Use real application data in operational screens rather than placeholder metrics.
 - Add regression tests for bug fixes and critical business workflows.
 
-## Current roadmap
+## Operation and evidence
 
-- [x] Establish a PostgreSQL development baseline and restore model and URL integration.
-- [x] Establish the initial system-level functional inventory.
-- [ ] Define the frontend visual direction and shared layout.
-- [ ] Integrate authentication, account provisioning, profiles, and institutional configuration.
-- [ ] Integrate accommodation inventory and allocation workflows.
-- [ ] Integrate assignment lifecycle, roommate groups, and bookings.
-- [ ] Complete role-specific dashboards and end-to-end workflow tests.
-
-Detailed design decisions and integration progress are maintained in the `docs/` directory as the project evolves.
+- For a synthetic thesis or portfolio walkthrough, follow the [demonstration guide](docs/DEMONSTRATION_GUIDE.md). It uses a dedicated PostgreSQL instance and the checked-in recovery fixture.
+- Confirmed bulk imports need the database-backed worker. In the same application environment, run `python manage.py process_profile_imports --continuous`. The [operations runbook](docs/OPERATIONS_RUNBOOK.md) covers worker supervision, health and scheduled maintenance.
+- Use the [deployment guide](docs/DEPLOYMENT_GUIDE.md) and [backup and restore runbook](docs/BACKUP_AND_RESTORE_RUNBOOK.md) for supervised operation and isolated recovery.
+- See [architecture decisions](docs/ARCHITECTURE_ALIGNMENT_INVENTORY.md), the [Phase 13 roadmap](docs/PHASE_13_PRODUCTION_READINESS.md), the [final acceptance report](docs/P13_6_FINAL_ACCEPTANCE.md) and the [research evidence index](docs/research/CAMPUSDORM_RESEARCH_EVIDENCE_INDEX.md).
+- For reusable interaction patterns and acceptance criteria, see the [product frontend design standard](docs/PRODUCT_FRONTEND_DESIGN_STANDARD.md).

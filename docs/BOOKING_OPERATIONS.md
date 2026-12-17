@@ -3,9 +3,9 @@
 ## Demonstration
 
 1. Sign in as a global administrator or the building manager. Open **Bookings**, select the building if prompted, then open **Booking periods**. Create a window whose opening and closing surround the demonstration time. Enter both values in the campus timezone. Opening is inclusive and closing is exclusive.
-2. Sign in as an eligible student with a campus placement that covers the planned check-in. Open **Bookings → Find a room**, enter the date, choose a compatible room and select a period. The application holds one bed and enters **Pending admin review**. Search results are a point-in-time view of capacity.
-3. For a group, create a roster under **Roommate groups** and open **Book with roommates**. Review the roster and submit. Each named roommate opens **Bookings → Invitations** and responds. A decline closes the application. The final acceptance places all holds in the selected room in one transaction, after rechecking the current booking period, eligibility and inventory. If that check fails, the final invitee can retry or decline, and the organizer can withdraw.
-4. The manager or administrator opens **Booking reviews** for the building and reviews the pending request. Enter a check-in deadline, optionally record expected checkout and decision notes, and set grace days as needed. **Automatic** creates reservations immediately. **Recommended** and **Manual** retain holds and use the strategy saved at approval. Building staff can prepare a solo proposal for the held bed. Group proposals already contain the full mapping of members to held beds. A manager or administrator reviews and confirms the exact proposal in Bookings.
+2. Sign in as an eligible student whose campus placement and compatible building authorization cover the planned check-in. Open **Bookings → Find a room**, enter the date, choose the period and select the exact compatible bed. The application holds that bed and enters **Pending admin review**. Search results are a point-in-time view of capacity.
+3. For a group, create a roster under **Roommate groups** and open **Book with roommates**. Review the participant-to-bed mapping and submit. Each named roommate opens **Bookings → Invitations** and responds. A decline closes the application. The final acceptance places holds for the exact mapping in one transaction, after rechecking the current booking period, eligibility and inventory. If that check fails, the final invitee can retry or decline, and the organizer can withdraw.
+4. The manager or administrator opens **Booking reviews** and checks the exact mapping and check-in schedule. Authorized approval atomically consumes the holds and creates reserved assignments for those beds. The Automatic, Recommended and Manual methods belong to administrative allocation. Legacy booking records awaiting an allocation decision follow the reconciliation path.
 5. Check the **History** view and the resulting reservation link. Students see their own reservation under **My accommodation**. Staff can navigate between the booking and its linked allocation. Withdrawal and rejection release any live holds for the allowed state. Continue from the reservation with [assignment operations](ASSIGNMENT_OPERATIONS.md).
 
 ## Deadlines
@@ -22,6 +22,8 @@ The group consent deadline is saved from the booking window at submission. The l
 
 ## Phase 10 coverage
 
+These historical results describe the earlier booking-to-allocation workflow. The current exact-bed flow is traced in the [integrated acceptance](UAT_D10_INTEGRATED_PRODUCT_ACCEPTANCE.md).
+
 | Area | Verification |
 | --- | --- |
 | Discovery and student booking | Django requests and PostgreSQL assertions for date coverage, open windows, availability, forged IDs, role/scope, CSRF, roster snapshot and own reservation links |
@@ -30,5 +32,3 @@ The group consent deadline is saved from the booking window at submission. The l
 | Concurrent claims | Independent PostgreSQL sessions cover last acceptance versus solo/administrative allocation and last acceptance versus withdrawal/expiry |
 
 Chrome smoke checks used a temporary PostgreSQL test database and fictional accounts. At 1440 px, Chrome created a window, submitted a solo booking, prepared and confirmed the proposal, and followed the reservation link. At 390 px, Chrome submitted a group booking, accepted the invitation by keyboard, exercised an invalid review schedule, and confirmed the group proposal.
-
-Defined booking states and deadline settings are unchanged. Phase 10 requires no migration or dependency.

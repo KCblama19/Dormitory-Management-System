@@ -52,7 +52,7 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-028 | Use the claim progress component for booking, allocation, import and bulk/group transfers | D9.1–D9.4, shared workflow progress template | Visual pending | D9 workflow rendering tests | D9 width replay, D9.5 targeted baseline captures | Long/conditional labels and integrated owner review pending |
 | CD-029 | Provide native disclosures with compact right-aligned chevrons | D9.5, shared disclosure styles and information templates | Visual pending | Django template regression | D9.5 booking history replay | Review every disclosure type and screen-reader behavior |
 | CD-030 | Keep import mapping understandable and hide advanced options until needed | D8 and D9.5, import mapping, recognized matches and configuration | Visual pending | D8 import validation and reference matching suite | D8 import and D9.5 configuration baseline | Integrated review pending |
-| CD-031 | Deliver a reusable, project-independent frontend design guide | Post-integrated design acceptance | Deferred | — | — | Deliver once integrated design acceptance establishes the approved patterns |
+| CD-031 | Deliver a reusable, project-independent frontend design guide | P13.6 | Delivered | Documentation review | D0–D10 design evidence | [Product frontend design standard](PRODUCT_FRONTEND_DESIGN_STANDARD.md) |
 | CD-032 | Keep canonical accommodation details child-first with a compact summary, configuration and glance panel | D9.6, contextual detail workspace and compact Bed | Verified | Canonical detail, empty state and summary regression | Authenticated Chrome desktop and responsive captures in D9.6 report | Owner visually approved D9.6. Screen-reader verification remains open |
 | CD-033 | Keep contextual inventory and related records within actor and parent scope | D9.6, scoped inventory, assignments, history and allocations | Verified by regression | Same-name scope isolation, bounded table queries, denied action and identity protection tests | Related sections and floor Map/Table evidence in D9.6 report | See D9.6 report for browser verification limits |
 | CD-034 | Distinguish physical capacity, effective configuration and bed commitments in canonical details | D9.6, physical capacity and state presentation | Verified by regression | Retired position, zero denominator, maintenance, restriction, inheritance and commitment tests | Bed state and restriction examples in D9.6 report | Owner review pending |
@@ -77,6 +77,17 @@ The classifications below apply to the current product requirements and the comp
 | Screen-reader operation, browser zoom and saved-password autofill (CD-027) | Implemented but not fully verified | Automated accessibility and session evidence. Manual assistive-technology and saved-profile browser assessment remain open. |
 | Full Chinese interface | Missing | English interface and Unicode data presentation are present. The shell advertises language switching as unavailable. |
 | Independent booking-period switch (CD-017) | Requires owner policy decision | Define what happens to active requests and holds. |
-| Project-independent frontend guide (CD-031) | Intentionally deferred | Follows integrated design acceptance. |
+| Project-independent frontend guide (CD-031) | Deferred at D10, delivered at P13.6 | [Product frontend design standard](PRODUCT_FRONTEND_DESIGN_STANDARD.md) |
 | Ordinary-planner allocation performance | Verified on synthetic PostgreSQL fixtures | P13.3 rewrote the advisory roster predicate. Measured first-page, last-page and exact-ID reads, added a query-growth test and ran all 1,497 tests with ordinary planner settings. [P13.3 acceptance](P13_3_PERFORMANCE_ACCEPTANCE.md) |
 | Supervised deployment and isolated recovery | Deployment package prepared. Host acceptance tracked separately. | P13.5 deployment, archive integrity, isolated restore, post-restore workflows and failure evidence. Proposed recovery objectives require owner approval. [P13.5 acceptance](P13_5_DEPLOYMENT_RECOVERY_ACCEPTANCE.md) |
+
+## P13.6 release reconciliation
+
+The [final acceptance report](P13_6_FINAL_ACCEPTANCE.md) maps the implementation, D0–D10 and Phase 13 checkpoints to current evidence. The [release decision](RELEASE_READINESS_DECISION.md) retains the historical incident disposition, independent booking-period policy, directory performance follow-up, screen-reader and saved-password gaps and host-specific gates. The self-hosted asset path supersedes the external CDN limitation recorded in D10.
+
+| Original requirement or proposal | Final disposition |
+| --- | --- |
+| Automatic housing release on campus change | Superseded by the approved physical lifecycle and history-preservation rules. [Architecture alignment](A5_ACCOMMODATION_FIRST_ARCHITECTURE.md) |
+| Optional delegate role | Outside current scope. The accepted roles are global administrator, building manager, building staff and student. |
+| Generalized event notifications | Deferred. Existing workflow queues, invitations and visible status feedback are implemented in the approved scope. |
+| Universal audit trail | Partial against the original proposal. Lifecycle decisions, historical records and operational events provide evidence on their respective workflows. |
