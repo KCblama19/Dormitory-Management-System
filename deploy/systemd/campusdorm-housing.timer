@@ -1,0 +1,10 @@
+[Unit]
+Description=CampusDorm housing maintenance timer
+
+[Timer]
+OnCalendar=*-*-* *:0/2:00
+Persistent=true
+Unit=campusdorm-maintenance@housing.service
+
+[Install]
+WantedBy=timers.target

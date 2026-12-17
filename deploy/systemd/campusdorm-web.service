@@ -1,0 +1,23 @@
+[Unit]
+Description=CampusDorm WSGI service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=campusdorm
+Group=campusdorm
+WorkingDirectory=/opt/campusdorm/current
+EnvironmentFile=/etc/campusdorm/environment
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ExecStart=/usr/bin/env DJANGO_ENVIRONMENT=production DJANGO_SETTINGS_MODULE=config.settings /opt/campusdorm/current/.venv/bin/gunicorn -c deploy/gunicorn.conf.py config.wsgi:application
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=55
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

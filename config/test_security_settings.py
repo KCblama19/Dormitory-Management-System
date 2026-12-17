@@ -18,6 +18,7 @@ class ProductionSettingsTests(SimpleTestCase):
             "DJANGO_DEBUG": "true",
             "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
             "DJANGO_ALLOWED_HOSTS": "housing.example.test",
+            "DJANGO_STATIC_ROOT": str(Path(__file__).resolve().parents[2] / "p135-static-fixture"),
             "DB_NAME": "p13_fixture",
             "DB_USER": "p13_fixture_user",
             "DB_PASSWORD": "fixture-only",
@@ -66,6 +67,8 @@ class ProductionSettingsTests(SimpleTestCase):
             ("PROFILE_IMPORT_CREDENTIAL_KEY", "placeholder"),
             ("DB_NAME", ""),
             ("DB_SSLMODE", "disable"),
+            ("DJANGO_STATIC_ROOT", ""),
+            ("DJANGO_STATIC_ROOT", str(Path(__file__).resolve().parent.parent)),
         ):
             with self.subTest(name=name, value=value), self.assertRaises(ImproperlyConfigured):
                 self.load_settings(**{name: value})

@@ -19,7 +19,7 @@ Set these through the host's protected secret and configuration mechanism. Use t
 | `PROFILE_IMPORT_UPLOAD_TTL_MINUTES`, `PROFILE_IMPORT_PREVIEW_TTL_HOURS`, `PROFILE_IMPORT_DELIVERY_TTL_HOURS`, `PROFILE_IMPORT_REPORT_TTL_HOURS` | Existing defaults are 30 minutes, 24 hours, 24 hours and 24 hours respectively. |
 | `PROFILE_IMPORT_STALL_MINUTES` | Defaults to 15 minutes without a committed row. The import detail and diagnostic count flag stale processing at this threshold. |
 
-Use the pinned Python requirements, apply release migrations with the migration identity, and run `collectstatic --noinput`. Serve the collected static directory from the same HTTPS origin with the font MIME types and original file bytes. Confirm readiness before enabling traffic. P13.5 covers host selection, TLS, release rollout, backups and restore rehearsal.
+Use the pinned Python requirements, apply release migrations with the migration identity, and run `collectstatic --noinput`. Serve the collected static directory from the same HTTPS origin with the font MIME types and original file bytes. Confirm readiness before enabling traffic. See the [deployment guide](DEPLOYMENT_GUIDE.md) for service installation, host sizing, static integrity, release cutover and an on-demand synthetic demo. See the [backup and restore runbook](BACKUP_AND_RESTORE_RUNBOOK.md) for PostgreSQL archives and safe restore.
 
 ## Windows development
 
@@ -38,65 +38,9 @@ Invoke-RestMethod http://127.0.0.1:8000/health/ready/
 
 The one-off `process_profile_imports` drains recoverable work and exits. Ctrl+C stops a continuous worker after its current row transaction. Enforced process termination rolls back any uncommitted row. Previously committed rows stay complete. For recurring development checks, Windows Task Scheduler can run the three one-off maintenance commands with the repository as the starting directory and the appropriate development configuration.
 
-## Example Linux service manager
+## Linux services
 
-The following systemd example assumes a selected WSGI server has been installed on the production host. Gunicorn is illustrative and is outside the application requirements. Give services a dedicated account and a protected environment file. Keep WSGI bound privately behind TLS ingress.
-
-```ini
-# campusdorm-web.service
-[Unit]
-Description=CampusDorm web
-After=network-online.target
-
-[Service]
-User=campusdorm
-WorkingDirectory=/opt/campusdorm
-EnvironmentFile=/etc/campusdorm/environment
-ExecStart=/opt/campusdorm/venv/bin/gunicorn --bind 127.0.0.1:8000 --workers 2 config.wsgi:application
-Restart=on-failure
-TimeoutStopSec=45
-```
-
-```ini
-# campusdorm-import.service
-[Unit]
-Description=CampusDorm import worker
-After=network-online.target
-
-[Service]
-User=campusdorm
-WorkingDirectory=/opt/campusdorm
-EnvironmentFile=/etc/campusdorm/environment
-ExecStart=/opt/campusdorm/venv/bin/python manage.py process_profile_imports --continuous --row-quantum 25
-Restart=on-failure
-RestartSec=10
-RestartPreventExitStatus=2
-TimeoutStopSec=120
-```
-
-```ini
-# campusdorm-maintenance@.service
-[Service]
-Type=oneshot
-User=campusdorm
-WorkingDirectory=/opt/campusdorm
-EnvironmentFile=/etc/campusdorm/environment
-ExecStart=/opt/campusdorm/venv/bin/python manage.py run_operational_maintenance %i
-TimeoutStartSec=900
-```
-
-```ini
-# campusdorm-housing.timer
-[Timer]
-OnCalendar=*-*-* *:0/2:00
-Persistent=true
-Unit=campusdorm-maintenance@housing.service
-
-[Install]
-WantedBy=timers.target
-```
-
-Create corresponding timers for `private-artifacts` at `*-*-* *:00/15:00` and `sessions` at `daily`, with matching `Unit=` lines. Start the web and worker services and enable the timers with `systemctl`. Use `systemctl stop campusdorm-import` for a controlled stop and `systemctl restart campusdorm-import` after correcting a configuration problem. In a release restart, stop admissions through ingress and stop the worker before a schema change. Use the database's own service manager and monitor its storage and backup jobs separately.
+Install the checked-in systemd units from [deploy/systemd](../deploy/systemd/) and the Nginx and Gunicorn configurations described in the [deployment guide](DEPLOYMENT_GUIDE.md). Enable the three timers on the selected host. In a release, drain admissions, stop the timers and running maintenance services, and stop the worker before schema changes. Use `systemctl stop campusdorm-import` for a controlled stop and `systemctl restart campusdorm-import` after resolving worker configuration.
 
 | Cadence | Maintenance effect |
 | --- | --- |

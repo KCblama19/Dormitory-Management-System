@@ -1,0 +1,10 @@
+[Unit]
+Description=CampusDorm private-artifacts maintenance timer
+
+[Timer]
+OnCalendar=*-*-* *:0/15:00
+Persistent=true
+Unit=campusdorm-maintenance@private-artifacts.service
+
+[Install]
+WantedBy=timers.target

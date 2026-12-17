@@ -290,6 +290,20 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
+if PRODUCTION:
+    configured_root = os.getenv("DJANGO_STATIC_ROOT")
+    if not configured_root or not Path(configured_root).is_absolute():
+        raise ImproperlyConfigured("DJANGO_STATIC_ROOT must be an absolute collected-static path.")
+    STATIC_ROOT = Path(configured_root)
+    if STATIC_ROOT.resolve().is_relative_to(BASE_DIR) or BASE_DIR.is_relative_to(STATIC_ROOT.resolve()):
+        raise ImproperlyConfigured("DJANGO_STATIC_ROOT must be separate from application sources.")
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "config.static_storage.ReleaseStaticStorage",
+        },
+    }
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

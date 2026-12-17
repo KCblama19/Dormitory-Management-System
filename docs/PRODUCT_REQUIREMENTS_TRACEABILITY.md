@@ -79,3 +79,4 @@ The classifications below apply to the current product requirements and the comp
 | Independent booking-period switch (CD-017) | Requires owner policy decision | Define what happens to active requests and holds. |
 | Project-independent frontend guide (CD-031) | Intentionally deferred | Follows integrated design acceptance. |
 | Ordinary-planner allocation performance | Verified on synthetic PostgreSQL fixtures | P13.3 rewrote the advisory roster predicate. Measured first-page, last-page and exact-ID reads, added a query-growth test and ran all 1,497 tests with ordinary planner settings. [P13.3 acceptance](P13_3_PERFORMANCE_ACCEPTANCE.md) |
+| Supervised deployment and isolated recovery | Deployment package prepared. Host acceptance tracked separately. | P13.5 deployment, archive integrity, isolated restore, post-restore workflows and failure evidence. Proposed recovery objectives require owner approval. [P13.5 acceptance](P13_5_DEPLOYMENT_RECOVERY_ACCEPTANCE.md) |

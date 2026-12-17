@@ -1,0 +1,13 @@
+{
+  "roles": [
+    "admin",
+    "manager",
+    "staff",
+    "student"
+  ],
+  "bootstrap": "5.3.3",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "static_responses": 20,
+  "icon_font_http": 200,
+  "external_https_responses": 0
+}

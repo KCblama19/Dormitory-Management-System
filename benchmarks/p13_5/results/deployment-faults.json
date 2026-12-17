@@ -1,0 +1,14 @@
+{
+  "missing_key_wsgi_exit": 1,
+  "invalid_worker_key_exit": 1,
+  "invalid_password_readiness": 503,
+  "readonly_migration_exit": 1,
+  "unavailable_database_readiness": 503,
+  "wrong_cluster_restore_exit": 1,
+  "occupied_target_restore_exit": 1,
+  "corrupt_archive_exit": 1,
+  "incomplete_archive_exit": 1,
+  "missing_static_exit": 1,
+  "interrupted_scheduler": "blocked scheduler interrupted; next invocation completed",
+  "interrupted_restore": "client and backend interrupted during DDL; zero application tables"
+}

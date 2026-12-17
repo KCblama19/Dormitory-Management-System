@@ -1,0 +1,467 @@
+{
+  "base_commit": "95eba4d83dc6417d499e8188ebac044b2e3a4689",
+  "source_tree": "P13.5 working tree based on base_commit",
+  "archive_format": "pg_dump custom default compression",
+  "postgres": "18.6 x86_64 Windows",
+  "python": "3.10.11",
+  "django": "5.2.20",
+  "os": "Windows build 26300",
+  "cpu": "Intel Core i7-8650U, 8 logical processors",
+  "jit": "on",
+  "enable_nestloop": "on",
+  "observations": [
+    {
+      "condition": "8 roster students",
+      "archive_utc": "2026-12-17T13:28:54.732564+08:00",
+      "archive_sha256": "b3639133447d7fe03ee596a0a94c9226e856a3f3a1e16ca84a31555be834475c",
+      "archive_bytes": 278364,
+      "dump_seconds": 1.015,
+      "verification_seconds": 0.157,
+      "restore_seconds": 3.594,
+      "restore_replay_seconds": 5.484,
+      "startup_seconds": 2.328,
+      "readiness_http": 200,
+      "worker_and_activation": null,
+      "tables": {
+        "accommodations_bed": {
+          "count": 6,
+          "sha256": "fc9720314c3edc9ded5be93b77bbf357bb5171b1d2e46eab932caa08cb15a523"
+        },
+        "accommodations_bedconfiguration": {
+          "count": 1,
+          "sha256": "5e9479c2c6b2b8825c85f667b2800d9cdeed0f590d579952a52f68246e053f23"
+        },
+        "accommodations_building": {
+          "count": 1,
+          "sha256": "b8258e289211c7fc78aa34bb4d263c331f535b3c1c8f2cf32e85b5b595f936d7"
+        },
+        "accommodations_campus": {
+          "count": 1,
+          "sha256": "15699609576730f4e1997bd994e295a53ffc622a5f4b55fbfbec6cc8effb962b"
+        },
+        "accommodations_floor": {
+          "count": 1,
+          "sha256": "910ccc93bef10034c07ed4c82598f4bf4ae4bfe3af87dc5abd8ce6c1d1782b83"
+        },
+        "accommodations_room": {
+          "count": 3,
+          "sha256": "8eef98bf4018d407c32bb41f1e586e3ea1c48e22bb58dc175942aa1e210ca5b6"
+        },
+        "accounts_auththrottlebucket": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "accounts_user": {
+          "count": 13,
+          "sha256": "76087f302cfa0525d76ede8e864f7058eacec29a8ac8550eff6c8f0fb7b7d35b"
+        },
+        "accounts_user_groups": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "accounts_user_user_permissions": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_allocationrequest": {
+          "count": 3,
+          "sha256": "c86574814d7b446dd64a631053fc73602c5e19f0181bf045f3eed20e7915a1ba"
+        },
+        "assignments_allocationrequestmember": {
+          "count": 3,
+          "sha256": "24ce923ed61c6e0eecae8161d9df349ae4ada191395b9f63875c32ef13df33a0"
+        },
+        "assignments_assignment": {
+          "count": 4,
+          "sha256": "7683fd63b370306e01a4b6787025ef5adf2323e3b1284a42f730442338d83771"
+        },
+        "assignments_assignmentextension": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_checkoutrequest": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferbatch": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferconsent": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferrequest": {
+          "count": 1,
+          "sha256": "334dd44abadacb8e78afbb476dbc834daf48cd090f0da55ba8a97e271b980e70"
+        },
+        "auth_group": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "auth_group_permissions": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "auth_permission": {
+          "count": 192,
+          "sha256": "a75e7c71dec27e79196cafb767bc25a3c428d38c8b0b5673705fcc1aa172aa62"
+        },
+        "bookings_bookinghold": {
+          "count": 3,
+          "sha256": "1d302ff128f2134d7c3467526dce04388e2182bf2488e620bcb93417abb0faa6"
+        },
+        "bookings_bookingparticipant": {
+          "count": 3,
+          "sha256": "1ade5267dc668f8d0208bb1ac43d2fb65379be1fcc2ec557b1ecb0165d5b126a"
+        },
+        "bookings_bookingperiod": {
+          "count": 1,
+          "sha256": "5e92daf107153c804ad7f54bc28de926b93749f01d1700c581cf5ee4fead7526"
+        },
+        "bookings_bookingrequest": {
+          "count": 2,
+          "sha256": "d6680e71533b66c6c86e81d7a1eb6de26091dfa2507000ed427e3fec037e4310"
+        },
+        "bookings_roommategroup": {
+          "count": 1,
+          "sha256": "f1fa19fa8555f9ab47154e5d562b1836402acd5382ca721950f43a7a24cccf62"
+        },
+        "bookings_roommategroupmembership": {
+          "count": 2,
+          "sha256": "01deb5b0050d3ac142a4853384a2b7428a7b370d9288e937c16b2b9131083b77"
+        },
+        "core_gender": {
+          "count": 2,
+          "sha256": "6431c023e482c3396529b3d7be7e0b55f0533a863e02ac07fffb9ed0bbf14a5c"
+        },
+        "django_admin_log": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "django_content_type": {
+          "count": 48,
+          "sha256": "984796bd8959273d5a9d726c57f5e0be175a98bd893fcf62001e69d47f15c4b3"
+        },
+        "django_migrations": {
+          "count": 63,
+          "sha256": "59520837bd79aeef6a4b23f9b47b0d8dfd4896f3e0199fb83b544b05996f0cf3"
+        },
+        "django_session": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_academichistoryreview": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_academicyear": {
+          "count": 1,
+          "sha256": "d23d284acd5fd47e0bb0275a670fc731bc6f121f43c22e4c3c734327567f89a5"
+        },
+        "profiles_degree": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_department": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_enrollmentprogramchange": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_enrollmentprogression": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_importbatch": {
+          "count": 1,
+          "sha256": "89cc9fc706d9cae3137cf66c42cd3422a5316b999f6ba3645dcaeedb64732b54"
+        },
+        "profiles_importbatchrow": {
+          "count": 2,
+          "sha256": "e6a887d3c6afbb360d2926ff1da07cd34a1da93ba0fe451d4818b0e164a06d91"
+        },
+        "profiles_importcredential": {
+          "count": 1,
+          "sha256": "44c65430a24d54931f5f3301a2890de42efbfd21c26abbabeeee88f2a38e1768"
+        },
+        "profiles_importcredentialdownload": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_importupload": {
+          "count": 1,
+          "sha256": "fa33d359666131f24196a6b5a3891633c866bdb126c6b2013931348c91550bc3"
+        },
+        "profiles_major": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_program": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_staff": {
+          "count": 2,
+          "sha256": "37b9e7580d5a5bf17558e757bab15bfd8180391d8502458183751acee4344947"
+        },
+        "profiles_student": {
+          "count": 10,
+          "sha256": "67e350d3558ad2ae7dadfcc55ee03b36d3225d9a9daefb2063be2bfcdbbef380"
+        },
+        "profiles_studentacademicreference": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_studentassigncampus": {
+          "count": 9,
+          "sha256": "87d4b6f40f10d4af151c7e5923baceb91877933bc677a204678676c7a7b226c0"
+        },
+        "profiles_studentbuildingplacement": {
+          "count": 9,
+          "sha256": "beaabb55d79d6839c2ec99f4c306bf2ba19c00e93c2c83e379a72a04820509ab"
+        },
+        "profiles_studentenrollment": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "university_university": {
+          "count": 1,
+          "sha256": "e03cc8db10495289a3e816583765a917544b03287fec83616a22dd6a7560b47b"
+        }
+      }
+    },
+    {
+      "condition": "60 roster students",
+      "archive_utc": "2026-12-17T13:39:03.850555+08:00",
+      "archive_sha256": "8a3697d82308b536f059bad6dea4d38eb97b038ec80dabf0967ced49dc0fb6c7",
+      "archive_bytes": 286027,
+      "dump_seconds": 1.719,
+      "verification_seconds": 0.156,
+      "restore_seconds": 7.328,
+      "restore_replay_seconds": null,
+      "startup_seconds": 3.562,
+      "readiness_http": 200,
+      "worker_and_activation": {
+        "worker_seconds": 4.328,
+        "processed_rows": 2,
+        "credential_and_activation": "protected report, credential decryption, claim and sign-in passed",
+        "duplicates": 0,
+        "platform": "Windows-10-10.0.26300-SP0",
+        "django": "5.2.20"
+      },
+      "tables": {
+        "accommodations_bed": {
+          "count": 6,
+          "sha256": "913abe048ef8a4af9621fd276efc828ebf71dc9f2146542d6a3f5ea8d5fd61b2"
+        },
+        "accommodations_bedconfiguration": {
+          "count": 1,
+          "sha256": "f49c1993109b6030ebc6ce68646460f0645b918bf83eddef9076cdd856b4bcca"
+        },
+        "accommodations_building": {
+          "count": 1,
+          "sha256": "c75eac8971857f412c1379391d0d21c18ba698721123c8130b9313a88d021b53"
+        },
+        "accommodations_campus": {
+          "count": 1,
+          "sha256": "ace99e84803f66f11a26a0642a8f1e7e9a71e61ee09368d7319b12b854ab9695"
+        },
+        "accommodations_floor": {
+          "count": 1,
+          "sha256": "fb73239a626ed24ab96df5ac4ebfdecd5faffabcdde93fced9913ef3ad637481"
+        },
+        "accommodations_room": {
+          "count": 3,
+          "sha256": "140b97051fc38e7156ba670f96bd3f080586399c9256fb85f92cedb49af2d074"
+        },
+        "accounts_auththrottlebucket": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "accounts_user": {
+          "count": 65,
+          "sha256": "c25c25083aefc963363c0cc08e82dafef0ac830d872291383b111f7472ed4a3a"
+        },
+        "accounts_user_groups": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "accounts_user_user_permissions": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_allocationrequest": {
+          "count": 3,
+          "sha256": "4abc39effb6075b541432d08f14a034bf236a2592ca3d3b10e08d5a9ad0b7958"
+        },
+        "assignments_allocationrequestmember": {
+          "count": 3,
+          "sha256": "94d1f36988519df00fc742798d4d11371635264c0c22a0c3e9c65c61262aff9b"
+        },
+        "assignments_assignment": {
+          "count": 4,
+          "sha256": "b7e8eebae3185c828e39d5951e1ac274adcc6b1771e6888bb6478264de07290d"
+        },
+        "assignments_assignmentextension": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_checkoutrequest": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferbatch": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferconsent": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "assignments_transferrequest": {
+          "count": 1,
+          "sha256": "2e0bf5f793e67b4cf743076d9abc50141f0156accd601b6603993aa7bc5569a9"
+        },
+        "auth_group": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "auth_group_permissions": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "auth_permission": {
+          "count": 192,
+          "sha256": "a75e7c71dec27e79196cafb767bc25a3c428d38c8b0b5673705fcc1aa172aa62"
+        },
+        "bookings_bookinghold": {
+          "count": 3,
+          "sha256": "f477c74fbe909354c76043f6f39ca57fd5f28270782dc9f72eeb5a4eada599d6"
+        },
+        "bookings_bookingparticipant": {
+          "count": 3,
+          "sha256": "bc18adfe848e8eda78a69bf7a6799e1a4276f026fa88346b543eb4eea63c0dec"
+        },
+        "bookings_bookingperiod": {
+          "count": 1,
+          "sha256": "0f6f82f2fe2ebe05740572ab7d3bdc0b46fa84b14b5382aafd50a0fbac43cace"
+        },
+        "bookings_bookingrequest": {
+          "count": 2,
+          "sha256": "554016881ae7e98cb2320736c0c512306e9b9c13a3a283b7680cb7470206d0dc"
+        },
+        "bookings_roommategroup": {
+          "count": 1,
+          "sha256": "49f33a738cc325892956f90ecf5eef413447da89c9910192970a1b0f71839023"
+        },
+        "bookings_roommategroupmembership": {
+          "count": 2,
+          "sha256": "9f38b33f9cbb55fda789121a45d11dccbab64d5b176a599ef909711da535c2f3"
+        },
+        "core_gender": {
+          "count": 2,
+          "sha256": "150a57e4955e66b3076a6dcc3f4bbbf49e9e2f1aebd9ad3b4b09e328d0390694"
+        },
+        "django_admin_log": {
+          "count": 1,
+          "sha256": "e0e83ff28cc651c622a4c8278353616b4dbfa0d90a04138759e50b264a6bb266"
+        },
+        "django_content_type": {
+          "count": 48,
+          "sha256": "984796bd8959273d5a9d726c57f5e0be175a98bd893fcf62001e69d47f15c4b3"
+        },
+        "django_migrations": {
+          "count": 63,
+          "sha256": "73cedc144e23189ee4189035a7b449037a541cf9d5b382e390f48c6e004ec3ec"
+        },
+        "django_session": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_academichistoryreview": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_academicyear": {
+          "count": 1,
+          "sha256": "d3cff6cb6d2d463db57c410dfb82812b10e85a13ee81a5c5657dca084019d465"
+        },
+        "profiles_degree": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_department": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_enrollmentprogramchange": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_enrollmentprogression": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_importbatch": {
+          "count": 1,
+          "sha256": "8b4412221b716df1dd31d157196459af447bbbf97844490c4a928e03bb3cbc48"
+        },
+        "profiles_importbatchrow": {
+          "count": 2,
+          "sha256": "ebfd79e84177baa28dc70cc1a93016e63471ca146d5af0b6e39efc5dc75bbd4a"
+        },
+        "profiles_importcredential": {
+          "count": 1,
+          "sha256": "a0723e363f22118aa6d9341e099f663bc3ac374e2a39ae23e4e82473464d9dbc"
+        },
+        "profiles_importcredentialdownload": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_importupload": {
+          "count": 1,
+          "sha256": "db9fd8a111cce244af745c156ebe5059c0676d410866ac5e6350983e3d82e8d6"
+        },
+        "profiles_major": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_program": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_staff": {
+          "count": 2,
+          "sha256": "dc2cb09d7e141aef02e35539f630a456e1fa7c3356aceb1ef4fef3e13246cca6"
+        },
+        "profiles_student": {
+          "count": 62,
+          "sha256": "55f0b8985b159329d8e87772fa6b706e87f70e41f44b623e3d694fb5eefc869f"
+        },
+        "profiles_studentacademicreference": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "profiles_studentassigncampus": {
+          "count": 61,
+          "sha256": "071943466a977a1dfc70e14c2b9a98b039f0a37483783882dd06cbb8daa11b3f"
+        },
+        "profiles_studentbuildingplacement": {
+          "count": 61,
+          "sha256": "d1cd5967f578ca2ecc298ad043420af7a80c97b1529fd983394956feb5010b32"
+        },
+        "profiles_studentenrollment": {
+          "count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "university_university": {
+          "count": 1,
+          "sha256": "b1dcbfcc07b8ede4146cf43a212c366f7b9925c236f5adbe0d361250749c8685"
+        }
+      }
+    }
+  ]
+}
