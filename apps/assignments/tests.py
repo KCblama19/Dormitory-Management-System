@@ -20,6 +20,7 @@ from apps.assignments.models import AllocationRequest, AllocationRequestMember, 
 from apps.assignments.services.allocation_service import AllocationService
 from apps.assignments.services.assignment_service import AssignmentService
 from apps.assignments.services.transfer_service import TransferService
+from apps.assignments.views.allocation_authorization import establish_allocation_authorization
 from apps.bookings.models.booking_models import BookingHold, BookingParticipant, BookingPeriod, BookingRequest
 from apps.bookings.services.booking_service import BookingService
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
@@ -29,6 +30,7 @@ from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
 from apps.profiles.student.services.campus_assignment_service import CampusAssignmentService
+from apps.profiles.student.services.building_placement_service import BuildingPlacementService
 from apps.profiles.student.services.student_service import StudentService
 
 
@@ -102,6 +104,118 @@ class AllocationWorkflowTests(TestCase):
             "check_in_deadline": self.day + timedelta(days=1), "grace_period_days": 2,
             "notes": "Internal allocation note", **extra,
         }
+
+    def test_contextual_authorization_keeps_valid_roster_and_invalidates_inventory(self):
+        student = make_student("NEEDSPLACE", self.campus, self.year)
+        student.campus_assignments.all().delete()
+        self.client.force_login(self.admin)
+        url = allocation_url("allocation-new")
+        data = self.schedule(
+            method="MANUAL", q=student.student_id, students=[self.first.pk, self.outsider.pk],
+            selected_room=self.room.pk, saved_recommendation="old-recommendation",
+            **{f"bed_{self.first.pk}": self.beds[0].pk},
+        )
+        search = self.client.post(url, {**data, "action": "find"})
+        self.assertContains(search, "No campus placement covers the expected arrival.")
+        self.assertContains(search, "effective placement exists at another campus")
+        review = self.client.post(url, {**data, "review_authorization": student.pk})
+        self.assertContains(review, "Review institutional authorization")
+        self.assertContains(review, self.day.strftime("%d %b %Y").lstrip("0"))
+        self.assertFalse(student.campus_assignments.exists())
+        confirmation = {**data, "action": "confirm_authorization", "authorization_review": review.context["authorization_review"]}
+        missing_reason = self.client.post(url, confirmation)
+        self.assertContains(missing_reason, "This field is required.")
+        result = self.client.post(url, {**confirmation, "authorization-reason": "Reviewed both institutional records"})
+        placement = student.campus_assignments.get()
+        self.assertEqual((placement.campus, placement.start_date), (self.campus, self.day))
+        self.assertEqual(placement.building_placements.get().building, self.building)
+        self.assertEqual(result.context["roster"], [(str(self.first.pk), self.first)])
+        self.assertEqual(result.context["form"]["expected_check_in"].value(), self.day.isoformat())
+        self.assertIn(student, result.context["candidate_page"])
+        self.assertEqual(result.context["saved_beds"], {})
+        self.assertFalse(result.context["saved_room"])
+        self.assertFalse(result.context["selected_recommendation"])
+        self.assertFalse(Assignment.objects.exists())
+        self.assertFalse(AllocationRequest.objects.exists())
+
+    def test_contextual_building_only_and_forged_or_stale_reviews(self):
+        student = make_student("NEEDSBED", self.campus, self.year)
+        campus = student.campus_assignments.get()
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="AUTOMATIC", q=student.student_id)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.post(url, {**data, "action": "find"}), "No building designation covers")
+        reviewed = self.client.post(url, {**data, "review_authorization": student.pk})
+        confirm = {
+            **data, "action": "confirm_authorization", "authorization-reason": "Verified authorization",
+            "authorization_review": reviewed.context["authorization_review"],
+        }
+        for operator in (self.staff, self.manager):
+            self.client.force_login(operator)
+            search = self.client.post(url, {**data, "action": "find"})
+            self.assertContains(search, "ask a global administrator")
+            self.assertEqual(search.context["eligibility_issues"], [])
+            self.assertFalse(list(search.context["candidate_page"]))
+            self.assertEqual(self.client.post(url, confirm).status_code, 403)
+            self.assertEqual(self.client.post(url, {**data, "review_authorization": student.pk}).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.post(url, {**confirm, "authorization_review": "forged"}), "before confirming authorization")
+        self.assertContains(self.client.post(url, {
+            **confirm, "expected_check_in": self.day + timedelta(days=1),
+        }), "destination or schedule changed")
+        campus.save(update_fields=["updated_at"])
+        self.assertContains(self.client.post(url, confirm), "authorization or housing status changed")
+        self.assertFalse(campus.building_placements.exists())
+        reviewed = self.client.post(url, {**data, "review_authorization": student.pk})
+        result = self.client.post(url, {**confirm, "authorization_review": reviewed.context["authorization_review"]})
+        self.assertContains(result, "Institutional authorization saved")
+        self.assertEqual(campus.building_placements.get().reason, "Verified authorization")
+        self.assertEqual(student.campus_assignments.count(), 1)
+
+    def test_eligibility_explains_other_building_future_expired_and_commitments(self):
+        other_building = Building.objects.create(
+            campus=self.campus, name="Other Hall", code="OTHER", building_number="19", max_floors=2,
+            default_bed_configuration=self.building.default_bed_configuration,
+            gender_policy=self.building.gender_policy, student_population=self.building.student_population,
+        )
+        cross_building = make_student("OTHERBED", self.campus, self.year, building=other_building, actor=self.admin)
+        future = make_student(
+            "FUTUREBED", self.campus, self.year, start_date=self.day + timedelta(days=1),
+        )
+        future.campus_assignments.update(start_date=self.year.start_date)
+        BuildingPlacementService.authorize(
+            actor=self.admin, student=future, building=self.building,
+            start_date=self.day + timedelta(days=1), reason="Scheduled fixture",
+        )
+        expired = make_student("EXPIREDBED", self.campus, self.year, building=self.building, actor=self.admin)
+        BuildingPlacementService.end(
+            actor=self.admin, student=expired, placement_id=expired.campus_assignments.get().building_placements.get().pk,
+            end_date=self.day, reason="Ended fixture",
+        )
+        reservation = AllocationService.execute_automatic_allocation(
+            actor=self.admin, student=self.second, building=self.building,
+            expected_check_in=self.day, check_in_deadline=self.day,
+        )
+        self.client.force_login(self.admin)
+        url = allocation_url("allocation-new")
+        data = self.schedule(method="MANUAL", action="find", q=",".join(
+            student.student_id for student in (cross_building, future, expired, self.first, self.second)
+        ))
+        result = self.client.post(url, data)
+        self.assertContains(result, "designated to another building")
+        self.assertContains(result, "designation starts after")
+        self.assertContains(result, "designation has expired")
+        self.assertContains(result, "has an active reservation")
+        self.assertEqual(list(result.context["candidate_page"]), [self.first])
+        self.assertContains(self.client.post(url, {
+            **data, "review_authorization": future.pk,
+        }), "authorization or housing status changed")
+        AssignmentService.check_in(actor=self.admin, assignment=reservation, approve_early=True)
+        self.client.force_login(self.manager)
+        result = self.client.post(url, data)
+        self.assertContains(result, "transfer or checkout workflow")
+        self.assertEqual([issue.student for issue in result.context["eligibility_issues"]], [self.second])
+        self.assertNotContains(result, 'name="review_authorization"')
 
     def configure(self, strategy, actor=None):
         self.client.force_login(actor or self.admin)
@@ -783,6 +897,35 @@ class AllocationWorkflowTests(TestCase):
 
 
 class AllocationContentionTests(TransactionTestCase):
+    def test_contextual_confirmations_serialize_with_institutional_authorization(self):
+        actor = User.objects.create_superuser(email="authorization-race@example.test", password="OnlyTestFixtures!")
+        building = make_hierarchy().building
+        year = make_year(building)
+        day = year.start_date + timedelta(days=9)
+        student = make_student("AUTHRACE", building.campus, year)
+        campus = student.campus_assignments.get()
+        reviewed = ["building", f"{campus.pk}:{campus.updated_at.isoformat()}"]
+        barrier = Barrier(2, timeout=10)
+
+        def authorize():
+            try:
+                barrier.wait()
+                establish_allocation_authorization(
+                    actor=actor, student_id=student.pk, building=building, day=day,
+                    reason="Concurrent review", reviewed=reviewed,
+                )
+                return "created"
+            except ConflictError:
+                return "stale"
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = [pool.submit(authorize) for _ in range(2)]
+            self.assertCountEqual([attempt.result(timeout=20) for attempt in attempts], ["created", "stale"])
+        self.assertEqual(campus.building_placements.count(), 1)
+        self.assertFalse(Assignment.objects.exists())
+
     def test_competing_automatic_allocations_cannot_reserve_the_same_bed(self):
         self.assert_one_reservation(same_student=False)
 

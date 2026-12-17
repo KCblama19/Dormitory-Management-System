@@ -30,7 +30,7 @@
             <label for="allocation-search">Student name or ID</label>
             <div class="dms-allocation-search">
                 <input class="form-control" id="allocation-search" name="q" type="search" maxlength="550" value="{{ candidate_query }}">
-                <button class="btn btn-outline-primary" type="submit" name="action" value="find" formnovalidate>Find students</button>
+                <button class="btn btn-outline-secondary" type="submit" name="action" value="find" formnovalidate>Find students</button>
             </div>
             {% for student, checked in visible_candidates %}
                 {% if forloop.first %}
@@ -52,6 +52,31 @@
                     {% if candidate_page.has_previous %}<button type="submit" class="btn btn-outline-secondary btn-sm" name="candidate_page" value="{{ candidate_page.previous_page_number }}" formnovalidate>Previous students</button>{% endif %}
                     {% if candidate_page.has_next %}<button type="submit" class="btn btn-outline-secondary btn-sm" name="candidate_page" value="{{ candidate_page.next_page_number }}" formnovalidate>Next students</button>{% endif %}
                 </nav>
+            {% endif %}
+            {% if eligibility_issues %}
+                <section class="mt-3" aria-labelledby="allocation-eligibility-title">
+                    <h3 class="h6" id="allocation-eligibility-title">Eligibility and next steps</h3>
+                    <ul class="list-group list-group-flush">
+                        {% for issue in eligibility_issues %}
+                            <li class="list-group-item px-0">
+                                <strong>{{ issue.student.full_name }}</strong> <small>{{ issue.student.student_id }}</small>
+                                <p class="mb-1">{{ issue.explanation }}</p>
+                                {% if issue.operation and can_authorize_on_arrival %}
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm" name="review_authorization" value="{{ issue.student.pk }}" formnovalidate>
+                                        Review authorization<span class="visually-hidden"> for {{ issue.student.full_name }}</span>
+                                    </button>
+                                {% elif issue.operation and global_allocator %}
+                                    <p class="small text-muted mb-0">Choose an expected arrival on or after today to review authorization here.</p>
+                                {% elif global_allocator and not issue.operation %}
+                                    <a href="{% url 'profiles:student-building-placements' issue.student.pk %}">Review placement and housing records<span class="visually-hidden"> for {{ issue.student.full_name }}</span></a>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
+            {% if not global_allocator and selected_building and candidate_query %}
+                <p class="small text-muted mt-2">If a student is missing from the roster, ask a global administrator to verify campus placement, building designation and housing eligibility for this arrival date.</p>
             {% endif %}
         </fieldset>
         <section aria-labelledby="selected-roster-title">
@@ -85,5 +110,5 @@
 </section>
 <div class="dms-form-actions">
     <a href="{% url 'assignments:allocation-request-list' %}" class="btn btn-outline-secondary">Cancel</a>
-    <button type="submit" name="action" value="accommodation" class="btn btn-primary">Choose accommodation</button>
+    <button type="submit" name="action" value="accommodation" class="btn btn-dark">Choose accommodation</button>
 </div>

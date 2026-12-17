@@ -23,7 +23,9 @@
     {% endif %}
     {% if selected_recommendation %}<input type="hidden" name="saved_recommendation" value="{{ selected_recommendation }}">{% endif %}
 
-    {% if current_step == 1 %}
+    {% if authorization_issue %}
+        {% include "assignments/allocation_authorization.html" %}
+    {% elif current_step == 1 %}
         {% include "assignments/allocation_students.html" %}
     {% else %}
         {% for field in form %}
@@ -89,18 +91,18 @@
             {% if current_step == 3 %}
                 <button type="submit" formnovalidate name="action" value="{% if review.method.value == 'AUTOMATIC' %}accommodation{% else %}configure_method{% endif %}" class="btn btn-outline-secondary">Edit accommodation</button>
                 {% if review.method.value == "AUTOMATIC" %}
-                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-primary">Reserve beds</button>
+                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-dark">Reserve beds</button>
                 {% elif review.can_finalize %}
-                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-primary">Reserve selected beds</button>
+                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-dark">Reserve selected beds</button>
                 {% else %}
-                    <button type="submit" name="action" value="confirm_save" class="btn btn-primary">Submit for approval</button>
+                    <button type="submit" name="action" value="confirm_save" class="btn btn-dark">Submit for approval</button>
                 {% endif %}
             {% elif review.choose_method %}
-                <button type="submit" name="action" value="configure_method" class="btn btn-primary">Continue</button>
+                <button type="submit" name="action" value="configure_method" class="btn btn-dark">Continue</button>
             {% else %}
                 <button type="submit" formnovalidate name="action" value="accommodation" class="btn btn-outline-secondary">Change method</button>
                 {% if review.page and review.method.value == "RECOMMENDED" or review.retained_recommendation or review.mapping_form %}
-                    <button type="submit" name="action" value="review_selection" formnovalidate class="btn btn-primary">Review allocation</button>
+                    <button type="submit" name="action" value="review_selection" formnovalidate class="btn btn-dark">Review allocation</button>
                 {% endif %}
             {% endif %}
         </div>

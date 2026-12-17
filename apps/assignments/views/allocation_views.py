@@ -1,5 +1,6 @@
 from datetime import timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib import messages
@@ -9,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.utils.dateparse import parse_date
 from django.utils.cache import patch_vary_headers
+from django.utils import timezone
 
 
 from apps.accommodations.models import Building
@@ -25,6 +27,9 @@ from apps.assignments.forms import (
     AllocationResolutionForm,
 )
 from apps.assignments.services.allocation_service import AllocationService, effective_grace_period
+from apps.assignments.views.allocation_authorization import (
+    AllocationAuthorizationForm, authorization_students, eligibility_issue, establish_allocation_authorization,
+)
 from apps.assignments.views.allocation_choices import (
     AllocationChoicesMixin, available_beds, compatible_allocation_rooms, rank_recommendations,
 )
@@ -39,6 +44,7 @@ from apps.assignments.models import AllocationRequest, AllocationRequestMember
 from apps.assignments.presentation import BuildingChoiceField, scoped_building_labels, student_search
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.forms import StyledFormMixin
+from apps.core.policies import AcademicPolicy
 from apps.profiles.models import StudentAssignCampus, StudentBuildingPlacement
 
 
@@ -286,11 +292,13 @@ class AdministrativeAllocationView(AllocationPreparationView):
     stage = 1
     roster_notice = ""
     destination_salt = "assignments.workspace-destination"
+    authorization_salt = "assignments.workspace-authorization"
 
     @cached_property
     def arrival_date(self):
         try:
-            return parse_date(self.request.GET.get("expected_check_in", ""))
+            values = self.request.POST if self.request.method == "POST" else self.request.GET
+            return parse_date(values.get("expected_check_in", ""))
         except ValueError:
             return None
 
@@ -332,6 +340,8 @@ class AdministrativeAllocationView(AllocationPreparationView):
 
     @cached_property
     def destination_changed(self):
+        if self.authorization_navigation:
+            return True
         token = self.request.POST.get("workspace_destination", "")
         if not token:
             return False
@@ -407,6 +417,98 @@ class AdministrativeAllocationView(AllocationPreparationView):
         return post.get("action", "roster_page" if "candidate_page" in post else "review")
 
     @property
+    def authorization_navigation(self):
+        return "review_authorization" in self.request.POST or self.request.POST.get("action") == "confirm_authorization"
+
+    @cached_property
+    def can_authorize(self):
+        return AcademicPolicy.can_create_campus_assignment(self.request.user)
+
+    @property
+    def can_authorize_on_arrival(self):
+        return self.can_authorize and self.selected_building and self.arrival_date and (
+            self.arrival_date >= timezone.localdate(timezone=ZoneInfo(self.selected_building.campus.timezone))
+        )
+
+    def eligibility_issues(self, invalid_ids):
+        building, day = self.selected_building, self.arrival_date
+        if not building or not day:
+            return []
+        identifiers = self.numeric_roster_ids(invalid_ids)
+        if self.request.method == "GET" and self.can_authorize:
+            identifiers.extend(self.numeric_roster_ids([self.request.GET.get("student", "")]))
+        if not identifiers and not self.candidate_search:
+            return []
+        students = authorization_students(building, day, global_admin=self.can_authorize)
+        students = students.exclude(pk__in=self.candidates.order_by().values("pk"))
+        retained = list(students.filter(pk__in=identifiers))
+        matches = []
+        if self.candidate_search:
+            matches = self.match_roster_search(students.exclude(pk__in=identifiers))[:15]
+        return [issue for student in [*retained, *matches] if (issue := eligibility_issue(student, building, day))]
+
+    @staticmethod
+    def numeric_roster_ids(values):
+        return [int(value) for value in values if value.isascii() and value.isdecimal() and len(value) <= 18]
+
+    def review_authorization(self):
+        if not self.can_authorize:
+            raise PermissionDenied("Only global administrators can establish institutional authorization.")
+        workspace = self.get_form()
+        post = self.request.POST
+        confirming = "review_authorization" not in post
+        authorization_form = AllocationAuthorizationForm(post if confirming else None, prefix="authorization")
+
+        def return_to_roster(error):
+            if error:
+                workspace.add_error(None, error)
+            return self.render_to_response(self.get_context_data(form=workspace, roster_navigation=not error))
+
+        if not self.can_authorize_on_arrival:
+            return return_to_roster("Choose an operational destination and an expected arrival on or after today.")
+        building, day = self.selected_building, self.arrival_date
+        context = self.destination_context()
+        if confirming:
+            try:
+                target, reviewed_context, operation, campus_version = signing.loads(
+                    post.get("authorization_review", "")[:1200], salt=self.authorization_salt, max_age=1800,
+                )
+            except signing.BadSignature:
+                return return_to_roster("Review the student, destination and effective date before confirming authorization.")
+            if reviewed_context != context:
+                return return_to_roster("The destination or schedule changed. Review authorization again.")
+        else:
+            identifiers = self.numeric_roster_ids([post["review_authorization"]])
+            target = identifiers[0] if identifiers else None
+        student = authorization_students(building, day, global_admin=True).filter(pk=target).first()
+        issue = eligibility_issue(student, building, day) if student else None
+        if not issue or not issue.operation or (
+            confirming and [operation, campus_version] != [issue.operation, issue.campus_version]
+        ):
+            return return_to_roster("The student’s authorization or housing status changed. Review eligibility again.")
+
+        if confirming and authorization_form.is_valid():
+            def authorized(_result):
+                eligible = set(self.candidates.filter(pk__in=self.numeric_roster_ids(self.roster_values)).values_list("pk", flat=True))
+                self.roster_values = [value for value in self.roster_values if value.isdecimal() and int(value) in eligible]
+                self.__dict__.pop("student_choices", None)
+                messages.success(self.request, "Institutional authorization saved. Review the updated roster before choosing accommodation.")
+                return self.render_to_response(self.get_context_data(form=self.get_form(), roster_navigation=True))
+
+            return self.run_service(
+                establish_allocation_authorization, workspace, on_success=authorized,
+                actor=self.request.user, student_id=student.pk, building=building, day=day,
+                reason=authorization_form.cleaned_data["reason"], reviewed=[operation, campus_version],
+            )
+        return self.render_to_response(self.get_context_data(
+            form=workspace, authorization_issue=issue, authorization_form=authorization_form,
+            authorization_review=signing.dumps(
+                [student.pk, context, issue.operation, issue.campus_version], salt=self.authorization_salt,
+            ),
+            authorization_date=day,
+        ))
+
+    @property
     def recommendation_token(self):
         if self.action != "clear_beds" and not self.destination_changed:
             return self.request.POST.get("recommendation", self.request.POST.get("saved_recommendation", ""))[:12000]
@@ -415,9 +517,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
     @cached_property
     def student_choices(self):
         identifiers = self.roster_values if self.request.method == "POST" else [self.request.GET.get("student", "")]
-        return self.candidates.filter(pk__in=[
-            int(value) for value in identifiers if value.isascii() and value.isdecimal() and len(value) <= 18
-        ])
+        return self.candidates.filter(pk__in=self.numeric_roster_ids(identifiers))
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -428,6 +528,8 @@ class AdministrativeAllocationView(AllocationPreparationView):
         return kwargs
 
     def post(self, request, *args, **kwargs):
+        if self.authorization_navigation:
+            return self.review_authorization()
         if self.action in ("find", "select_visible", "clear_students", "roster_page") or "remove_student" in request.POST:
             form = self.get_form()
             # Search and pagination work while the schedule is still being filled in.
@@ -548,6 +650,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
         candidate_page = list(self.candidate_page) if self.stage == 1 else []
         visible = {str(student.pk) for student in candidate_page}
         post = self.request.POST
+        invalid_ids = [value for value in values if value not in roster]
         kwargs.setdefault("review", self.review)
         carries_selection = self.stage > 1 or self.saved_beds or self.recommendation_token or self.saved_room
         kwargs.update(
@@ -563,7 +666,9 @@ class AdministrativeAllocationView(AllocationPreparationView):
             ) if candidate_page else "",
             off_page_students=[value for value in values if value not in visible],
             roster_notice=self.roster_notice,
-            has_invalid_students=any(value not in roster for value in values),
+            has_invalid_students=bool(invalid_ids),
+            eligibility_issues=self.eligibility_issues(invalid_ids) if self.stage == 1 and not kwargs.get("authorization_issue") else [],
+            can_authorize_on_arrival=self.can_authorize_on_arrival,
             candidate_query=self.candidate_search,
             global_allocator=AllocationPolicy.is_global_admin(self.request.user),
             selected_recommendation=self.recommendation_token,

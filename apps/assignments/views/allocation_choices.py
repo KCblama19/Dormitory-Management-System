@@ -182,8 +182,11 @@ class AllocationChoicesMixin:
 
     @cached_property
     def candidate_page(self):
+        students = self.match_roster_search(self.candidates)
+        return Paginator(students, 50).get_page(self.candidate_page_number)
+
+    def match_roster_search(self, students):
         search = self.candidate_search
-        students = self.candidates
         if "," in search:
             identifiers = [value.strip().upper() for value in search.split(",") if value.strip()]
             students = students.filter(student_id__in=identifiers)
@@ -195,7 +198,7 @@ class AllocationChoicesMixin:
                     | Q(last_name__icontains=word)
                 )
             students = students.filter(match | Q(student_id__iexact=search))
-        return Paginator(students, 50).get_page(self.candidate_page_number)
+        return students
 
     @property
     def candidate_search(self):

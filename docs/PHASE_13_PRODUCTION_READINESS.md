@@ -17,7 +17,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | Checkpoint | Scope | Evidence |
 | --- | --- | --- |
 | UAT-D11.1 | Campus-dependent building selection in provisioning, institutional decisions, staff responsibility and administrative allocation | [D11.1 acceptance report](UAT_D11_1_DEPENDENT_SELECTION_ACCEPTANCE.md) |
-| UAT-D11.2 | Owner decision on any combined placement and allocation workflow | Read-only service and eligibility findings are in the D11.1 report. Implementation awaits a separate milestone. |
+| UAT-D11.2 | Administrative allocation eligibility explanations and explicit global administrator authorization within the Students step | [D11.2 acceptance report](UAT_D11_2_ALLOCATION_PLACEMENT_ALIGNMENT_ACCEPTANCE.md) |
 
 ## D10 integrated stabilization
 
