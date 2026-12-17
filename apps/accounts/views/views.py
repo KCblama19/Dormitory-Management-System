@@ -14,6 +14,7 @@ from django.views.generic import FormView, TemplateView
 
 from apps.accounts.dashboard import dashboard_context
 from apps.accounts.forms.login_form import LoginForm
+from config.operational_logging import event
 
 
 class DashBoardView(LoginRequiredMixin, TemplateView):
@@ -79,6 +80,10 @@ class LogInView(FormView):
     def get_success_url(self) -> str:
         """Return to the requested page or the default workspace."""
         return self.get_redirect_url() or super().get_success_url()
+
+    def form_invalid(self, form):
+        event("authentication_verification", request=self.request, outcome="rejected")
+        return super().form_invalid(form)
 
     def form_valid(self, form):
         """Establish an authenticated session using the validated user."""

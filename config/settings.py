@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 import os
 import re
+from ipaddress import ip_address
 from pathlib import Path
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -42,13 +43,28 @@ ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()
 ]
 AUTH_USER_MODEL = 'accounts.User'
+AUTH_THROTTLE_ENABLED = PRODUCTION
+try:
+    AUTH_THROTTLE_TRUSTED_PROXIES = {
+        ip_address(peer.strip()).compressed
+        for peer in os.getenv("AUTH_THROTTLE_TRUSTED_PROXIES", "").split(",")
+        if peer.strip()
+    }
+except ValueError as exc:
+    raise ImproperlyConfigured("AUTH_THROTTLE_TRUSTED_PROXIES requires exact IP addresses.") from exc
 
 # Maximum lifetime of an unconfirmed profile import payload.
 PROFILE_IMPORT_PREVIEW_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_PREVIEW_TTL_HOURS", "24"))
 PROFILE_IMPORT_DELIVERY_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_DELIVERY_TTL_HOURS", "24"))
 PROFILE_IMPORT_REPORT_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_REPORT_TTL_HOURS", "24"))
 PROFILE_IMPORT_UPLOAD_TTL_MINUTES = int(os.getenv("PROFILE_IMPORT_UPLOAD_TTL_MINUTES", "30"))
+PROFILE_IMPORT_STALL_MINUTES = int(os.getenv("PROFILE_IMPORT_STALL_MINUTES", "15"))
 PROFILE_IMPORT_CREDENTIAL_KEY = os.getenv("PROFILE_IMPORT_CREDENTIAL_KEY")
+if min(
+    PROFILE_IMPORT_PREVIEW_TTL_HOURS, PROFILE_IMPORT_DELIVERY_TTL_HOURS,
+    PROFILE_IMPORT_REPORT_TTL_HOURS, PROFILE_IMPORT_UPLOAD_TTL_MINUTES, PROFILE_IMPORT_STALL_MINUTES,
+) <= 0:
+    raise ImproperlyConfigured("Profile import retention and stall intervals must be positive.")
 
 # Application definition
 
@@ -72,12 +88,14 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'config.operational_logging.RequestTelemetryMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'apps.profiles.bulk_import.upload_middleware.ImportUploadMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.throttling.AuthenticationThrottleMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -184,7 +202,7 @@ if PRODUCTION:
         sslmode == "disable" and database["HOST"] in {"127.0.0.1", "::1"}
     ):
         raise ImproperlyConfigured("Use DB_SSLMODE=verify-full, or disable for loopback only.")
-    database["OPTIONS"] = {"sslmode": sslmode}
+    database["OPTIONS"] = {"sslmode": sslmode, "connect_timeout": 5}
     if os.getenv("DB_SSLROOTCERT"):
         database["OPTIONS"]["sslrootcert"] = os.environ["DB_SSLROOTCERT"]
     if not database["HOST"] or not re.fullmatch(r"[0-9]{1,5}", database["PORT"]) or not (
@@ -220,6 +238,19 @@ if PRODUCTION:
     # Account recovery is institutional. The application sends no transactional email.
     EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
     DEFAULT_EXCEPTION_REPORTER_FILTER = "config.exception_filter.ProductionExceptionReporterFilter"
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"operations": {"()": "config.operational_logging.OperationalFormatter"}},
+        "handlers": {
+            "operations": {"class": "logging.StreamHandler", "formatter": "operations"},
+        },
+        "loggers": {
+            "campusdorm.operations": {"handlers": ["operations"], "level": "INFO", "propagate": False},
+            "django": {"handlers": ["operations"], "level": "WARNING", "propagate": False},
+            "django.server": {"handlers": ["operations"], "level": "INFO", "propagate": False},
+        },
+    }
 
 
 # Password validation

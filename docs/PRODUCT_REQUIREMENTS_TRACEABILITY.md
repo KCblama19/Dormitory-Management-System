@@ -1,5 +1,14 @@
 # CampusDorm design requirements traceability
 
+## Release operations
+
+| Requirement | Implementation and evidence |
+| --- | --- |
+| Retain housing and institutional invariants during concurrent authority changes | [P13.3 concurrency prerequisite](P13_3_CONCURRENCY_PREREQUISITE.md) |
+| Serve pinned frontend assets independently of the CDN | [P13.2-A self-hosted asset evidence](P13_2_A_SELF_HOSTED_ASSETS.md) |
+| Execute confirmed imports outside browser requests, recover interrupted rows and preserve private artifacts | [P13.4 acceptance](P13_4_OPERATIONAL_RELIABILITY_ACCEPTANCE.md) and [reliability evaluation](research/CAMPUSDORM_OPERATIONAL_RELIABILITY_EVALUATION.md) |
+| Apply established campus-local deadlines, share authentication limits, and provide private operational evidence | [P13.4 acceptance](P13_4_OPERATIONAL_RELIABILITY_ACCEPTANCE.md) and [operations runbook](OPERATIONS_RUNBOOK.md) |
+
 The CampusDorm Design Spec summarizes the original owner feedback. This matrix traces that specification, the Product UI/UX Standard, the D0–D9 reports, and the D9.5 request. Historical browser evidence belongs to its named checkpoint. D9.5 evidence and its limits are recorded in the [residual design acceptance report](UAT_D9_5_RESIDUAL_DESIGN_ACCEPTANCE.md).
 
 | Status | Meaning |

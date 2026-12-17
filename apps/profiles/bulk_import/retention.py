@@ -69,4 +69,6 @@ def cleanup_imports():
             batch.save()
 
     ImportUpload.objects.filter(expires_at__lte=now).delete()
-    ImportCredential.objects.filter(expires_at__lte=now).delete()
+    ImportCredential.objects.filter(
+        expires_at__lte=now, row__batch__status__in=TERMINAL,
+    ).delete()

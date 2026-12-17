@@ -29,6 +29,7 @@ from apps.accounts.forms.claim_forms import (
 )
 from apps.accounts.models import User
 from apps.accounts.services.claim_service import ClaimService
+from config.operational_logging import event
 
 
 CLAIM_WINDOW = timedelta(minutes=15)
@@ -148,6 +149,10 @@ class ClaimFormView(FormView):
         ("verify_date_of_birth", "Verify identity"),
         ("update_password", "Set password"),
     )
+
+    def form_invalid(self, form):
+        event("authentication_verification", request=self.request, outcome="rejected")
+        return super().form_invalid(form)
     
     @method_decorator(never_cache)
     @method_decorator(sensitive_post_parameters())
@@ -276,6 +281,7 @@ class VerifyUserDOBView(ClaimSessionMixin, ClaimFormView):
         attempts = self.request.session.get("claim_dob_attempts", 0) + 1
         self.request.session["claim_dob_attempts"] = attempts
         if attempts >= MAX_DOB_ATTEMPTS:
+            event("authentication_verification", request=self.request, outcome="session_limit")
             _clear_claim(self.request)
             messages.error(self.request, "Too many attempts. Start verification again.")
             return redirect("accounts:verify-credentials")

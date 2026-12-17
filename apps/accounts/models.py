@@ -107,3 +107,11 @@ class User(AbstractUser):
         # Keep role and email validation for writes outside ModelForms too.
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class AuthThrottleBucket(models.Model):
+    """A short-lived authentication budget keyed by a server-side HMAC."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    hits = models.PositiveIntegerField()
+    expires_at = models.DateTimeField(db_index=True)

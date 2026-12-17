@@ -422,7 +422,8 @@ def history(request):
 
 def _detail(request, batch, *, error=None, status=200):
     owner = batch.created_by_id == request.import_admin.pk
-    private = owner and report_available(batch, timezone.now())
+    now = timezone.now()
+    private = owner and report_available(batch, now)
     context = {
         "batch": batch,
         "owner": owner,
@@ -430,6 +431,8 @@ def _detail(request, batch, *, error=None, status=200):
         "error": error,
         "is_preview": batch.status == ImportBatch.Status.AWAITING_CONFIRMATION,
         "in_progress": batch.status in (ImportBatch.Status.QUEUED, ImportBatch.Status.PROCESSING),
+        "stalled": batch.status == ImportBatch.Status.PROCESSING
+        and batch.updated_at <= now - timedelta(minutes=settings.PROFILE_IMPORT_STALL_MINUTES),
     }
     if owner:
         if batch.status in UNCONFIRMED:

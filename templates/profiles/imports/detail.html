@@ -3,7 +3,7 @@
 {% block title %}{{ batch.get_kind_display }} import{% endblock %}
 {% block import_title %}{{ batch.get_kind_display }} import{% endblock %}
 {% block import_description %}
-    {{ batch.get_operation_mode_display }} &middot; {% if attention %}Needs attention{% elif batch.status == "PROCESSING" %}Importing{% else %}{{ batch.get_status_display }}{% endif %}
+    {{ batch.get_operation_mode_display }} &middot; {% if attention %}Needs attention{% elif stalled %}No recent progress{% elif batch.status == "PROCESSING" %}Importing{% else %}{{ batch.get_status_display }}{% endif %}
 {% endblock %}
 
 {% block import_actions %}
@@ -20,6 +20,9 @@
                 {% if batch.status == "QUEUED" %}
                     <h2 class="dms-panel-title">Queued</h2>
                     <p class="mb-0">The import will start when the processing service is available. If it stays queued, contact your support team.</p>
+                {% elif stalled %}
+                    <h2 class="dms-panel-title">No recent progress</h2>
+                    <p class="mb-0">{{ batch.processed_rows }} of {{ batch.valid_rows }} rows recorded. Contact your support team if progress does not resume.</p>
                 {% else %}
                     <h2 class="dms-panel-title">Importing {{ batch.processed_rows }} of {{ batch.valid_rows }}</h2>
                     <p class="mb-0">Refresh to see the latest recorded progress.</p>

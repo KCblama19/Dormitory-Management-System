@@ -8,10 +8,13 @@ applications and use this configuration to expose their entry points.
 from django.contrib import admin
 from django.urls import include, path
 
+from .health import liveness, readiness
 from .views import LandingPageView
 
 
 urlpatterns = [
+    path("health/live/", liveness, name="health-live"),
+    path("health/ready/", readiness, name="health-ready"),
     # Public entry point
     path("", LandingPageView.as_view(), name="landing_page"),
 
