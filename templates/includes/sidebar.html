@@ -1,3 +1,4 @@
+{% load i18n %}
 {% comment %}
     Render navigation using the context prepared by the
     workspace template tag.
@@ -469,4 +470,14 @@
 
     </div>
 
+{% endif %}
+
+{% if workspace_nav.show_universities %}
+<section class="dms-nav-group" aria-label="{% translate 'Monitoring' %}">
+    <p class="dms-nav-heading">{% translate "Monitoring" %}</p>
+    <a class="dms-nav-link" href="{% url 'audit:index' %}"{% if request.resolver_match.namespace == 'audit' %} aria-current="page"{% endif %}>
+        <i class="bi bi-journal-text" aria-hidden="true"></i>
+        <span>{% translate "Audit logs" %}</span>
+    </a>
+</section>
 {% endif %}

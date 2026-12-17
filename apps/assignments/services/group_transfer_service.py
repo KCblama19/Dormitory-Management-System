@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.audit.services import record
 from apps.notifications.services import publish
 
 from apps.assignments.models import TransferBatch, TransferConsent, TransferRequest
@@ -87,6 +88,7 @@ class StudentGroupTransferService:
         TransferConsent.objects.bulk_create([
             TransferConsent(batch=batch, source=source, bed=bed) for source, bed in pairs
         ])
+        record("transfer.group_submitted", batch, actor=actor, context={"count": len(pairs)})
         publish("group_transfer_invited", target=batch.pk, recipients=[source.student.user_id for source, _ in pairs])
         return batch
 
@@ -138,6 +140,7 @@ class StudentGroupTransferService:
             own.review_digest = consent_digest(reviewed)
         AssignmentService._save_workflow_request(own, update_fields=["status", "responded_at", "review_digest"])
 
+        record("transfer.group_consent", batch, actor=actor, new={"accepted": decision == "accept"})
         publish("group_transfer_response", target=batch.pk, recipients=[batch.initiated_by_id],
                 occurrence=f"{own.pk}:{status}")
         if status != TransferConsent.Status.ACCEPTED:

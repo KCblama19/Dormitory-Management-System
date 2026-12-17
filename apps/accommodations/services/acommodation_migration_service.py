@@ -2,6 +2,7 @@
 from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Max
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import beds_with_housing_commitments
 
 # MODELS
@@ -517,17 +518,21 @@ class AccommodationMigrationService:
             )
         )
 
+        before_count = current_max_position
         if configuration.bed_count <= current_max_position:
             raise ValidationError(
                 "Expansion requires the target configuration to have "
                 "a greater capacity than the current physical bed positions."
             )
 
-        return AccommodationMigrationService._expand_locked(
+        result = AccommodationMigrationService._expand_locked(
             room,
             configuration,
             beds,
         )
+        record("inventory.room_reconfigured", room, actor=actor, building=building,
+               previous={"bed_count": before_count}, new={"bed_count": configuration.bed_count})
+        return result
 
     # ---------------------------------------------------------
     # REDUCTION PREPARATION
@@ -706,6 +711,8 @@ class AccommodationMigrationService:
             AccommodationMigrationService._get_locked_beds(room)
         )
 
+        before_count = AccommodationMigrationService._get_current_max_position(beds)
+
         # Reject unsaved objects and objects without valid primary keys.
         requested_ids = set()
 
@@ -717,7 +724,7 @@ class AccommodationMigrationService:
 
             requested_ids.add(bed.pk)
 
-        return AccommodationMigrationService._apply_reduction_locked(
+        result = AccommodationMigrationService._apply_reduction_locked(
             room=room,
             configuration=configuration,
             beds=beds,
@@ -726,6 +733,9 @@ class AccommodationMigrationService:
                 if bed.pk in requested_ids
             ],
         )
+        record("inventory.room_reconfigured", room, actor=actor, building=building,
+               previous={"bed_count": before_count}, new={"bed_count": configuration.bed_count})
+        return result
 
     # ---------------------------------------------------------
     # GENERAL RECONFIGURATION
@@ -791,11 +801,14 @@ class AccommodationMigrationService:
 
         # Expansion: create missing positions and restore retired ones.
         if target_count > current_max_position:
-            return AccommodationMigrationService._expand_locked(
+            result = AccommodationMigrationService._expand_locked(
                 room,
                 configuration,
                 beds,
             )
+            record("inventory.room_reconfigured", room, actor=actor, building=building,
+                   previous={"bed_count": current_max_position}, new={"bed_count": configuration.bed_count})
+            return result
 
         # Reduction: explicitly identify and retire excess beds.
         if target_count < current_max_position:
@@ -815,7 +828,7 @@ class AccommodationMigrationService:
 
                 requested_ids.add(bed.pk)
 
-            return AccommodationMigrationService._apply_reduction_locked(
+            result = AccommodationMigrationService._apply_reduction_locked(
                 room=room,
                 configuration=configuration,
                 beds=beds,
@@ -824,6 +837,9 @@ class AccommodationMigrationService:
                     if bed.pk in requested_ids
                 ],
             )
+            record("inventory.room_reconfigured", room, actor=actor, building=building,
+                   previous={"bed_count": current_max_position}, new={"bed_count": configuration.bed_count})
+            return result
 
         # Equal capacity: only replace the configuration.
         # No physical bed records need to be created or retired.
@@ -834,6 +850,8 @@ class AccommodationMigrationService:
             "Could not update the room's bed configuration.",
         )
 
+        record("inventory.room_reconfigured", room, actor=actor, building=building,
+               new={"bed_count": target_count})
         return {
             "room": room,
             "created_beds": [],

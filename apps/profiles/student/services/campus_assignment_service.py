@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -79,6 +80,7 @@ class CampusAssignmentService:
             BuildingPlacementService.authorize(
                 actor=actor, student=student, building=building, start_date=start_date, reason=reason,
             )
+        record("placement.campus_assigned", placement, actor=actor, campus=placement.campus)
         return placement
 
     @staticmethod
@@ -227,7 +229,9 @@ class CampusAssignmentService:
             reason=reason.strip(),
         )
 
-        return CampusAssignmentService._save(destination)
+        destination = CampusAssignmentService._save(destination)
+        record("placement.campus_transferred", destination, actor=actor, campus=destination.campus)
+        return destination
     
     
     @staticmethod
@@ -296,10 +300,12 @@ class CampusAssignmentService:
         if reason is not None:
             assignment.reason = reason.strip()
 
-        return CampusAssignmentService._save(
+        assignment = CampusAssignmentService._save(
             assignment,
             ("status", "end_date", "reason"),
         )
+        record("placement.campus_ended", assignment, actor=actor, campus=assignment.campus)
+        return assignment
         
     @staticmethod
     @transaction.atomic
@@ -372,10 +378,12 @@ class CampusAssignmentService:
 
         assignment.campus_arrival_date = campus_arrival_date
 
-        return CampusAssignmentService._save(
+        assignment = CampusAssignmentService._save(
             assignment,
             ("campus_arrival_date",),
         )
+        record("placement.campus_arrival", assignment, actor=actor, campus=assignment.campus)
+        return assignment
         
         
     @staticmethod

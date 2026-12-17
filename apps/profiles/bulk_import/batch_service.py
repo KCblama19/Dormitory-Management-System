@@ -14,6 +14,7 @@ from django.core.exceptions import (
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
+from apps.core.audit.services import record
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -773,6 +774,7 @@ class ImportBatchService:
         batch.partial_approved = bool(invalid)
         batch.status = ImportBatch.Status.QUEUED
         batch.save()
+        record("import.confirmed", batch, actor=actor, context={"count": valid, "error_count": invalid})
         return batch
 
     @classmethod

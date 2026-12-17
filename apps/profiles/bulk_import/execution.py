@@ -1,6 +1,7 @@
 """Process reviewed import rows using transaction-bound ownership."""
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
+from apps.core.audit.services import record
 from apps.notifications.services import Audience, publish
 
 from django.db import IntegrityError, connection, transaction
@@ -225,6 +226,11 @@ def process_next_row(batch_id, actor):
         )
         batch.completed_at = timezone.now()
         batch.save()
+        record("import.completed", batch, actor=None, context={
+            "initiator_id": batch.confirmed_by_id,
+            "count": batch.valid_rows + batch.invalid_rows,
+            "error_count": batch.invalid_rows + batch.failed_rows,
+        })
         if batch.kind == ImportBatch.Kind.STUDENTS:
             publish("import_errors" if batch.status == ImportBatch.Status.COMPLETED_WITH_ERRORS else "import_completed",
                     target=batch.pk, recipients=[batch.created_by_id], audience=Audience.ADMIN)

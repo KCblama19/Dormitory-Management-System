@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import (
     beds_with_housing_commitments,
     beds_requiring_valid_position,
@@ -367,7 +368,9 @@ class BedService:
             status=Bed.Status.AVAILABLE,
         )
 
-        return BedService._save_bed(bed)
+        bed = BedService._save_bed(bed)
+        record("inventory.bed_created", bed, actor=actor, building=bed.room.floor.building)
+        return bed
 
     @staticmethod
     @transaction.atomic
@@ -434,6 +437,9 @@ class BedService:
                 BedService._save_bed(bed)
             )
 
+        if created_beds:
+            record("inventory.beds_generated", locked_room, actor=actor, building=floor.building,
+                   context={"count": len(created_beds)})
         return created_beds
 
     # ------------------------------------------------------------------
@@ -476,7 +482,9 @@ class BedService:
 
         locked_bed.position = position
 
-        return BedService._save_bed(locked_bed)
+        locked_bed = BedService._save_bed(locked_bed)
+        record("inventory.bed_moved", locked_bed, actor=actor, building=locked_bed.room.floor.building)
+        return locked_bed
 
     # ------------------------------------------------------------------
     # BED STATUS
@@ -512,7 +520,9 @@ class BedService:
             )
 
         locked_bed.status = new_status
-        return BedService._save_bed(locked_bed)
+        locked_bed = BedService._save_bed(locked_bed)
+        record("inventory.bed_status_changed", locked_bed, actor=actor, building=locked_bed.room.floor.building)
+        return locked_bed
 
     @staticmethod
     @transaction.atomic
@@ -539,7 +549,9 @@ class BedService:
 
         locked_bed.status = Bed.Status.AVAILABLE
 
-        return BedService._save_bed(locked_bed)
+        locked_bed = BedService._save_bed(locked_bed)
+        record("inventory.set_available", locked_bed, actor=actor, building=locked_bed.room.floor.building)
+        return locked_bed
 
     @staticmethod
     @transaction.atomic
@@ -586,4 +598,6 @@ class BedService:
 
         locked_bed.status = Bed.Status.AVAILABLE
 
-        return BedService._save_bed(locked_bed)
+        locked_bed = BedService._save_bed(locked_bed)
+        record("inventory.restore_bed", locked_bed, actor=actor, building=locked_bed.room.floor.building)
+        return locked_bed

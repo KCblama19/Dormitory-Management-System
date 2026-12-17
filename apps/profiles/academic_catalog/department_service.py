@@ -7,6 +7,7 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -87,7 +88,9 @@ class DepartmentService:
             is_active=True,
         )
 
-        return DepartmentService._save(department)
+        department = DepartmentService._save(department)
+        record("academic.catalog_created", department, actor=actor)
+        return department
 
     # ---------------------------------------------------------
     # UPDATE
@@ -111,7 +114,9 @@ class DepartmentService:
         department.code = code.strip()
         department.name = name.strip()
 
-        return DepartmentService._save(department)
+        department = DepartmentService._save(department)
+        record("academic.catalog_updated", department, actor=actor)
+        return department
 
     # ---------------------------------------------------------
     # STATUS OPERATIONS
@@ -142,6 +147,8 @@ class DepartmentService:
             department.save(
                 update_fields=["is_active", "updated_at"],
             )
+            record("academic.catalog_status", department, actor=actor,
+                   previous={"is_active": not is_active}, new={"is_active": is_active})
 
         return department
 
@@ -191,6 +198,7 @@ class DepartmentService:
             raise ConflictError(blocked_reason)
 
         try:
+            record("academic.catalog_deleted", department, actor=actor)
             department.delete()
 
         except (ProtectedError, RestrictedError) as exc:

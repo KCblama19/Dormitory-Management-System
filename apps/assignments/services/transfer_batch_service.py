@@ -5,6 +5,7 @@ import json
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.audit.services import record
 from apps.notifications.services import Audience, notify_operations
 
 from apps.assignments.models import TransferBatch, TransferConsent, TransferRequest
@@ -109,6 +110,8 @@ def _record_decision(batch, actor, status):
     batch.status = status
     batch.decided_by = actor
     batch.decided_at = timezone.now()
+    record("transfer.batch_decided", batch, actor=actor,
+           new={"approved": status == TransferBatch.Status.APPROVED})
     return AssignmentService._save_workflow_request(
         batch, update_fields=["status", "decided_by", "decided_at"],
     )
@@ -154,6 +157,8 @@ class TransferBatchService:
             )
             for source, bed in pairs
         ]
+        record("transfer.batch_submitted", batch, actor=actor,
+               context={"count": len(transfers), "reason_recorded": bool(reason)})
         if authorize:
             for transfer, (source, bed) in zip(transfers, pairs, strict=True):
                 TransferService._approve_locked(

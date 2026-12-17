@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.core.audit.services import record
 from apps.notifications.services import Audience, notify_operations
 
 # DJANGO EXCEPTIONS
@@ -209,6 +210,9 @@ class TransferService:
             reason=reason, requested_move_date=requested_move_date,
             authorize_placement=authorize_placement, placement_academic_year=placement_academic_year,
         )
+        record("transfer.requested", transfer, actor=actor, building=source.bed.room.floor.building, context={
+            "assignment_id": source.pk, "destination_bed_id": destination.pk, "reason_recorded": True,
+        })
         notify_resident("transfer_requested", source, occurrence=transfer.pk)
         _notify_transfer_review(transfer, source, destination, actor)
         return transfer
@@ -391,6 +395,7 @@ class TransferService:
         except IntegrityError as exc:
             raise ConflictError("The destination bed could not be reserved.") from exc
 
+        record("transfer.approved", transfer, actor=actor, building=source.bed.room.floor.building)
         notify_resident("transfer_approved", source, occurrence=transfer.pk)
         return transfer
 
@@ -493,6 +498,7 @@ class TransferService:
         transfer.status = TransferRequest.Status.COMPLETED
         transfer.completed_by = actor
         transfer.completed_at = now
+        record("transfer.completed", transfer, actor=actor, building=source.bed.room.floor.building, context={"destination_assignment_id": destination_assignment.pk})
         notify_resident("transfer_completed", destination_assignment, occurrence=transfer.pk)
         return AssignmentService._save_workflow_request(
             transfer,
@@ -520,6 +526,7 @@ class TransferService:
         transfer.status = TransferRequest.Status.REJECTED
         transfer.decided_by = actor
         transfer.decided_at = timezone.now()
+        record("transfer.rejected", transfer, actor=actor, building=source.bed.room.floor.building)
         notify_resident("transfer_rejected", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
@@ -560,6 +567,8 @@ class TransferService:
         transfer.cancellation_requested_by = actor
         transfer.cancellation_requested_at = timezone.now()
         transfer.cancellation_reason = reason.strip()
+        record("transfer.cancellation_requested", transfer, actor=actor, building=building,
+               context={"reason_recorded": True})
 
         return AssignmentService._save_workflow_request(
             transfer,
@@ -620,6 +629,7 @@ class TransferService:
         transfer.cancelled_by = actor
         transfer.cancelled_at = now
         transfer.cancellation_reason = reason
+        record("transfer.cancelled", transfer, actor=actor, building=source.bed.room.floor.building)
         notify_resident("transfer_cancelled", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
@@ -656,6 +666,7 @@ class TransferService:
                 transfer,
                 update_fields=["status"],
             )
+            record("transfer.reservation_expired", transfer, actor=None, building=reservation.bed.room.floor.building, context={"assignment_id": reservation.pk})
             notify_resident("reservation_expired", reservation)
             return "expired"
 

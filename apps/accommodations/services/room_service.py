@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import (
     beds_requiring_valid_position,
 )
@@ -541,6 +542,7 @@ class RoomService:
             room=room,
         )
 
+        record("inventory.room_created", room, actor=actor, building=locked_floor.building)
         return room
 
     MAX_ROOMS_PER_REQUEST = 10
@@ -552,13 +554,17 @@ class RoomService:
         if type(count) is not int or not 1 <= count <= cls.MAX_ROOMS_PER_REQUEST:
             raise ValidationError(f"Enter a room count from 1 to {cls.MAX_ROOMS_PER_REQUEST}.")
 
-        return [
+        rooms = [
             cls.create_room(
                 actor=actor, floor=floor,
                 bed_configuration_override=bed_configuration_override,
             )
             for _ in range(count)
         ]
+        affected_floor = rooms[0].floor
+        record("inventory.rooms_generated", affected_floor, actor=actor,
+               building=affected_floor.building, context={"count": len(rooms)})
+        return rooms
 
     # ---------------------------------------------------------
     # ROOM UPDATE
@@ -617,6 +623,7 @@ class RoomService:
 
             cls._save_room(locked_room)
 
+        record("inventory.room_updated", locked_room, actor=actor, building=locked_room.floor.building)
         return locked_room
 
     # ---------------------------------------------------------
@@ -676,7 +683,9 @@ class RoomService:
             selected_configuration
         )
 
-        return cls._save_room(locked_room)
+        locked_room = cls._save_room(locked_room)
+        record("inventory.room_reconfigured", locked_room, actor=actor, building=locked_room.floor.building)
+        return locked_room
 
     @classmethod
     @transaction.atomic
@@ -735,4 +744,6 @@ class RoomService:
 
         locked_room.bed_configuration_override = None
 
-        return cls._save_room(locked_room)
+        locked_room = cls._save_room(locked_room)
+        record("inventory.room_reconfigured", locked_room, actor=actor, building=locked_room.floor.building)
+        return locked_room

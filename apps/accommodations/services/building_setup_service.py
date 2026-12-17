@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.accommodations.models import Building, Floor
 from apps.accommodations.services.floor_service import FloorService
 from apps.accommodations.services.room_service import RoomService
@@ -78,4 +79,6 @@ class BuildingSetupService:
             )
             for _ in range(rooms_per_floor):
                 RoomService.create_room(actor=actor, floor=floor)
+        record("inventory.building_generated", building, actor=actor, building=building,
+               context={"floor_count": floor_count, "room_count": room_count, "bed_count": bed_count})
         return floor_count, room_count, bed_count

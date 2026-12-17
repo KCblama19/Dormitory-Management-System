@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.notifications.services import publish
 from django.db.models import Q
 
@@ -64,7 +65,9 @@ class BuildingPlacementService:
                 "Resolve the open housing records below before ending building placement, "
                 "or use a coordinated transfer from the occupied assignment."
             )
-        return BuildingPlacementService._close(placement, actor, end_date, reason)
+        placement = BuildingPlacementService._close(placement, actor, end_date, reason)
+        record("placement.building_ended", placement, actor=actor, building=placement.building)
+        return placement
 
     @staticmethod
     def _close(placement, actor, day, reason):
@@ -137,4 +140,5 @@ class BuildingPlacementService:
             raise ValidationError("Enter a building placement reason of up to 255 characters.")
         placement.save()
         publish("housing_authorized", recipients=[student.user_id], occurrence=placement.pk)
+        record("placement.building_authorized", placement, actor=actor, building=building)
         return placement

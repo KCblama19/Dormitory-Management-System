@@ -7,6 +7,7 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import (
     ConflictError,
@@ -179,7 +180,9 @@ class MajorService:
             is_active=True,
         )
 
-        return MajorService._save(major)
+        major = MajorService._save(major)
+        record("academic.catalog_created", major, actor=actor)
+        return major
 
     # ---------------------------------------------------------
     # UPDATE
@@ -231,7 +234,9 @@ class MajorService:
         major.code = code.strip()
         major.name = name.strip()
 
-        return MajorService._save(major)
+        major = MajorService._save(major)
+        record("academic.catalog_updated", major, actor=actor)
+        return major
 
     # ---------------------------------------------------------
     # STATUS OPERATIONS
@@ -262,6 +267,8 @@ class MajorService:
             major.save(
                 update_fields=["is_active", "updated_at"],
             )
+            record("academic.catalog_status", major, actor=actor,
+                   previous={"is_active": not is_active}, new={"is_active": is_active})
 
         return major
 
@@ -303,6 +310,7 @@ class MajorService:
             raise ConflictError(blocked_reason)
 
         try:
+            record("academic.catalog_deleted", major, actor=actor)
             major.delete()
 
         except (ProtectedError, RestrictedError) as exc:

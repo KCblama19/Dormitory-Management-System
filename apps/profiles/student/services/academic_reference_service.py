@@ -3,6 +3,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
@@ -61,6 +62,7 @@ def update_academic_reference(*, actor, student, values, expected_version=None):
     changes = {field: value for field, value in values.items() if getattr(reference, field) != value}
     if not changes:
         return reference if reference.pk else None
+    previous = {field: getattr(reference, field) for field in changes}
     try:
         validate_reference_values(student, reference, changes, lock=True)
         reference.updated_by = actor
@@ -69,6 +71,8 @@ def update_academic_reference(*, actor, student, values, expected_version=None):
         raise ValidationError(exc.message_dict) from exc
     created = reference.pk is None
     reference.save()
+    record("academic.reference_updated", reference, actor=actor,
+           context={"student_id": student.pk}, previous=previous, new=changes)
     _record_change(reference, actor, "Updated basic academic information.", created=created)
     return reference
 

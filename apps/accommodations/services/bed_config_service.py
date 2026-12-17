@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Q
 
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import (
     beds_requiring_valid_position,
 )
@@ -354,9 +355,11 @@ class BedConfigurationService:
             is_active=True,
         )
 
-        return BedConfigurationService._save_configuration(
+        configuration = BedConfigurationService._save_configuration(
             configuration
         )
+        record("inventory.bed_configuration_create", configuration, actor=actor)
+        return configuration
 
     # ------------------------------------------------------------------
     # UPDATE
@@ -427,9 +430,11 @@ class BedConfigurationService:
                 )
             )
 
-        return BedConfigurationService._save_configuration(
+        configuration = BedConfigurationService._save_configuration(
             configuration
         )
+        record("inventory.bed_configuration_update", configuration, actor=actor)
+        return configuration
 
     # ------------------------------------------------------------------
     # ACTIVATE
@@ -461,9 +466,11 @@ class BedConfigurationService:
 
         configuration.is_active = True
 
-        return BedConfigurationService._save_configuration(
+        configuration = BedConfigurationService._save_configuration(
             configuration
         )
+        record("inventory.bed_configuration_activate", configuration, actor=actor)
+        return configuration
 
     # ------------------------------------------------------------------
     # DEACTIVATE
@@ -509,6 +516,8 @@ class BedConfigurationService:
 
         configuration.is_active = False
 
-        return BedConfigurationService._save_configuration(
+        configuration = BedConfigurationService._save_configuration(
             configuration
         )
+        record("inventory.bed_configuration_deactivate", configuration, actor=actor)
+        return configuration

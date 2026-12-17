@@ -3,6 +3,7 @@ import json
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
 from apps.core.policies.actor import current_actor
@@ -176,4 +177,5 @@ def confirm_history_review(
         history_decision=decision,
     )
 
+    record("academic.history_reviewed", decision, actor=actor, context={"reason_recorded": bool(reason)})
     return decision

@@ -4,6 +4,7 @@ from django.contrib.admin.models import LogEntry
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.db.identity_references import get_identity_references
 from apps.core.db.identity_locks import lock_institutional_identifier
 
@@ -155,7 +156,9 @@ class StaffService:
 
         try:
             with transaction.atomic():
-                return StaffService._save(staff)
+                staff = StaffService._save(staff)
+                record("staff.provisioned", staff, actor=actor, building=staff.building)
+                return staff
         except IntegrityError:
             StaffService._check_duplicate_profile(user, staff_id)
             raise
@@ -201,7 +204,7 @@ class StaffService:
         staff.last_name = last_name.strip()
         staff.gender = gender
 
-        return StaffService._save(
+        staff = StaffService._save(
             staff,
             (
                 "first_name",
@@ -210,6 +213,8 @@ class StaffService:
                 "gender",
             ),
         )
+        record("staff.profile_updated", staff, actor=actor, building=staff.building)
+        return staff
         
     @staticmethod
     def assign_staff_to_building(
@@ -284,12 +289,14 @@ class StaffService:
             expected_building_id=expected_building_id,
         )
 
-        return StaffService._set_placement(
+        staff = StaffService._set_placement(
             actor,
             staff,
             new_building,
             new_role,
         )
+        record("staff.placement_changed", staff, actor=actor, building=staff.building, new={"staff_role": staff.role, "building_id": staff.building_id})
+        return staff
         
     @staticmethod
     @transaction.atomic
@@ -335,7 +342,9 @@ class StaffService:
 
         staff.role = role
 
-        return StaffService._save(staff, ("role",))
+        staff = StaffService._save(staff, ("role",))
+        record("staff.role_changed", staff, actor=actor, building=staff.building, new={"staff_role": staff.role})
+        return staff
     
     @staticmethod
     def activate_staff(
@@ -861,12 +870,14 @@ class StaffService:
             target_status
         ]
 
-        return cls._set_status(
+        staff = cls._set_status(
             staff,
             user=account,
             profile_status=target_status,
             account_status=account_status,
         )
+        record("staff.status_changed", staff, actor=actor, building=staff.building, new={"account_status": account_status})
+        return staff
 
 
     @staticmethod

@@ -10,6 +10,7 @@ from django.db.models.deletion import (
     RestrictedError,
 )
 
+from apps.core.audit.services import record
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -96,7 +97,9 @@ class DegreeService:
             is_active=True,
         )
 
-        return DegreeService._save(degree)
+        degree = DegreeService._save(degree)
+        record("academic.catalog_created", degree, actor=actor)
+        return degree
 
     # ---------------------------------------------------------
     # UPDATE
@@ -124,7 +127,9 @@ class DegreeService:
         degree.academic_level = academic_level
         degree.duration_years = duration_years
 
-        return DegreeService._save(degree)
+        degree = DegreeService._save(degree)
+        record("academic.catalog_updated", degree, actor=actor)
+        return degree
 
     # ---------------------------------------------------------
     # STATUS OPERATIONS
@@ -153,6 +158,8 @@ class DegreeService:
                     "updated_at",
                 ],
             )
+            record("academic.catalog_status", degree, actor=actor,
+                   previous={"is_active": not is_active}, new={"is_active": is_active})
 
         return degree
 
@@ -187,6 +194,7 @@ class DegreeService:
             )
 
         try:
+            record("academic.catalog_deleted", degree, actor=actor)
             degree.delete()
 
         except (ProtectedError, RestrictedError) as exc:

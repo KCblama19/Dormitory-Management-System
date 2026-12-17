@@ -1,0 +1,5 @@
+{% load i18n %}
+{% if row.actor_name %}{{ row.actor_name }}
+{% elif row.actor_reference %}<span class="text-break">{{ row.actor_reference }}</span>
+{% elif row.role %}{{ row.role }}
+{% else %}—{% endif %}

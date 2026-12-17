@@ -12,6 +12,7 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.audit.services import record
 from apps.notifications.services import Audience, notify_operations, publish
 
 # MODELS IMPORT
@@ -178,6 +179,7 @@ class AssignmentService:
         assignment.cancelled_at = timezone.now()
         assignment.cancelled_by = actor
         assignment.cancellation_reason = reason.strip()
+        record("assignment.reservation_cancelled", assignment, actor=actor, building=assignment.bed.room.floor.building, context={"reason_recorded": bool(reason)})
         notify_resident("reservation_cancelled", assignment)
 
         return cls._save_assignment(
@@ -241,6 +243,7 @@ class AssignmentService:
         assignment.status = Assignment.Status.CHECKED_IN
         assignment.actual_check_in = now
         assignment.early_check_in_approved_by = actor if is_early else None
+        record("assignment.checked_in", assignment, actor=actor, building=assignment.bed.room.floor.building)
         notify_resident("checked_in", assignment)
 
         return cls._save_assignment(
@@ -273,6 +276,7 @@ class AssignmentService:
                 assignment,
                 fields=["status", "expired_at"],
             )
+            record("assignment.reservation_expired", assignment, actor=None, building=assignment.bed.room.floor.building)
             notify_resident("reservation_expired", assignment)
             return "expired"
 
@@ -383,6 +387,7 @@ class AssignmentService:
                 reason=reason.strip(),
             )
         )
+        record("assignment.extension_requested", request, actor=actor, building=assignment.bed.room.floor.building, context={"assignment_id": assignment.pk})
         notify_operations("extension_review", target=assignment.pk, building=assignment.bed.room.floor.building,
                           occurrence=request.pk)
         return request
@@ -459,6 +464,7 @@ class AssignmentService:
         extension.decided_by = actor
         extension.decided_at = now
         extension.decision_note = decision_note.strip()
+        record("assignment.extension_decided", extension, actor=actor, building=assignment.bed.room.floor.building, new={"approved": approve})
         notify_resident("extension_approved" if approve else "extension_rejected", assignment,
                         occurrence=extension.pk)
 
@@ -510,6 +516,7 @@ class AssignmentService:
                 reason=reason.strip(),
             )
         )
+        record("assignment.checkout_requested", request, actor=actor, building=assignment.bed.room.floor.building, context={"assignment_id": assignment.pk})
         notify_operations("checkout_review", target=assignment.pk, building=assignment.bed.room.floor.building,
                           occurrence=request.pk)
         return request
@@ -596,6 +603,7 @@ class AssignmentService:
         checkout_request.decided_by = actor
         checkout_request.decided_at = now
         checkout_request.decision_note = decision_note.strip()
+        record("assignment.checkout_decided", checkout_request, actor=actor, building=assignment.bed.room.floor.building, new={"approved": approve})
         notify_resident("checkout_approved" if approve else "checkout_rejected", assignment,
                         occurrence=checkout_request.pk)
 
@@ -667,6 +675,8 @@ class AssignmentService:
         )
         assignment.reviewed_by = actor
         assignment.reviewed_at = timezone.now()
+        record("assignment.eligibility_decided", assignment, actor=actor,
+               building=assignment.bed.room.floor.building, new={"approved": approve})
 
         return cls._save_assignment(
             assignment,
@@ -720,6 +730,7 @@ class AssignmentService:
         assignment.terminated_by = actor
         assignment.terminated_at = timezone.now()
         assignment.termination_reason = reason.strip()
+        record("assignment.ended", assignment, actor=actor, building=assignment.bed.room.floor.building)
         notify_resident("assignment_ended", assignment)
 
         return cls._save_assignment(

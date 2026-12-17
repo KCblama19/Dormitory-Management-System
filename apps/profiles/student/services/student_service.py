@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.admin.models import LogEntry
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
+from apps.core.audit.services import record
 from apps.core.db.identity_locks import lock_institutional_identifier
 
 # MODELS
@@ -253,6 +254,7 @@ class StudentService:
                 raise ConflictError(f"Student ID '{student_id}' already exists.") from exc
             raise
 
+        record("student.provisioned", student, actor=actor)
         return student
 
 
@@ -381,6 +383,7 @@ class StudentService:
                 student=student,
             )
 
+        record("student.profile_updated", student, actor=actor)
         return student
 
 
@@ -409,11 +412,13 @@ class StudentService:
                 "Only a pending student can be accepted."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.ACCEPTED,
         )
+        record("student.accept_student", student, actor=actor)
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -440,11 +445,13 @@ class StudentService:
                 "Only a pending student can be rejected."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.REJECTED,
         )
+        record("student.reject_student", student, actor=actor)
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -477,11 +484,13 @@ class StudentService:
                 "Only pending or accepted students can be withdrawn."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.WITHDRAWN,
         )
+        record("student.withdraw_student", student, actor=actor)
+        return student
       
     @staticmethod
     @transaction.atomic
@@ -530,11 +539,13 @@ class StudentService:
         if student.eligibility_status == eligibility_status:
             return student
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="eligibility_status",
             value=eligibility_status,
         )
+        record("student.set_eligibility", student, actor=actor)
+        return student
               
 
     @staticmethod
@@ -553,11 +564,13 @@ class StudentService:
                 "You do not have permission to activate this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="activate-account",
             expected_account_status=expected_account_status,
         )
+        record("user.activate_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -575,11 +588,13 @@ class StudentService:
                 "You do not have permission to lock this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="deactivate-account",
             expected_account_status=expected_account_status,
         )
+        record("user.deactivate_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -597,11 +612,13 @@ class StudentService:
                 "You do not have permission to suspend this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="suspend-account",
             expected_account_status=expected_account_status,
         )
+        record("user.suspend_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -619,11 +636,13 @@ class StudentService:
                 "You do not have permission to restore this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="restore-account",
             expected_account_status=expected_account_status,
         )
+        record("user.restore_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     def _set_account_status(

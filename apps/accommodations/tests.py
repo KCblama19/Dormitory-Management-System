@@ -18,6 +18,7 @@ from apps.accommodations.services.campus_service import CampusService
 from apps.bookings.models.booking_models import (
     BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
 )
+from apps.core.models.audit import AuditRecord
 from apps.core.exceptions import ConflictError, DomainError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
@@ -834,6 +835,9 @@ class ConcurrentRoomGenerationTests(TransactionTestCase):
             results = [submission.result(timeout=20) for submission in submissions]
 
         self.assertCountEqual(results, [(3, 3, 6), "stale"])
+        audit = AuditRecord.objects.get(event="inventory.building_generated", reference=str(building.pk))
+        self.assertEqual(audit.actor_reference, str(actor.pk))
+        self.assertEqual(audit.context["details"], {"floor_count": 3, "room_count": 3, "bed_count": 6})
         self.assertEqual(list(building.floors.order_by("floor_number").values_list("floor_number", flat=True)), [1, 2, 3, 4])
         self.assertEqual(Bed.objects.for_building(building).count(), 6)
 

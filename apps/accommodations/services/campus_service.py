@@ -5,6 +5,7 @@ from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 # MODELS
+from apps.core.audit.services import record
 from apps.university.models import University
 from apps.accommodations.models.campus.campus_model import Campus
 
@@ -239,7 +240,9 @@ class CampusService:
             ),
         )
 
-        return CampusService._save_campus(campus)
+        campus = CampusService._save_campus(campus)
+        record("institution.campus_create", campus, actor=actor, campus=campus)
+        return campus
 
     # =========================================================
     # UPDATE
@@ -337,7 +340,9 @@ class CampusService:
                 )
             campus.timezone = timezone
 
-        return CampusService._save_campus(campus)
+        campus = CampusService._save_campus(campus)
+        record("institution.campus_update", campus, actor=actor, campus=campus)
+        return campus
 
     # =========================================================
     # ACTIVATE
@@ -380,7 +385,9 @@ class CampusService:
 
         campus.is_active = True
 
-        return CampusService._save_campus(campus)
+        campus = CampusService._save_campus(campus)
+        record("institution.campus_activate", campus, actor=actor, campus=campus)
+        return campus
 
     # =========================================================
     # DEACTIVATE
@@ -435,4 +442,6 @@ class CampusService:
 
         campus.is_active = False
 
-        return CampusService._save_campus(campus)
+        campus = CampusService._save_campus(campus)
+        record("institution.campus_deactivate", campus, actor=actor, campus=campus)
+        return campus

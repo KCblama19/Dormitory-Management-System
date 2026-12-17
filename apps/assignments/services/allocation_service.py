@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
+from apps.core.audit.services import record
 from apps.notifications.services import notify_operations, publish
 
 from django.db import IntegrityError, transaction
@@ -472,6 +473,8 @@ def _finalize(request, members, beds_by_student, schedule, actor, now):
         for member in members
         if member.student_id in beds_by_student
     ]
+    record("allocation.finalized", request, actor=actor, building=request.building,
+           context={"count": len(reservations)})
     _save_request_outcome(request, members, actor, now)
     return reservations
 
@@ -947,6 +950,7 @@ class AllocationService:
 
         if strategy != strategies.AUTOMATIC and not finalize_selection:
             proposal = _write_proposals(request, members, beds)
+            record("allocation.proposed", request, actor=actor, building=building)
             notify_operations("allocation_review", target=request.pk, building=building, exclude=actor.pk)
             return proposal
 
@@ -1186,8 +1190,11 @@ class AllocationService:
                 member, update_fields=["assigned_bed", "status", "reason", "resolved_at"]
             )
 
+        event = "allocation.rejected" if member_status == AllocationRequestMember.Status.REJECTED else "allocation.withdrawn"
+        record(event, request, actor=actor, building=building,
+               context={"count": len(unfinished), "reason_recorded": bool(reason)})
         return _save_request_outcome(request, members, actor, now)
-    
+
     @staticmethod
     def _prepare_locked_solo_booking_proposal(*, allocation, member, bed):
         """Save the held bed as the proposal under Booking's existing locks."""

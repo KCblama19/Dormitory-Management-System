@@ -23,6 +23,7 @@ from apps.assignments.services.transfer_service import TransferService
 from apps.assignments.views.allocation_authorization import establish_allocation_authorization
 from apps.bookings.models.booking_models import BookingHold, BookingParticipant, BookingPeriod, BookingRequest
 from apps.bookings.services.booking_service import BookingService
+from apps.core.models.audit import AuditRecord
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
@@ -1935,6 +1936,7 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(reservation.status, Assignment.Status.RESERVED)
         self.assertEqual(self.student.current_building_placement.pk, old.pk)
         self.assertEqual(self.student.campus_assignments.count(), 1)
+        self.assertFalse(AuditRecord.objects.filter(event="transfer.completed", reference=str(transfer.pk)).exists())
 
         TransferService.complete_transfer(actor=self.admin, transfer_request=transfer, move_confirmed=True)
         campus_placement.refresh_from_db()
@@ -1999,6 +2001,9 @@ class HousingLifecycleTests(LifecycleFixtures, TestCase):
         self.assertEqual(Assignment.objects.get(pk=source.pk).status, Assignment.Status.CHECKED_IN)
         self.assertEqual(self.student.current_building_placement.pk, old.pk)
         self.assertEqual(self.student.campus_assignments.count(), 1)
+        audit = AuditRecord.objects.get(event="transfer.reservation_expired", reference=str(transfer.pk))
+        self.assertEqual(audit.actor_role, "SYSTEM")
+        self.assertEqual(audit.actor_reference, "")
 
     def test_same_day_source_interval_cannot_be_rewritten_for_a_move(self):
         source = self.occupied()

@@ -38,6 +38,8 @@ urlpatterns = [
 
     path("notifications/", include("apps.notifications.urls")),
 
+    path("audit/", include("apps.core.audit.urls")),
+
     # Django administration
     path("admin/", admin.site.urls),
 ]

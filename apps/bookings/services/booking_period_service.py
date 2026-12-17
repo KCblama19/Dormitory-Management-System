@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 # MODELS
+from apps.core.audit.services import record
 from apps.accommodations.models.building.building_model import Building
 from apps.bookings.models.booking_models import BookingPeriod
 from apps.profiles.student.services.academic_year_service import AcademicYearService
@@ -55,12 +56,12 @@ def require_open_booking_period(*, period_id, building_id, at=None):
 @transaction.atomic
 def create_booking_period(*, actor, building_id, name, opens_at, closes_at, academic_year):
     """Create an application window for one building."""
-    building = _lock_manageable_building(actor=actor, building_id=building_id)
+    building, actor = _lock_manageable_building(actor=actor, building_id=building_id)
 
     if academic_year is None:
         raise ValidationError("Select an academic year for the booking period.")
     return _save_period(
-        BookingPeriod(building=building),
+        BookingPeriod(building=building), actor=actor,
         name=name,
         academic_year=academic_year,
         opens_at=opens_at,
@@ -73,7 +74,7 @@ def update_booking_period(
     *, actor, building_id, period_id, name, opens_at, closes_at, academic_year
 ):
     """Update the name and dates of a period in its existing building."""
-    building = _lock_manageable_building(actor=actor, building_id=building_id)
+    building, actor = _lock_manageable_building(actor=actor, building_id=building_id)
 
     # Acquire the workflow row after the building, and scope it to that building.
     try:
@@ -87,7 +88,7 @@ def update_booking_period(
         ) from exc
 
     return _save_period(
-        period,
+        period, actor=actor,
         name=name,
         academic_year=academic_year,
         opens_at=opens_at,
@@ -108,10 +109,10 @@ def _lock_manageable_building(*, actor, building_id):
             "You do not have permission to manage booking periods for this building."
         )
 
-    return building
+    return building, actor
 
 
-def _save_period(period, *, name, opens_at, closes_at, academic_year):
+def _save_period(period, *, actor, name, opens_at, closes_at, academic_year):
     if not isinstance(name, str):
         raise ValidationError("Enter a name for the booking period.")
 
@@ -126,6 +127,12 @@ def _save_period(period, *, name, opens_at, closes_at, academic_year):
         raise ValidationError("A classified booking period must have an academic year.")
     if academic_year is not None:
         academic_year = AcademicYearService.lock_for_reference(academic_year)
+    created = period.pk is None
+    previous = {} if created else {
+        "opens_at": period.opens_at, "closes_at": period.closes_at,
+        "academic_year_id": period.academic_year_id,
+    }
+    changed = created or period.name != name.strip()
     period.academic_year = academic_year
     period.name = name.strip()
     period.opens_at = opens_at
@@ -137,4 +144,9 @@ def _save_period(period, *, name, opens_at, closes_at, academic_year):
         raise ValidationError(" ".join(exc.messages)) from exc
 
     period.save()
+    new = {"opens_at": period.opens_at, "closes_at": period.closes_at,
+           "academic_year_id": period.academic_year_id}
+    if changed or new != previous:
+        record("booking.period_created" if created else "booking.period_updated",
+               period, actor=actor, building=period.building, previous=previous, new=new)
     return period

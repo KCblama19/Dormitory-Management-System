@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import (
     beds_requiring_valid_position,
 )
@@ -426,7 +427,9 @@ class FloorService:
             ),
         )
 
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_create", floor, actor=actor, building=floor.building)
+        return floor
 
     # ---------------------------------------------------------
     # UPDATE FLOOR
@@ -491,7 +494,9 @@ class FloorService:
         for field, value in changes.items():
             setattr(floor, field, value)
 
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_update", floor, actor=actor, building=floor.building)
+        return floor
 
     # ---------------------------------------------------------
     # FLOOR STATUS TRANSITIONS
@@ -527,7 +532,9 @@ class FloorService:
 
         floor.status = Floor.FloorStatus.ACTIVE
 
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_activate", floor, actor=actor, building=floor.building)
+        return floor
 
     @classmethod
     @transaction.atomic
@@ -547,7 +554,9 @@ class FloorService:
             )
 
         floor.status = Floor.FloorStatus.INACTIVE
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_deactivate", floor, actor=actor, building=floor.building)
+        return floor
 
     @classmethod
     @transaction.atomic
@@ -567,7 +576,9 @@ class FloorService:
             )
 
         floor.status = Floor.FloorStatus.MAINTENANCE
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_set_maintenance", floor, actor=actor, building=floor.building)
+        return floor
 
 
     # ---------------------------------------------------------
@@ -596,7 +607,9 @@ class FloorService:
 
         floor.is_restricted = True
         floor.restriction_note = note.strip()
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_set_restriction", floor, actor=actor, building=floor.building)
+        return floor
 
     @classmethod
     @transaction.atomic
@@ -608,7 +621,9 @@ class FloorService:
 
         floor.is_restricted = False
         floor.restriction_note = ""
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_remove_restriction", floor, actor=actor, building=floor.building)
+        return floor
 
     # ---------------------------------------------------------
     # FLOOR BED CONFIGURATION
@@ -653,7 +668,9 @@ class FloorService:
 
         floor.bed_configuration_override = selected_configuration
 
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_set_bed_configuration_override", floor, actor=actor, building=floor.building)
+        return floor
 
     @classmethod
     @transaction.atomic
@@ -694,4 +711,6 @@ class FloorService:
 
         floor.bed_configuration_override = None
 
-        return cls._save_floor(floor)
+        floor = cls._save_floor(floor)
+        record("inventory.floor_remove_bed_configuration_override", floor, actor=actor, building=floor.building)
+        return floor

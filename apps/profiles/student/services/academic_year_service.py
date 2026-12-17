@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 
 from apps.core.exceptions import (
@@ -47,8 +48,9 @@ class AcademicYearService:
         AcademicYearService._save_details(year)
 
         if is_current:
-            return AcademicYearService._make_current(year)
+            year = AcademicYearService._make_current(year)
 
+        record("academic.year_create", year, actor=actor)
         return year
 
     @staticmethod
@@ -71,6 +73,7 @@ class AcademicYearService:
         year.start_date = start_date
         year.end_date = end_date
         AcademicYearService._save_details(year)
+        record("academic.year_update", year, actor=actor)
         return year
 
     @staticmethod
@@ -87,6 +90,7 @@ class AcademicYearService:
         if not year.is_active:
             year.is_active = True
             year.save(update_fields=["is_active", "updated_at"])
+            record("academic.year_activate", year, actor=actor, previous={"is_active": False}, new={"is_active": True})
         return year
 
     @staticmethod
@@ -106,6 +110,7 @@ class AcademicYearService:
         if year.is_active:
             year.is_active = False
             year.save(update_fields=["is_active", "updated_at"])
+            record("academic.year_deactivate", year, actor=actor, previous={"is_active": True}, new={"is_active": False})
         return year
 
     @staticmethod
@@ -120,7 +125,9 @@ class AcademicYearService:
                 "You do not have permission to change the current academic year."
             )
 
-        return AcademicYearService._make_current(academic_year)
+        academic_year = AcademicYearService._make_current(academic_year)
+        record("academic.year_set_current", academic_year, actor=actor)
+        return academic_year
 
     @staticmethod
     @transaction.atomic

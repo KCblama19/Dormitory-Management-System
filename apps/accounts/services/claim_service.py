@@ -5,6 +5,7 @@ from datetime import date
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.notifications.services import publish
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -131,6 +132,7 @@ class ClaimService:
         user.save(
             update_fields=("password", "is_claimed"),
         )
+        record("user.activated", user, actor=user)
         publish("activated", recipients=[user.pk], occurrence=user.pk)
 
         return user

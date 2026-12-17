@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 # MODELS
+from apps.core.audit.services import record
 from apps.accommodations.models import Bed, Floor, Room
 from apps.bookings.models.booking_models import (
     BookingHold,
@@ -129,6 +130,7 @@ class BookingService:
             bed=bed,
             acquired_at=submitted_at,
         )
+        record("booking.submitted", booking, actor=actor, building=building)
         publish("booking_submitted", target=booking.pk, recipients=[student.user_id])
         notify_operations("booking_review", target=booking.pk, building=building)
         return booking
@@ -193,6 +195,7 @@ class BookingService:
         if booking.planned_check_in < _campus_local_date(campus, now):
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason="The planned check-in date has passed.",
                 now=now,
@@ -211,6 +214,7 @@ class BookingService:
             # For a solo application this validation error is an eligibility failure.
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason=exc.message,
                 now=now,
@@ -253,6 +257,7 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
     
         booking.save(update_fields=fields)
+        record("booking.approved", booking, actor=actor, building=building)
         _notify_booking(booking, "booking_approved")
         return booking    
     
@@ -268,6 +273,7 @@ class BookingService:
 
         return _close_reviewable_booking(
             booking,
+            actor=actor,
             status=BookingRequest.Status.CANCELLED,
             reason=reason,
         )
@@ -286,6 +292,7 @@ class BookingService:
 
         return _close_reviewable_booking(
             booking,
+            actor=actor,
             status=BookingRequest.Status.REJECTED,
             reason=reason,
             reviewer=actor,
@@ -330,7 +337,8 @@ class BookingService:
             raise ValidationError("Enter a reason for cancelling the legacy booking.")
         # Preserve the earlier approval and record the resolution separately.
         return _close_reviewable_booking(
-            booking, status=BookingRequest.Status.CANCELLED, reason=reason,
+            booking,
+            actor=actor, status=BookingRequest.Status.CANCELLED, reason=reason,
         )
 
     @staticmethod
@@ -457,6 +465,7 @@ class BookingService:
         if booking.planned_check_in < _campus_local_date(campus, now):
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason="The planned check-in date has passed.",
                 now=now,
@@ -475,6 +484,7 @@ class BookingService:
         except ValidationError as exc:
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason=exc.message,
                 now=now,
@@ -504,6 +514,7 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Reservation created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        record("booking.approved", booking, actor=actor, building=building)
         _notify_booking(booking, "booking_approved")
         return booking
     
@@ -615,6 +626,7 @@ class BookingService:
         publish("booking_invited", target=booking.pk, recipients=[
             student.user_id for student in students if student.pk != applicant.pk
         ])
+        record("booking.submitted", booking, actor=actor, building=building)
         publish("booking_submitted", target=booking.pk, recipients=[applicant.user_id])
         return booking
 
@@ -756,6 +768,7 @@ class BookingService:
         participant.consent_status = response
         participant.responded_at = responded_at
         participant.save(update_fields=["consent_status", "responded_at"])
+        record("booking.consent_recorded", booking, actor=actor, building=building, new={"accepted": accept})
         publish("booking_accepted" if accept else "booking_declined", target=booking.pk,
                 recipients=[booking.applicant.user_id], occurrence=participant.pk)
 
@@ -921,6 +934,7 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
 
         booking.save(update_fields=fields)
+        record("booking.approved", booking, actor=actor, building=building)
         _notify_booking(booking, "booking_approved")
         return booking
     
@@ -1060,6 +1074,7 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Group reservations created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        record("booking.approved", booking, actor=actor, building=building)
         _notify_booking(booking, "booking_approved")
         return booking   
     
@@ -1151,7 +1166,7 @@ def _lock_solo_booking(booking_id):
     )
     return booking, applicant, building
 
-def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
+def _close_reviewable_booking(booking, *, status, reason, actor, reviewer=None):
     """Apply a withdrawal or rejection, giving a due expiry precedence."""
     if booking.closed_at is not None and booking.status == status:
         return booking
@@ -1183,9 +1198,10 @@ def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
         reason=reason.strip(),
         now=now,
         reviewer=reviewer,
+        actor=actor,
     )
 
-def _release_booking(booking, *, status, reason, now, reviewer=None):
+def _release_booking(booking, *, status, reason, now, reviewer=None, actor=None):
     """Close the request and release its open holds under the caller's locks."""
     if booking.status == BookingRequest.Status.APPROVED:
         # The caller already holds the student, inventory, and booking locks.
@@ -1229,6 +1245,13 @@ def _release_booking(booking, *, status, reason, now, reviewer=None):
         BookingRequest.Status.EXPIRED: "booking_expired",
         BookingRequest.Status.INVALIDATED: "booking_invalidated",
     }[status]
+    record(
+        event.replace("booking_", "booking.", 1),
+        booking,
+        actor=actor or reviewer,
+        building=booking.room.floor.building,
+        context={"reason_recorded": bool(reason)},
+    )
     _notify_booking(booking, event)
     return booking
 
