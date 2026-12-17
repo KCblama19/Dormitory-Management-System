@@ -1,4 +1,6 @@
 from django.db import transaction
+
+from apps.notifications.services import publish
 from django.db.models import Q
 
 from apps.accommodations.models import Building
@@ -134,4 +136,5 @@ class BuildingPlacementService:
         if not placement.reason or len(placement.reason) > 255:
             raise ValidationError("Enter a building placement reason of up to 255 characters.")
         placement.save()
+        publish("housing_authorized", recipients=[student.user_id], occurrence=placement.pk)
         return placement

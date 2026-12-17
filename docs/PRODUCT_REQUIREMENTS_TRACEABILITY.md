@@ -58,6 +58,7 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-034 | Distinguish physical capacity, effective configuration and bed commitments in canonical details | D9.6, physical capacity and state presentation | Verified by regression | Retired position, zero denominator, maintenance, restriction, inheritance and commitment tests | Bed state and restriction examples in D9.6 report | Owner review pending |
 | CD-035 | Select an authorized campus and building in student and staff forms and the allocation workspace | D11.1 | Implemented | Campus and scope validation, review invalidation and roster regression | Authenticated Chrome and native-path results in the acceptance report | [D11.1 evidence](UAT_D11_1_DEPENDENT_SELECTION_ACCEPTANCE.md) |
 | CD-036 | Explain administrative allocation eligibility and let global administrators establish missing institutional authorization in context | D11.2 | Implemented | Effective dates, commitment conflicts, scoped and forged requests, concurrent confirmations and roster revalidation | See acceptance report | [D11.2 evidence](UAT_D11_2_ALLOCATION_PLACEMENT_ALIGNMENT_ACCEPTANCE.md) |
+| CD-037 | Surface role-scoped in-app notifications, unread state and contextual workflow links | D11.3 | Implemented | Transaction rollback, repeat processing, CSRF, scope revocation, pagination and bounded preview tests | See acceptance report | [D11.3 evidence](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 
 ## D10 functional reconciliation
 
@@ -91,5 +92,5 @@ The [final acceptance report](P13_6_FINAL_ACCEPTANCE.md) maps the implementation
 | --- | --- |
 | Automatic housing release on campus change | Superseded by the approved physical lifecycle and history-preservation rules. [Architecture alignment](A5_ACCOMMODATION_FIRST_ARCHITECTURE.md) |
 | Optional delegate role | Outside current scope. The accepted roles are global administrator, building manager, building staff and student. |
-| Generalized event notifications | Deferred. Existing workflow queues, invitations and visible status feedback are implemented in the approved scope. |
+| Generalized event notifications | Delivered at D11.3 for supported operational events and authorized recipients. [D11.3 acceptance](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 | Universal audit trail | Partial against the original proposal. Lifecycle decisions, historical records and operational events provide evidence on their respective workflows. |

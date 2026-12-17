@@ -84,9 +84,7 @@
                     <span class="dms-language d-none d-md-inline-flex" role="group" aria-label="Language switching unavailable" title="Language switching unavailable">
                         <span>EN</span><span lang="zh">中文</span>
                     </span>
-                    <span class="dms-notifications d-none d-md-inline-flex" role="img" aria-label="Notifications unavailable" title="Notifications unavailable">
-                        <i class="bi bi-bell" aria-hidden="true"></i>
-                    </span>
+                    {% if request.user.is_authenticated %}{% include "notifications/preview.html" %}{% endif %}
                     {% block workspace_topbar_actions %}{% endblock %}
                     {% firstof workspace_nav.display_name request.user.get_full_name request.user.primary_identifier as account_name %}
                     <details class="dms-account-menu">
@@ -104,9 +102,6 @@
                             {% elif workspace_nav.show_my_staff_profile %}
                                 <a href="{% url 'profiles:staff-self' %}"><i class="bi bi-person" aria-hidden="true"></i> My profile</a>
                             {% endif %}
-                            <div class="dms-account-deferred">
-                                <i class="bi bi-bell" aria-hidden="true"></i> Notifications unavailable
-                            </div>
                             <form method="post" action="{% url 'accounts:logout' %}">
                                 {% csrf_token %}
                                 <button type="submit"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out</button>

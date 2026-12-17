@@ -18,6 +18,7 @@ from django.utils import timezone
 from openpyxl import Workbook
 
 from apps.accounts.models import User
+from apps.notifications.models import Notification
 from apps.accommodations.models import BedConfiguration, Building, Campus
 from apps.assignments.models import Assignment
 from apps.bookings.models import BookingHold, BookingRequest
@@ -220,6 +221,10 @@ class ProfileImportWorkflowTests(TestCase):
         call_command("process_profile_imports", stdout=StringIO())
         batch.refresh_from_db()
         self.assertEqual(batch.status, ImportBatch.Status.COMPLETED)
+        notice = Notification.objects.get(event="import_completed", target_id=batch.pk)
+        self.assertEqual(notice.recipient_id, batch.created_by_id)
+        call_command("process_profile_imports", stdout=StringIO())
+        self.assertEqual(Notification.objects.filter(event="import_completed", target_id=batch.pk).count(), 1)
         self.assertEqual(Student.objects.get(student_id="MATCH101").current_building_placement.building_id, self.building.pk)
         self.assertEqual(Student.objects.get(student_id="MATCH102").current_building_placement.building_id, other_building.pk)
         self.assertEqual((Campus.objects.count(), Building.objects.count()), (2, 2))

@@ -3,6 +3,8 @@ from datetime import date, datetime, timedelta
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
+from apps.notifications.services import notify_operations, publish
+
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -457,6 +459,9 @@ def _save_assignment_for_member(member, bed, schedule, now):
     AssignmentService._save_workflow_request(
         member, update_fields=["assigned_bed", "resolved_at", "status"]
     )
+    # Exact and legacy booking fulfillment communicate reservation in the booking event.
+    if member.allocation_request.source == AllocationRequest.Source.ADMINISTRATIVE:
+        publish("reserved", target=reservation.pk, recipients=[member.student.user_id])
     return reservation
 
 
@@ -941,7 +946,9 @@ class AllocationService:
         ]
 
         if strategy != strategies.AUTOMATIC and not finalize_selection:
-            return _write_proposals(request, members, beds)
+            proposal = _write_proposals(request, members, beds)
+            notify_operations("allocation_review", target=request.pk, building=building, exclude=actor.pk)
+            return proposal
 
         reservations = _finalize(request, members, beds, schedule, actor, now)
         return reservations if strategy == strategies.AUTOMATIC else request

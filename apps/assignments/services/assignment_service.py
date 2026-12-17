@@ -12,6 +12,8 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.notifications.services import Audience, notify_operations, publish
+
 # MODELS IMPORT
 from apps.assignments.models import (
     Assignment, 
@@ -61,6 +63,17 @@ def _last_check_in_date(assignment):
     return assignment.check_in_deadline + timedelta(
         days=assignment.grace_period_days,
     )
+
+
+def notify_resident(event, assignment, *, occurrence=None):
+    publish(event, target=assignment.pk, recipients=[assignment.student.user_id], occurrence=occurrence)
+
+
+def notify_arrival(event, assignment):
+    deadline = assignment.check_in_deadline
+    notify_resident(event, assignment, occurrence=deadline)
+    notify_operations(event, target=assignment.pk, building=assignment.bed.room.floor.building,
+                      audience=Audience.OPERATIONS, occurrence=deadline)
 
 
 class AssignmentService:
@@ -165,6 +178,7 @@ class AssignmentService:
         assignment.cancelled_at = timezone.now()
         assignment.cancelled_by = actor
         assignment.cancellation_reason = reason.strip()
+        notify_resident("reservation_cancelled", assignment)
 
         return cls._save_assignment(
             assignment,
@@ -227,6 +241,7 @@ class AssignmentService:
         assignment.status = Assignment.Status.CHECKED_IN
         assignment.actual_check_in = now
         assignment.early_check_in_approved_by = actor if is_early else None
+        notify_resident("checked_in", assignment)
 
         return cls._save_assignment(
             assignment,
@@ -258,6 +273,7 @@ class AssignmentService:
                 assignment,
                 fields=["status", "expired_at"],
             )
+            notify_resident("reservation_expired", assignment)
             return "expired"
 
         if (
@@ -266,9 +282,26 @@ class AssignmentService:
         ):
             assignment.overdue_at = now
             cls._save_assignment(assignment, fields=["overdue_at"])
+            notify_arrival("arrival_overdue", assignment)
             return "overdue"
 
+        if 0 <= (assignment.check_in_deadline - local_date).days <= 2:
+            notify_arrival("arrival_due", assignment)
         return None
+
+    @classmethod
+    @transaction.atomic
+    def process_departure_reminder(cls, *, assignment_id):
+        assignment = cls._get_locked_assignment(assignment_id)
+        if assignment.status != Assignment.Status.CHECKED_IN or not assignment.expected_check_out:
+            return
+        building = assignment.bed.room.floor.building
+        local_date = _campus_local_date(building.campus, timezone.now())
+        remaining = (assignment.expected_check_out - local_date).days
+        if remaining <= 2:
+            event = "departure_due" if remaining >= 0 else "departure_overdue"
+            notify_operations(event, target=assignment.pk, building=building, audience=Audience.OPERATIONS,
+                              occurrence=assignment.expected_check_out)
     
     @classmethod
     def _get_extension_local_date(cls, assignment, now):
@@ -343,13 +376,16 @@ class AssignmentService:
         ).exists():
             raise ConflictError("This assignment already has a pending extension.")
 
-        return cls._save_workflow_request(
+        request = cls._save_workflow_request(
             AssignmentExtension(
                 assignment=assignment,
                 requested_check_in_deadline=requested_check_in_deadline,
                 reason=reason.strip(),
             )
         )
+        notify_operations("extension_review", target=assignment.pk, building=assignment.bed.room.floor.building,
+                          occurrence=request.pk)
+        return request
 
     @classmethod
     @transaction.atomic
@@ -423,6 +459,8 @@ class AssignmentService:
         extension.decided_by = actor
         extension.decided_at = now
         extension.decision_note = decision_note.strip()
+        notify_resident("extension_approved" if approve else "extension_rejected", assignment,
+                        occurrence=extension.pk)
 
         return cls._save_workflow_request(
             extension,
@@ -465,13 +503,16 @@ class AssignmentService:
         ).exists():
             raise ConflictError("This assignment already has a pending checkout request.")
 
-        return cls._save_workflow_request(
+        request = cls._save_workflow_request(
             CheckoutRequest(
                 assignment=assignment,
                 requested_checkout_date=requested_checkout_date,
                 reason=reason.strip(),
             )
         )
+        notify_operations("checkout_review", target=assignment.pk, building=assignment.bed.room.floor.building,
+                          occurrence=request.pk)
+        return request
 
     @classmethod
     @transaction.atomic
@@ -555,6 +596,8 @@ class AssignmentService:
         checkout_request.decided_by = actor
         checkout_request.decided_at = now
         checkout_request.decision_note = decision_note.strip()
+        notify_resident("checkout_approved" if approve else "checkout_rejected", assignment,
+                        occurrence=checkout_request.pk)
 
         return cls._save_workflow_request(
             checkout_request,
@@ -677,6 +720,7 @@ class AssignmentService:
         assignment.terminated_by = actor
         assignment.terminated_at = timezone.now()
         assignment.termination_reason = reason.strip()
+        notify_resident("assignment_ended", assignment)
 
         return cls._save_assignment(
             assignment,

@@ -6,7 +6,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views.generic import ListView
@@ -15,7 +15,7 @@ from apps.accommodations.models import Building
 from apps.assignments.forms import TransferDestinationField
 from apps.assignments.models import Assignment, TransferBatch, TransferRequest
 from apps.assignments.presentation import BuildingChoiceField, student_search
-from apps.assignments.selectors import assignments_visible_to, transfer_destination_beds
+from apps.assignments.selectors import assignments_visible_to, transfer_batches_visible_to, transfer_destination_beds
 from apps.assignments.services.transfer_batch_service import (
     MAX_TRANSFER_PARTICIPANTS, TransferBatchService, batch_review_state,
 )
@@ -132,19 +132,7 @@ class TransferBatchAccessMixin(LoginRequiredMixin):
         return super().dispatch(request, *args, **kwargs)
 
     def visible_batches(self):
-        transfers = TransferRequest.objects.filter(batch_id=OuterRef("pk"))
-        batches = TransferBatch.objects.filter(
-            Q(status__in=[TransferBatch.Status.PENDING, TransferBatch.Status.APPROVED, TransferBatch.Status.REJECTED])
-            | Q(Exists(transfers), status=TransferBatch.Status.CONSENT_CLOSED),
-        )
-        if TransferPolicy.is_global_admin(self.request.user):
-            return batches
-        building = TransferPolicy.managed_building(self.request.user)
-        outside = transfers.exclude(
-            source_assignment__bed__room__floor__building=building,
-            destination_bed__room__floor__building=building,
-        )
-        return batches.filter(Exists(transfers), ~Exists(outside))
+        return transfer_batches_visible_to(self.request.user)
 
 
 class TransferBatchCreateView(TransferBatchAccessMixin, AssignmentServiceFormView):

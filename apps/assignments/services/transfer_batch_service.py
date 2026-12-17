@@ -5,6 +5,8 @@ import json
 from django.db import transaction
 from django.utils import timezone
 
+from apps.notifications.services import Audience, notify_operations
+
 from apps.assignments.models import TransferBatch, TransferConsent, TransferRequest
 from apps.assignments.services.assignment_service import AssignmentService
 from apps.assignments.services.transfer_service import TransferService, _lock_transfer_contexts
@@ -94,6 +96,15 @@ def _prepare_batch(actor, selection, *, reason, move_date, authorize_placement, 
     return pairs, plans
 
 
+def notify_batch_review(batch, pairs, actor):
+    buildings = {bed.building.pk: bed.building for source, destination in pairs for bed in (source.bed, destination)}
+    if len(buildings) == 1:
+        notify_operations("transfer_batch_review", target=batch.pk, building=next(iter(buildings.values())),
+                          exclude=actor.pk)
+    else:
+        notify_operations("transfer_batch_review", target=batch.pk, audience=Audience.ADMIN, exclude=actor.pk)
+
+
 def _record_decision(batch, actor, status):
     batch.status = status
     batch.decided_by = actor
@@ -150,6 +161,8 @@ class TransferBatchService:
                     approved_move_date=move_date,
                 )
             _record_decision(batch, actor, TransferBatch.Status.APPROVED)
+        else:
+            notify_batch_review(batch, pairs, actor)
         return batch
 
     @staticmethod

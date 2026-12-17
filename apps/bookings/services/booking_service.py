@@ -42,6 +42,7 @@ from apps.core.db.locking import get_locked_instance
 from apps.core.policies.actor import current_actor
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
+from apps.notifications.services import notify_operations, publish
 
 
 
@@ -128,6 +129,8 @@ class BookingService:
             bed=bed,
             acquired_at=submitted_at,
         )
+        publish("booking_submitted", target=booking.pk, recipients=[student.user_id])
+        notify_operations("booking_review", target=booking.pk, building=building)
         return booking
     
     @staticmethod
@@ -250,6 +253,7 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
     
         booking.save(update_fields=fields)
+        _notify_booking(booking, "booking_approved")
         return booking    
     
     @staticmethod
@@ -500,6 +504,7 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Reservation created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        _notify_booking(booking, "booking_approved")
         return booking
     
     @staticmethod
@@ -607,8 +612,12 @@ class BookingService:
                 for student_id in student_ids
             ]
         )
+        publish("booking_invited", target=booking.pk, recipients=[
+            student.user_id for student in students if student.pk != applicant.pk
+        ])
+        publish("booking_submitted", target=booking.pk, recipients=[applicant.user_id])
         return booking
-    
+
     @staticmethod
     @transaction.atomic
     def respond_to_group_invitation(*, actor, booking_id, accept):
@@ -747,6 +756,8 @@ class BookingService:
         participant.consent_status = response
         participant.responded_at = responded_at
         participant.save(update_fields=["consent_status", "responded_at"])
+        publish("booking_accepted" if accept else "booking_declined", target=booking.pk,
+                recipients=[booking.applicant.user_id], occurrence=participant.pk)
 
         if not accept:
             return _release_booking(
@@ -770,6 +781,7 @@ class BookingService:
             booking.status = status.PENDING_ADMIN_REVIEW
             booking.expires_at = _hold_expires_at(responded_at)
             booking.save(update_fields=["status", "expires_at"])
+            notify_operations("booking_review", target=booking.pk, building=building)
 
         return booking
 
@@ -909,6 +921,7 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
 
         booking.save(update_fields=fields)
+        _notify_booking(booking, "booking_approved")
         return booking
     
     
@@ -1047,6 +1060,7 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Group reservations created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        _notify_booking(booking, "booking_approved")
         return booking   
     
 def _lock_exact_beds(building, room_id, selection, genders):
@@ -1209,7 +1223,21 @@ def _release_booking(booking, *, status, reason, now, reviewer=None):
         fields.extend(["decided_by", "decided_at", "decision_notes"])
 
     booking.save(update_fields=fields)
+    event = {
+        BookingRequest.Status.CANCELLED: "booking_cancelled",
+        BookingRequest.Status.REJECTED: "booking_rejected",
+        BookingRequest.Status.EXPIRED: "booking_expired",
+        BookingRequest.Status.INVALIDATED: "booking_invalidated",
+    }[status]
+    _notify_booking(booking, event)
     return booking
+
+
+def _notify_booking(booking, event):
+    recipients = {booking.applicant.user_id}
+    recipients.update(BookingParticipant.objects.filter(booking=booking).values_list("student__user_id", flat=True))
+    publish(event, target=booking.pk, recipients=recipients)
+
 
 def _lock_booking_allocation(booking, building):
     """Lock the linked allocation after the booking and its inventory."""

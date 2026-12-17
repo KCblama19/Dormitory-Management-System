@@ -4,6 +4,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.notifications.services import Audience, notify_operations
+
 # DJANGO EXCEPTIONS
 from django.core.exceptions import (
     ObjectDoesNotExist,
@@ -17,6 +19,8 @@ from apps.profiles.models import Student
 from apps.assignments.services.assignment_service import (
     AssignmentService,
     _campus_local_date,
+    notify_arrival,
+    notify_resident,
     _last_check_in_date,
 )
 
@@ -175,6 +179,13 @@ def _validate_move_date(move_date, *, local_date):
         raise ValidationError("The move date cannot be in the past.")
 
 
+def _notify_transfer_review(transfer, source, destination, actor):
+    building = source.bed.room.floor.building
+    audience = Audience.MANAGERS if destination.building.pk == building.pk else Audience.ADMIN
+    notify_operations("transfer_review", target=source.pk, building=building, audience=audience,
+                      occurrence=transfer.pk, exclude=actor.pk)
+
+
 class TransferService:
     @staticmethod
     @transaction.atomic
@@ -192,11 +203,15 @@ class TransferService:
             source_id=source_assignment.pk,
             destination_bed_id=destination_bed.pk,
         )
-        return TransferService._request_locked(
-            actor=current_actor(actor, lock=True), source=source, destination=destination,
+        actor = current_actor(actor, lock=True)
+        transfer = TransferService._request_locked(
+            actor=actor, source=source, destination=destination,
             reason=reason, requested_move_date=requested_move_date,
             authorize_placement=authorize_placement, placement_academic_year=placement_academic_year,
         )
+        notify_resident("transfer_requested", source, occurrence=transfer.pk)
+        _notify_transfer_review(transfer, source, destination, actor)
+        return transfer
 
     @staticmethod
     def _request_locked(*, actor, source, destination, reason, requested_move_date,
@@ -376,8 +391,9 @@ class TransferService:
         except IntegrityError as exc:
             raise ConflictError("The destination bed could not be reserved.") from exc
 
+        notify_resident("transfer_approved", source, occurrence=transfer.pk)
         return transfer
-    
+
     @staticmethod
     @transaction.atomic
     def complete_transfer(
@@ -477,6 +493,7 @@ class TransferService:
         transfer.status = TransferRequest.Status.COMPLETED
         transfer.completed_by = actor
         transfer.completed_at = now
+        notify_resident("transfer_completed", destination_assignment, occurrence=transfer.pk)
         return AssignmentService._save_workflow_request(
             transfer,
             update_fields=["status", "completed_by", "completed_at"],
@@ -503,6 +520,7 @@ class TransferService:
         transfer.status = TransferRequest.Status.REJECTED
         transfer.decided_by = actor
         transfer.decided_at = timezone.now()
+        notify_resident("transfer_rejected", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
             transfer,
@@ -602,6 +620,7 @@ class TransferService:
         transfer.cancelled_by = actor
         transfer.cancelled_at = now
         transfer.cancellation_reason = reason
+        notify_resident("transfer_cancelled", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
             transfer,
@@ -637,6 +656,7 @@ class TransferService:
                 transfer,
                 update_fields=["status"],
             )
+            notify_resident("reservation_expired", reservation)
             return "expired"
 
         if (
@@ -648,6 +668,9 @@ class TransferService:
                 reservation,
                 fields=["overdue_at"],
             )
+            notify_arrival("arrival_overdue", reservation)
             return "overdue"
 
+        if 0 <= (reservation.check_in_deadline - local_date).days <= 2:
+            notify_arrival("arrival_due", reservation)
         return None

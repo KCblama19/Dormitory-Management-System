@@ -5,10 +5,11 @@ from time import monotonic
 from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import OperationalError, close_old_connections, connection
+from django.db import OperationalError, close_old_connections, connection, transaction
 
 from apps.core.db.advisory import exclusive_execution
 from apps.core.exceptions import PermissionDenied
+from apps.notifications.services import Audience, publish
 from apps.profiles.bulk_import.credentials import CredentialKeyError, credential_cipher
 from apps.profiles.bulk_import.execution import ACTIVE_BATCHES, process_next_row
 from apps.profiles.bulk_import.models import ImportBatch
@@ -133,9 +134,17 @@ class Command(BaseCommand):
                     except PermissionDenied:
                         blocked += 1
                         event("import_job_paused", job_id=str(batch.pk), outcome="authority", level=logging.WARNING)
-                    except Exception:
+                    except Exception as exc:
                         event("import_job_interrupted", job_id=str(batch.pk), rows=rows,
                               outcome="requires_check", level=logging.ERROR)
+                        # A job-specific application failure can be recorded
+                        # independently after the failed row write rolls back.
+                        if batch.kind == ImportBatch.Kind.STUDENTS and not isinstance(
+                            exc, (OperationalError, CredentialKeyError)
+                        ):
+                            with transaction.atomic():
+                                publish("import_interrupted", target=batch.pk, recipients=[batch.confirmed_by_id],
+                                        audience=Audience.ADMIN)
                         raise
                     processed += rows
                     if rows:

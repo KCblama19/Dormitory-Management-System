@@ -3,13 +3,13 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core import signing
 from django.core.exceptions import PermissionDenied
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from apps.assignments.models import Assignment, TransferBatch, TransferConsent, TransferRequest
-from apps.assignments.selectors import assignments_with_hierarchy
+from apps.assignments.selectors import assignments_with_hierarchy, student_transfer_batches
 from apps.assignments.services.group_transfer_service import StudentGroupTransferService
 from apps.assignments.services.transfer_batch_service import consent_digest, consent_review_state
 from apps.assignments.views.transfer_batch_views import AdministrativeGroupTransferCreateView
@@ -17,11 +17,6 @@ from apps.assignments.views.views import AssignmentServiceFormView
 from apps.bookings.models.roommates_models import RoommateGroup
 from apps.core.forms import OperationForm
 from apps.core.policies.transfer_policy import TransferPolicy
-
-
-def student_transfer_batches(actor):
-    invitations = TransferConsent.objects.filter(batch_id=OuterRef("pk"), source__student__user=actor)
-    return TransferBatch.objects.filter(roommate_group__isnull=False).filter(Exists(invitations)).select_related("roommate_group")
 
 
 class StudentGroupAccessMixin(LoginRequiredMixin):

@@ -36,6 +36,8 @@ urlpatterns = [
     # Student bookings and roommate management
     path("bookings/", include("apps.bookings.urls")),
 
+    path("notifications/", include("apps.notifications.urls")),
+
     # Django administration
     path("admin/", admin.site.urls),
 ]

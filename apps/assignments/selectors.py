@@ -3,7 +3,7 @@ from django.db.models import DateField, Exists, ExpressionWrapper, F, Func, Oute
 from django.db.models.functions import Cast, Coalesce, Now
 
 from apps.accommodations.models import Bed, Building, Floor
-from apps.assignments.models import Assignment, AssignmentExtension, CheckoutRequest, TransferRequest
+from apps.assignments.models import Assignment, AssignmentExtension, CheckoutRequest, TransferBatch, TransferConsent, TransferRequest
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
     exclude_committed_beds,
@@ -176,3 +176,26 @@ def filter_assignment_work(assignments, item, actor):
         assignment_id=OuterRef("pk"), status=CheckoutRequest.Status.PENDING,
     )
     return assignments.filter(checked_in, Exists(pending), ~Exists(open_transfers))
+
+
+def student_transfer_batches(actor):
+    invitations = TransferConsent.objects.filter(batch_id=OuterRef("pk"), source__student__user=actor)
+    return TransferBatch.objects.filter(roommate_group__isnull=False).filter(Exists(invitations)).select_related("roommate_group")
+
+
+def transfer_batches_visible_to(actor):
+    transfers = TransferRequest.objects.filter(batch_id=OuterRef("pk"))
+    batches = TransferBatch.objects.filter(
+        Q(status__in=[TransferBatch.Status.PENDING, TransferBatch.Status.APPROVED, TransferBatch.Status.REJECTED])
+        | Q(Exists(transfers), status=TransferBatch.Status.CONSENT_CLOSED),
+    )
+    if TransferPolicy.is_global_admin(actor):
+        return batches
+    if not TransferPolicy.can_start_bulk_transfer(actor):
+        return batches.none()
+    building = TransferPolicy.managed_building(actor)
+    outside = transfers.exclude(
+        source_assignment__bed__room__floor__building=building,
+        destination_bed__room__floor__building=building,
+    )
+    return batches.filter(Exists(transfers), ~Exists(outside))

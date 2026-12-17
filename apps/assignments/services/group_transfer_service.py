@@ -1,10 +1,12 @@
 from django.db import transaction
 from django.utils import timezone
 
+from apps.notifications.services import publish
+
 from apps.assignments.models import TransferBatch, TransferConsent, TransferRequest
 from apps.assignments.services.assignment_service import AssignmentService
 from apps.assignments.services.transfer_batch_service import (
-    consent_digest, consent_review_state, lock_batch_selection, require_roommate_roster,
+    consent_digest, consent_review_state, lock_batch_selection, notify_batch_review, require_roommate_roster,
 )
 from apps.assignments.services.transfer_service import TransferService
 from apps.bookings.models.roommates_models import RoommateGroup
@@ -85,6 +87,7 @@ class StudentGroupTransferService:
         TransferConsent.objects.bulk_create([
             TransferConsent(batch=batch, source=source, bed=bed) for source, bed in pairs
         ])
+        publish("group_transfer_invited", target=batch.pk, recipients=[source.student.user_id for source, _ in pairs])
         return batch
 
     @staticmethod
@@ -135,6 +138,8 @@ class StudentGroupTransferService:
             own.review_digest = consent_digest(reviewed)
         AssignmentService._save_workflow_request(own, update_fields=["status", "responded_at", "review_digest"])
 
+        publish("group_transfer_response", target=batch.pk, recipients=[batch.initiated_by_id],
+                occurrence=f"{own.pk}:{status}")
         if status != TransferConsent.Status.ACCEPTED:
             transfers = list(batch.transfers.order_by("source_assignment_id"))
             if any(transfer.status != TransferRequest.Status.PENDING for transfer in transfers):
@@ -162,5 +167,6 @@ class StudentGroupTransferService:
                     batch=batch, reviewed_plan=plans[str(source.pk)],
                 )
             batch.status = TransferBatch.Status.PENDING
+            notify_batch_review(batch, pairs, actor)
             AssignmentService._save_workflow_request(batch, update_fields=["status"])
         return batch

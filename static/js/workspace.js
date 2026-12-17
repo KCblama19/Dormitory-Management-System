@@ -121,6 +121,21 @@ search.addEventListener("keydown", event => {
     }
 });
 
+const notifications = document.querySelector(".dms-notification-menu");
+if (notifications) {
+    const toggle = notifications.querySelector("summary");
+    notifications.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && notifications.open) {
+            event.preventDefault();
+            notifications.open = false;
+            toggle.focus();
+        }
+    });
+    document.addEventListener("click", (event) => {
+        if (!notifications.contains(event.target)) notifications.open = false;
+    });
+}
+
 const account = document.querySelector(".dms-account-menu");
 document.addEventListener("click", event => {
     if (!account.contains(event.target)) account.open = false;

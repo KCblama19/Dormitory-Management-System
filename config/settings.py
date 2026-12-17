@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     'apps.accommodations',
     'apps.assignments',
     'apps.bookings',
+    'apps.notifications',
     # 'admin_panel'
 ]
 
@@ -118,6 +119,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.notifications.selectors.preview',
             ],
         },
     },
