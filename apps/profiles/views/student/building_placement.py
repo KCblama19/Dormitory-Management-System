@@ -5,7 +5,11 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
-from apps.accommodations.models import Building
+from apps.accommodations.location_forms import (
+    ScopedCampusChoiceField, bind_campus_building, campus_choices_for, validate_campus_building,
+)
+from apps.accommodations.models import Building, Campus
+from apps.accommodations.presentation import hierarchy_choice_labels
 from apps.assignments.models import Assignment
 from apps.assignments.services.commitment_queries import active_housing_assignments, placement_commitments
 from apps.assignments.lifecycle import local_date
@@ -20,6 +24,7 @@ from apps.profiles.student.services.building_placement_service import BuildingPl
 class BuildingDecisionForm(StyledFormMixin, forms.Form):
     action = forms.ChoiceField(choices=[("create", "Designate"), ("change", "Change"), ("end", "End")])
     placement = forms.ModelChoiceField(queryset=StudentBuildingPlacement.objects.none(), required=False, empty_label="Select an existing placement")
+    campus = ScopedCampusChoiceField(queryset=Campus.objects.none(), required=False, empty_label="Select a campus")
     building = forms.ModelChoiceField(queryset=Building.objects.none(), required=False, empty_label="Select a building")
     effective_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     reason = forms.CharField(max_length=255)
@@ -29,8 +34,10 @@ class BuildingDecisionForm(StyledFormMixin, forms.Form):
         action = data.get("action")
         if action in {"change", "end"} and not data.get("placement"):
             self.add_error("placement", "Choose the placement to change or end.")
-        if action in {"create", "change"} and not data.get("building"):
-            self.add_error("building", "Choose the building to designate.")
+        if action in {"create", "change"}:
+            if not data.get("building") and "building" not in self.errors:
+                self.add_error("building", "Choose the building to designate.")
+        validate_campus_building(self, data)
         return data
 
 
@@ -52,6 +59,12 @@ def building_placements(request, pk):
         campus__is_active=True, campus__university__is_active=True,
         campus_id__in=student.campus_assignments.values("campus_id"),
     ).order_by("campus__name", "name", "pk")
+    hierarchy_choice_labels(form.fields["building"])
+    form.fields["campus"].queryset = campus_choices_for(form.fields["building"].queryset)
+    effective = student.campus_assignments.covering_date().first()
+    if effective:
+        form.initial["campus"] = effective.campus_id
+    bind_campus_building(form)
     if form.is_valid():
         data = form.cleaned_data
         kwargs = dict(actor=request.user, student=student, reason=data["reason"])

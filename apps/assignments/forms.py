@@ -7,7 +7,10 @@ from django.forms import BaseFormSet, formset_factory
 from django.core import signing
 
 # MODELS
-from apps.accommodations.models import Bed, Building
+from apps.accommodations.models import Bed, Building, Campus
+from apps.accommodations.location_forms import (
+    ScopedCampusChoiceField, bind_campus_building, campus_choices_for, validate_campus_building,
+)
 from apps.assignments.models import AllocationRequest
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
@@ -69,6 +72,8 @@ class AllocationStudentsForm(GroupAllocationOptionsForm):
 class AdministrativeAllocationForm(AllocationStudentsForm):
     """Collect the schedule, roster and method for an administrative operation."""
 
+    campus = ScopedCampusChoiceField(queryset=Campus.objects.none(), empty_label="Select a campus")
+
     students = StudentMultipleChoiceField(
         queryset=Student.objects.none(),
         widget=forms.MultipleHiddenInput,
@@ -83,6 +88,10 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["campus"].queryset = campus_choices_for(
+            self.fields["building_id"].queryset, include=self.initial.get("campus") if not self.is_bound else None,
+        )
+        bind_campus_building(self, "building_id")
         self.fields["expected_check_in"].label = "Expected arrival"
         self.fields["check_in_deadline"].label = "Check in by"
         self.fields["expected_check_out"].label = "Expected departure"
@@ -96,6 +105,7 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 
     def clean(self):
         data = super().clean()
+        validate_campus_building(self, data, "building_id")
         students = data.get("students")
         if students is not None and len(students) == 1 and data.get("allow_partial"):
             self.add_error("allow_partial", "Partial allocation is available only for groups.")

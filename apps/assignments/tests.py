@@ -98,7 +98,7 @@ class AllocationWorkflowTests(TestCase):
 
     def schedule(self, **extra):
         return {
-            "building_id": self.building.pk, "expected_check_in": self.day,
+            "campus": self.campus.pk, "building_id": self.building.pk, "expected_check_in": self.day,
             "check_in_deadline": self.day + timedelta(days=1), "grace_period_days": 2,
             "notes": "Internal allocation note", **extra,
         }
@@ -238,6 +238,58 @@ class AllocationWorkflowTests(TestCase):
             **data, "recommendation": fresh["token"],
         }).status_code, 302)
         self.assertEqual(Assignment.objects.get().bed, fresh["mapping"][0][1])
+
+    def test_workspace_campus_scope_and_stale_destination(self):
+        other_campus = self.outsider.campus_assignments.get().campus
+        other_building = Building.objects.create(
+            campus=other_campus, name=self.building.name, code=self.building.code,
+            building_number=self.building.building_number,
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=self.building.max_floors, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        self.client.force_login(self.admin)
+        url = allocation_url("allocation-new")
+        general = self.client.get(url)
+        self.assertIsNone(general.context["form"]["campus"].value())
+        self.assertEqual(set(general.context["form"].fields["campus"].queryset), {self.campus, other_campus})
+        profile = self.client.get(url, {"student": self.first.pk, "expected_check_in": self.day})
+        self.assertEqual(profile.context["form"]["campus"].value(), self.campus.pk)
+        self.assertEqual(profile.context["form"]["building_id"].value(), self.building.pk)
+        self.assertEqual(profile.context["roster"], [(str(self.first.pk), self.first)])
+        campus_only = self.client.get(url, {"student": self.outsider.pk, "expected_check_in": self.day})
+        self.assertEqual(campus_only.context["form"]["campus"].value(), other_campus.pk)
+        self.assertIsNone(campus_only.context["form"]["building_id"].value())
+
+        data = self.schedule(method="MANUAL", students=[self.first.pk])
+        preview = self.client.post(url, {**data, "choose_room": self.room.pk})
+        token = preview.context["workspace_destination"]
+        self.assertTrue(token)
+        selection = {"workspace_destination": token, "selected_room": self.room.pk,
+                     f"bed_{self.first.pk}": self.beds[0].pk}
+        changed_date = self.client.post(url, {
+            **data, **selection, "action": "accommodation",
+            "expected_check_out": self.day + timedelta(days=7),
+        })
+        self.assertFalse(changed_date.context["saved_beds"])
+        self.assertFalse(changed_date.context["saved_room"])
+        self.assertEqual(changed_date.context["roster"], [(str(self.first.pk), self.first)])
+
+        changed_campus = self.client.post(url, {
+            **data, **selection, "action": "find", "campus": other_campus.pk,
+            "building_id": other_building.pk,
+        })
+        self.assertEqual(changed_campus.context["roster"], [(str(self.first.pk), None)])
+        self.assertFalse(changed_campus.context["saved_beds"])
+        self.assertFalse(changed_campus.context["saved_room"])
+        forged = self.client.post(url, {**data, "campus": other_campus.pk})
+        self.assertTrue(forged.context["form"].has_error("building_id"))
+        self.assertFalse(forged.context["candidate_page"].object_list)
+
+        self.client.force_login(self.staff)
+        forged = self.client.post(url, {**data, "campus": other_campus.pk, "building_id": other_building.pk})
+        self.assertTrue(forged.context["form"].has_error("building_id"))
+        self.assertEqual(list(forged.context["form"].fields["campus"].queryset), [self.campus])
+        self.assertFalse(Assignment.objects.exists())
 
     def test_roster_pagination_and_exact_institutional_ids(self):
         last = None

@@ -89,7 +89,7 @@ class BuildingPlacementTests(TestCase):
         self.client.force_login(self.admin)
         url = reverse("profiles:student-building-placements", args=[self.student.pk])
         self.assertRedirects(self.client.post(url, {
-            "action": "change", "placement": old.pk, "building": new.pk, "effective_date": day, "reason": "Approved move",
+            "action": "change", "placement": old.pk, "campus": new.campus_id, "building": new.pk, "effective_date": day, "reason": "Approved move",
         }), url)
         self.assertEqual(StudentBuildingPlacement.objects.effective_on(day - timedelta(days=1)).get(), old)
         current = StudentBuildingPlacement.objects.effective_on(day).get()

@@ -1153,6 +1153,7 @@ class StaffDirectoryTests(TestCase):
             self.staff_transfer_url(self.staff_member),
             {
                 **self.responsibility_snapshot(self.staff_member),
+                "campus": self.other_building.campus_id,
                 "building": self.other_building.pk,
             },
         )
@@ -1311,6 +1312,7 @@ class StaffDirectoryTests(TestCase):
             self.staff_transfer_url(self.manager),
             {
                 **snapshot,
+                "campus": self.other_building.campus_id,
                 "building": self.other_building.pk,
             },
             follow=True,
@@ -1367,32 +1369,36 @@ class StaffDirectoryTests(TestCase):
         self.assertNotContains(response, 'id="staffRoleModal"')
         self.assertNotContains(response, 'id="staffTransferModal"')
 
-    def test_responsibility_operations_require_post_and_csrf(self):
+    def test_responsibility_get_is_read_only_and_mutations_require_csrf(self):
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.admin)
 
         operations = (
             (
-                self.staff_role_url(self.staff_member),
+                self.staff_role_url(self.staff_member), 405,
                 {
                     **self.responsibility_snapshot(self.staff_member),
                     "role": Staff.Role.BUILDING_MANAGER,
                 },
             ),
             (
-                self.staff_transfer_url(self.staff_member),
+                self.staff_transfer_url(self.staff_member), 200,
                 {
                     **self.responsibility_snapshot(self.staff_member),
+                    "campus": self.other_building.campus_id,
                     "building": self.other_building.pk,
                 },
             ),
         )
 
-        for url, data in operations:
+        for url, get_status, data in operations:
             with self.subTest(url=url):
 
                 response = client.get(url)
-                self.assertEqual(response.status_code, 405)
+                self.assertEqual(response.status_code, get_status)
+                if get_status == 200:
+                    self.assertEqual(response.context["form"]["campus"].value(), self.building.campus_id)
+                    self.assertIsNone(response.context["form"]["building"].value())
 
                 response = client.post(url, data)
                 self.assertEqual(response.status_code, 403)

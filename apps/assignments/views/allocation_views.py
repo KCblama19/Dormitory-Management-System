@@ -7,6 +7,7 @@ from django.core import signing
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.functional import cached_property
+from django.utils.dateparse import parse_date
 from django.utils.cache import patch_vary_headers
 
 
@@ -38,6 +39,7 @@ from apps.assignments.models import AllocationRequest, AllocationRequestMember
 from apps.assignments.presentation import BuildingChoiceField, scoped_building_labels, student_search
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.forms import StyledFormMixin
+from apps.profiles.models import StudentAssignCampus, StudentBuildingPlacement
 
 
 class AllocationFilters(StyledFormMixin, forms.Form):
@@ -283,6 +285,60 @@ class AdministrativeAllocationView(AllocationPreparationView):
     review = None
     stage = 1
     roster_notice = ""
+    destination_salt = "assignments.workspace-destination"
+
+    @cached_property
+    def arrival_date(self):
+        try:
+            return parse_date(self.request.GET.get("expected_check_in", ""))
+        except ValueError:
+            return None
+
+    @cached_property
+    def profile_placement(self):
+        student = self.request.GET.get("student", "")
+        if self.request.method != "GET" or not (
+            student.isascii() and student.isdecimal() and len(student) <= 18
+            and AllocationPolicy.is_global_admin(self.request.user)
+        ):
+            return None
+        return StudentAssignCampus.objects.covering_date(self.arrival_date).filter(
+            student_id=int(student), campus__is_active=True, campus__university__is_active=True,
+        ).first()
+
+    @cached_property
+    def selected_building(self):
+        request = self.request
+        if request.method == "POST":
+            building = super().selected_building
+            return building if building and str(building.campus_id) == request.POST.get("campus") else None
+
+        if "building_id" not in request.GET and self.profile_placement:
+            designation = StudentBuildingPlacement.objects.effective_on(self.arrival_date).filter(
+                campus_placement=self.profile_placement,
+            ).first()
+            if designation:
+                return self.buildings.filter(pk=designation.building_id).first()
+            return None
+        if "building_id" not in request.GET and "student" in request.GET and AllocationPolicy.is_global_admin(request.user):
+            return None
+        return super().selected_building
+
+    def destination_context(self):
+        post = self.request.POST
+        return [str(self.request.user.pk), *(
+            post.get(key, "")[:24] for key in ("campus", "building_id", "expected_check_in", "check_in_deadline", "expected_check_out")
+        )]
+
+    @cached_property
+    def destination_changed(self):
+        token = self.request.POST.get("workspace_destination", "")
+        if not token:
+            return False
+        try:
+            return signing.loads(token[:1000], salt=self.destination_salt) != self.destination_context()
+        except signing.BadSignature:
+            return True
 
     @property
     def candidate_search(self):
@@ -352,7 +408,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
 
     @property
     def recommendation_token(self):
-        if self.action != "clear_beds":
+        if self.action != "clear_beds" and not self.destination_changed:
             return self.request.POST.get("recommendation", self.request.POST.get("saved_recommendation", ""))[:12000]
         return ""
 
@@ -391,6 +447,10 @@ class AdministrativeAllocationView(AllocationPreparationView):
         methods = AllocationRequest.AllocationStrategy
         method = self.request.GET.get("method") or self.strategy
         initial = {**super().get_initial(), "method": method if method in methods.values else methods.AUTOMATIC}
+        if self.selected_building:
+            initial["campus"] = self.selected_building.campus_id
+        elif self.profile_placement:
+            initial["campus"] = self.profile_placement.campus_id
         if self.preselected_student:
             initial["students"] = [self.preselected_student.pk]
         return initial
@@ -404,15 +464,20 @@ class AdministrativeAllocationView(AllocationPreparationView):
         }
         data = {
             key: value for key, value in values.items()
-            if key not in preferences and key not in ("method", "building_id", "students")
+            if key not in preferences and key not in ("method", "campus", "building_id", "students")
         }
         data.update(actor=self.request.user, building=values["building_id"], students=students)
         action = self.action
         if self.roster_notice or set(self.roster_values) != {str(student.pk) for student in students}:
             return self.form_invalid(form)
+        if self.destination_changed and action in ("confirm_reserve", "confirm_save"):
+            form.add_error(None, "The destination or schedule changed. Review the allocation again.")
+            return self.form_invalid(form)
         if action == "edit":
             return self.render_to_response(self.get_context_data(form=form))
-        if method == AllocationRequest.AllocationStrategy.AUTOMATIC and (self.has_bed_selection() or self.recommendation_token):
+        if method == AllocationRequest.AllocationStrategy.AUTOMATIC and not self.destination_changed and (
+            self.has_bed_selection() or self.recommendation_token
+        ):
             form.add_error(None, "Automatic allocation selects beds for you.")
             return self.form_invalid(form)
 
@@ -484,6 +549,7 @@ class AdministrativeAllocationView(AllocationPreparationView):
         visible = {str(student.pk) for student in candidate_page}
         post = self.request.POST
         kwargs.setdefault("review", self.review)
+        carries_selection = self.stage > 1 or self.saved_beds or self.recommendation_token or self.saved_room
         kwargs.update(
             current_step=self.stage,
             steps=[
@@ -502,15 +568,22 @@ class AdministrativeAllocationView(AllocationPreparationView):
             global_allocator=AllocationPolicy.is_global_admin(self.request.user),
             selected_recommendation=self.recommendation_token,
             saved_beds=self.saved_beds,
-            saved_room="" if self.action == "clear_beds" else post.get("selected_room", "")[:18],
-            inventory_floor=post.get("inventory_floor", "")[:8],
-            inventory_position=post.get("inventory_position", "")[:8],
+            saved_room=self.saved_room,
+            inventory_floor="" if self.destination_changed else post.get("inventory_floor", "")[:8],
+            inventory_position="" if self.destination_changed else post.get("inventory_position", "")[:8],
+            workspace_destination=signing.dumps(self.destination_context(), salt=self.destination_salt) if carries_selection else "",
         )
         return super().get_context_data(**kwargs)
 
+    @property
+    def saved_room(self):
+        if self.action == "clear_beds" or self.destination_changed:
+            return ""
+        return self.request.POST.get("selected_room", "")[:18]
+
     @cached_property
     def saved_beds(self):
-        if "choose_room" in self.request.POST or self.action == "clear_beds":
+        if "choose_room" in self.request.POST or self.action == "clear_beds" or self.destination_changed:
             return {}
         return {
             key: value[:36] for key, value in self.request.POST.items()
@@ -615,13 +688,13 @@ class AdministrativeAllocationView(AllocationPreparationView):
         )
         values = self.request.POST
         all_rooms = rooms
-        floor = values.get("inventory_floor", "")[:8]
-        room_position = values.get("inventory_position", "")[:8]
+        floor = "" if self.destination_changed else values.get("inventory_floor", "")[:8]
+        room_position = "" if self.destination_changed else values.get("inventory_position", "")[:8]
         for value, lookup in ((floor, "floor__floor_number"), (room_position, "position")):
             if value.isascii() and value.isdecimal():
                 rooms = rooms.filter(**{lookup: int(value)})
 
-        raw_id = "" if action == "clear_beds" else values.get("choose_room") or values.get("selected_room", "")
+        raw_id = "" if self.destination_changed else values.get("choose_room") or self.saved_room
         room = None
         if raw_id.isascii() and raw_id.isdecimal() and len(raw_id) <= 18:
             room = all_rooms.filter(pk=int(raw_id)).first()

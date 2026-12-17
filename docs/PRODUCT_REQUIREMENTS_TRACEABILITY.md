@@ -56,6 +56,7 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-032 | Keep canonical accommodation details child-first with a compact summary, configuration and glance panel | D9.6, contextual detail workspace and compact Bed | Verified | Canonical detail, empty state and summary regression | Authenticated Chrome desktop and responsive captures in D9.6 report | Owner visually approved D9.6. Screen-reader verification remains open |
 | CD-033 | Keep contextual inventory and related records within actor and parent scope | D9.6, scoped inventory, assignments, history and allocations | Verified by regression | Same-name scope isolation, bounded table queries, denied action and identity protection tests | Related sections and floor Map/Table evidence in D9.6 report | See D9.6 report for browser verification limits |
 | CD-034 | Distinguish physical capacity, effective configuration and bed commitments in canonical details | D9.6, physical capacity and state presentation | Verified by regression | Retired position, zero denominator, maintenance, restriction, inheritance and commitment tests | Bed state and restriction examples in D9.6 report | Owner review pending |
+| CD-035 | Select an authorized campus and building in student and staff forms and the allocation workspace | D11.1 | Implemented | Campus and scope validation, review invalidation and roster regression | Authenticated Chrome and native-path results in the acceptance report | [D11.1 evidence](UAT_D11_1_DEPENDENT_SELECTION_ACCEPTANCE.md) |
 
 ## D10 functional reconciliation
 

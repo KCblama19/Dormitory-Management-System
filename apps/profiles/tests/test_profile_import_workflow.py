@@ -730,7 +730,7 @@ class ProfileImportWorkflowTests(TestCase):
 
                 allocation_entry = allocation_url("allocation-new")
                 allocation_payload = {
-                    "building_id": self.building.pk, "method": "AUTOMATIC", "students": [student.pk],
+                    "campus": self.building.campus_id, "building_id": self.building.pk, "method": "AUTOMATIC", "students": [student.pk],
                     "expected_check_in": today, "check_in_deadline": today,
                     "grace_period_days": 2,
                 }

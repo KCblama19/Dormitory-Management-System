@@ -141,6 +141,28 @@ class StudentProvisioningViewTests(OnboardingJourneyMixin, TestCase):
         self.assertEqual(campus.building_placements.get().building, building)
         self.assertFalse(Assignment.objects.filter(student=student).exists())
 
+    def test_campus_building_mismatch_and_valid_selection_redisplay(self):
+        from apps.accommodations.models import Campus
+
+        building = make_hierarchy().building
+        other = Campus.objects.create(
+            university=building.campus.university, name="Fictional West", code="D11W",
+            country="LR", timezone="Africa/Monrovia",
+        )
+        payload = self.provisioning_data(
+            campus=other.pk, building=building.pk, placement_start_date="2025-10-01",
+            placement_reason="Initial housing authorization",
+        )
+        rejected = self.client.post(self.url, payload)
+        self.assertContains(rejected, "Select a building on the chosen campus.")
+        correction = self.client.post(self.url, {**payload, "campus": building.campus_id, "first_name": ""})
+        form = correction.context["form"]
+        self.assertTrue(form.has_error("first_name"))
+        self.assertFalse(form.has_error("building"))
+        self.assertEqual(form["campus"].value(), str(building.campus_id))
+        self.assertEqual(form["building"].value(), str(building.pk))
+        self.assertFalse(Student.objects.filter(student_id="0000000001").exists())
+
     def test_rejected_building_authorization_rolls_back_the_identity_and_campus(self):
         building = make_hierarchy().building
         Building.objects.filter(pk=building.pk).update(student_population=Building.StudentPopulation.CHINESE)

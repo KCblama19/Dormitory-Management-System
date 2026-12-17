@@ -14,6 +14,7 @@
     {% include "includes/workflow_progress.html" %}
 <form method="post" class="dms-panel dms-workflow-stage" data-allocation-workspace>
     {% csrf_token %}
+    {% if workspace_destination %}<input type="hidden" name="workspace_destination" value="{{ workspace_destination }}">{% endif %}
     {% if saved_room and not review.mapping_form %}
         {% if not review.choose_method or saved_beds %}<input type="hidden" name="selected_room" value="{{ saved_room }}">{% endif %}
     {% endif %}

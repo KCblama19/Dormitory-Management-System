@@ -11,6 +11,14 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | P13.5 Deployment and disaster recovery | Prepare the Linux deployment package and rehearse release, archive and restoration on isolated synthetic data. The immediate presentation path is local and on demand. | See the [acceptance report](P13_5_DEPLOYMENT_RECOVERY_ACCEPTANCE.md) for measured outcomes, remaining host checks and release boundaries. |
 | P13.6 Release acceptance | Reconcile the product and operational roadmap, verify an on-demand synthetic demonstration and issue separate release decisions. | Owner acceptance and host-specific institutional gates are tracked in the [release decision](RELEASE_READINESS_DECISION.md). See the [final evidence](P13_6_FINAL_ACCEPTANCE.md). |
 
+
+## Demonstration acceptance after P13.6
+
+| Checkpoint | Scope | Evidence |
+| --- | --- | --- |
+| UAT-D11.1 | Campus-dependent building selection in provisioning, institutional decisions, staff responsibility and administrative allocation | [D11.1 acceptance report](UAT_D11_1_DEPENDENT_SELECTION_ACCEPTANCE.md) |
+| UAT-D11.2 | Owner decision on any combined placement and allocation workflow | Read-only service and eligibility findings are in the D11.1 report. Implementation awaits a separate milestone. |
+
 ## D10 integrated stabilization
 
 D10 completed the local product and stabilization checkpoint. The corrected checkout passed 1,496 PostgreSQL tests and all 40 focused tests. The browser acceptance covered representative pages at six widths, exact reservation persistence and focused keyboard and axe replays. P13.2 remains open for spoken screen-reader verification, broader browser and zoom coverage, saved-password reproduction and the approved deployment asset path. Production release remains gated on Phase 13 evidence and owner review. [D10 acceptance report](UAT_D10_INTEGRATED_PRODUCT_ACCEPTANCE.md)

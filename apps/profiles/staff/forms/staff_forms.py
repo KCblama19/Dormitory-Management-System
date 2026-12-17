@@ -1,11 +1,14 @@
 from django import forms
+from apps.accommodations.location_forms import (
+    ScopedCampusChoiceField, bind_campus_building, campus_choices_for, validate_campus_building,
+)
 from apps.profiles.provisioning.forms import (
     InstitutionalProvisioningForm,
     ProvisioningGenderChoiceField,
 )
 
 from apps.accounts.models import User
-from apps.accommodations.models import Building
+from apps.accommodations.models import Building, Campus
 from apps.accommodations.presentation import building_label, hierarchy_choice_labels
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.staff.models.staff_models import Staff
@@ -195,16 +198,26 @@ class ConfirmedStaffRoleForm(StaffResponsibilityConfirmationForm):
 class ConfirmedStaffTransferForm(StaffResponsibilityConfirmationForm):
     """Validate a confirmed transfer to an available building."""
 
+    campus = ScopedCampusChoiceField(queryset=Campus.objects.none(), empty_label="Select a campus")
+
     building = StaffDirectoryBuildingChoiceField(
         label="Destination building",
         queryset=Building.objects.none(),
         empty_label="Select a destination building",
     )
 
-    def __init__(self, *args, buildings, **kwargs):
+    def __init__(self, *args, buildings, current_campus_id=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings
         hierarchy_choice_labels(self.fields["building"])
+        self.fields["campus"].queryset = campus_choices_for(buildings, include=current_campus_id)
+        self.initial.setdefault("campus", current_campus_id)
+        bind_campus_building(self)
+
+    def clean(self):
+        data = super().clean()
+        validate_campus_building(self, data)
+        return data
         
 class StaffLifecycleConfirmationForm(
     StaffResponsibilityConfirmationForm
@@ -265,6 +278,8 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
         ),
     )
 
+    campus = ScopedCampusChoiceField(queryset=Campus.objects.none(), empty_label="Select a campus")
+
     building = StaffDirectoryBuildingChoiceField(
         label="Assigned building",
         queryset=Building.objects.none(),
@@ -286,6 +301,7 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
         "middle_name",
         "gender",
         "email",
+        "campus",
         "building",
         "role",
     )
@@ -306,6 +322,9 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
         )
         hierarchy_choice_labels(self.fields["building"])
 
+        self.fields["campus"].queryset = campus_choices_for(self.fields["building"].queryset)
+        bind_campus_building(self)
+
         if not allow_manager_role:
             self.fields["role"].choices = [
                 (
@@ -317,3 +336,8 @@ class StaffProvisioningForm(InstitutionalProvisioningForm):
             self.fields["role"].help_text = (
                 "Only global administrators can appoint building managers."
             )
+
+    def clean(self):
+        data = super().clean()
+        validate_campus_building(self, data)
+        return data

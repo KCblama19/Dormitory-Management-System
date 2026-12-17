@@ -1,8 +1,10 @@
 """Student profile creation and self-service edits."""
 
 from django import forms
+from apps.accommodations.location_forms import bind_campus_building, validate_campus_building
 
 from apps.accommodations.models import Building, Campus
+from apps.accommodations.presentation import hierarchy_choice_labels
 from apps.profiles.provisioning.forms import InstitutionalProvisioningForm
 from apps.accounts.models import User
 from apps.core.forms import OperationForm, StyledFormMixin
@@ -210,11 +212,6 @@ class DeleteStudentIdentityForm(OperationForm):
         ),
     )  
     
-class ProvisioningBuildingChoiceField(forms.ModelChoiceField):
-    def label_from_instance(self, building):
-        return f"{building} — {building.campus.name} ({building.campus.code})"
-
-
 INITIAL_BUILDING_DESIGNATION_REASON = "Initial building designation"
 
 
@@ -255,7 +252,7 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         required=False,
         empty_label="No campus placement",
     )
-    building = ProvisioningBuildingChoiceField(
+    building = forms.ModelChoiceField(
         queryset=Building.objects.active().filter(campus__is_active=True, campus__university__is_active=True)
         .select_related("campus").order_by("campus__name", "name", "pk"),
         required=False,
@@ -303,6 +300,11 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
         "bio",
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        hierarchy_choice_labels(self.fields["building"])
+        bind_campus_building(self)
+
     def clean(self):
         data = super().clean()
         campus = data.get("campus")
@@ -315,8 +317,7 @@ class StudentProvisioningForm(InstitutionalProvisioningForm):
             self.add_error("placement_start_date", "Enter the placement start date.")
         if not campus and (building or start or reason):
             self.add_error("campus", "Select the campus for this placement.")
-        if campus and building and building.campus_id != campus.pk:
-            self.add_error("building", "Select a building on the chosen campus.")
+        validate_campus_building(self, data)
         if building and not reason:
             self.add_error("placement_reason", "Enter the reason for the building designation.")
         return data

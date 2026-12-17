@@ -12,8 +12,10 @@
     <input type="hidden" name="inventory_position" value="{{ inventory_position }}">
     <div class="dms-form-grid">
         {% if global_allocator or not selected_building %}
+            {% include "includes/form_field.html" with field=form.campus only %}
             {% include "includes/form_field.html" with field=form.building_id only %}
         {% else %}
+            {{ form.campus.as_hidden }}
             {{ form.building_id.as_hidden }}
             <div><strong>Building</strong><div>{{ selected_building.name }} · {{ selected_building.campus.name }} · {{ selected_building.code }}</div></div>
         {% endif %}
