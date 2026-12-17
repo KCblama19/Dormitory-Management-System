@@ -52,6 +52,8 @@ The headless browser session provided no usable screen-reader interaction and sp
 
 ## External assets and owner decision
 
+P13.2-A subsequently replaced the original CDN paths with the same pinned files served locally. The [asset delivery record](P13_2_A_SELF_HOSTED_ASSETS.md) covers hashes, licensing and offline-path Chrome verification. The CDN results below describe the earlier checkpoint.
+
 Direct Chrome requests to jsDelivr failed through the local proxy. Direct host HTTPS requests to the three pinned Bootstrap and Icons entry points and the WOFF2 font returned connection resets. This verifies a failure on the test network and leaves campus ingress delivery and real CDN CORS response headers open. The failure affects shell styling, mobile offcanvas and icon rendering when the browser has no usable cached assets.
 
 The test harness fetched the exact npm versions, Bootstrap 5.3.3 and Bootstrap Icons 1.11.3, and recomputed all three SHA-384 values. Each matched the repository's SRI attribute. Browser interception served the original URLs over simulated anonymous CORS. Chrome executed Bootstrap 5.3.3, loaded the Icons font and reported CampusDorm stylesheets. The mirror demonstrates execution, integrity and compatibility with an allowed cross-origin response.
