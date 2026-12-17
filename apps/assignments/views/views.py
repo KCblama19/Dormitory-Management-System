@@ -71,6 +71,7 @@ from apps.core.exceptions import (
 # APPLICATION POLICIES
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
+from apps.bookings.selectors import student_discovery_scope
 from apps.assignments.views.allocation_choices import AllocationChoicesMixin
 
 
@@ -710,13 +711,15 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         work_item = self.request.GET.get("work")
         self.work_item = work_item if not self.show_history and work_item in self.work_options else ""
         student_current = self.self_service and not self.show_history
+        active = (Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN)
 
         if not self.show_history:
-            assignments = assignments.filter(
-                status__in=(
-                    Assignment.Status.RESERVED,
-                    Assignment.Status.CHECKED_IN,
-                ),
+            assignments = assignments.filter(status__in=active)
+        elif self.self_service:
+            assignments = assignments.exclude(status__in=active).annotate(
+                completed_transfer=Exists(TransferRequest.objects.filter(
+                    source_assignment_id=OuterRef("pk"), status=TransferRequest.Status.COMPLETED,
+                )),
             )
 
         self.filters = AssignmentFilters(self.request.GET, actor=actor, history=self.show_history)
@@ -790,7 +793,11 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         context["work_options"] = self.work_options
         context["work_item"] = self.work_item
         context["work_title"] = self.work_options.get(self.work_item)
-        for assignment in context["assignments"]:
+        assignments = list(context["assignments"])
+        if self.self_service and not self.show_history and not assignments:
+            _, _, scope, has_future = student_discovery_scope(self.request.user.student)
+            context["can_discover"] = scope == "current" or has_future
+        for assignment in assignments:
             if assignment.status == Assignment.Status.RESERVED:
                 assignment.last_check_in_date = _last_check_in_date(assignment)
                 today = local_date(assignment)
@@ -801,6 +808,17 @@ class AssignmentListView(LoginRequiredMixin, ListView):
                     is_ordinary_reservation(assignment) and not assignment.awaiting_expiry
                     and not assignment.arrival_blocked
                     and AssignmentPolicy.can_check_in(self.request.user, assignment)
+                )
+            if self.self_service and not self.show_history:
+                assignment.student_actions = accommodation_entry_actions(
+                    self.request.user, assignment,
+                    has_open_transfer=bool(assignment.open_transfers),
+                    pending_checkout=next(iter(assignment.open_checkouts), None),
+                )
+                assignment.can_request_extension = (
+                    is_ordinary_reservation(assignment) and not assignment.awaiting_expiry
+                    and not assignment.open_extensions
+                    and AssignmentPolicy.can_request_extension(self.request.user, assignment)
                 )
             for transfer in getattr(assignment, "open_transfers", ()):
                 transfer.source_assignment = assignment

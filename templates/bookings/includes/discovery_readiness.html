@@ -1,0 +1,13 @@
+{% load i18n %}
+{% if scope == "campus" %}
+    <p>{% translate "You have no effective campus placement. Contact university housing to review your placement." %}</p>
+{% elif scope == "designation" %}
+    <p>{% translate "You have no effective building designation at your campus. Contact university housing to review your designation." %}</p>
+{% elif scope == "ineligible" %}
+    <p>{% translate "Your current admission or housing eligibility does not allow a booking. Review your profile for details." %}</p>
+{% elif scope == "building" %}
+    <p>{% translate "Your designated building is inactive or incompatible with your profile. Contact university housing to review your designation." %}</p>
+{% endif %}
+{% if has_future %}
+    <p>{% translate "A future building designation is recorded. Use a planned arrival date covered by that authorization to check booking options." %}</p>
+{% endif %}

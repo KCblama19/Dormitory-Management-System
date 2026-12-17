@@ -15,9 +15,10 @@ from django.urls import reverse
 from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView, FormView, ListView
 
-from apps.accommodations.inventory import bed_inventory, bed_state
+from apps.accommodations.inventory import bed_inventory, bed_state, countable_inventory, inventory_counts
 from apps.accommodations.models import Bed, Building
 from apps.assignments.models import AllocationRequest, Assignment
 from apps.assignments.services.allocation_service import _validate_dates, effective_grace_period
@@ -35,7 +36,10 @@ from apps.bookings.forms import (
     SoloBookingForm,
 )
 from apps.bookings.models import BookingHold, BookingParticipant, BookingPeriod, BookingRequest, RoommateGroup
-from apps.bookings.selectors import available_booking_beds, discover_rooms, discovery_buildings, open_periods
+from apps.bookings.selectors import (
+    available_booking_beds, current_inventory_rooms, discover_rooms, discovery_buildings,
+    open_periods, student_discovery_scope, with_current_inventory_counts,
+)
 from apps.bookings.services.booking_period_service import create_booking_period, update_booking_period
 from apps.bookings.services.booking_service import BookingService
 from apps.bookings.services.roommate_group_service import save_roommate_group
@@ -212,7 +216,7 @@ class StudentBookingDetailView(StudentBookingMixin, BookingTicketMixin, DetailVi
 
 class BookingDiscoveryForm(StyledFormMixin, forms.Form):
     planned_check_in = forms.DateField(
-        label="Planned check-in", widget=forms.DateInput(attrs={"type": "date"}),
+        label=_("Planned check-in"), widget=forms.DateInput(attrs={"type": "date"}),
     )
     building = forms.CharField(label="Building name", max_length=100, required=False)
 
@@ -232,12 +236,81 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
     is_group = False
 
     @cached_property
+    def browse_current(self):
+        return (
+            self.request.method == "GET" and not self.is_group
+            and not self.request.GET.get("planned_check_in")
+        )
+
+    def get(self, request, *args, **kwargs):
+        if not self.browse_current:
+            return super().get(request, *args, **kwargs)
+
+        student = request.user.student
+        campus, building, scope, has_future = student_discovery_scope(student)
+        context = {
+            "campus": campus, "building": building, "scope": scope, "has_future": has_future,
+            "readiness_url": reverse("profiles:student-detail", args=[student.pk]) + "#profile-readiness",
+            "arrival": BookingDiscoveryForm(auto_id="search_%s")["planned_check_in"],
+        }
+        if self.building_id and (scope != "current" or self.building_id != str(building.pk)):
+            raise Http404
+        if scope == "current":
+            rooms = current_inventory_rooms(student, building)
+            room_ids = rooms.order_by().values("pk")
+            floors = building.floors.filter(rooms__in=room_ids).distinct().order_by("floor_number", "pk")
+            floor = request.GET.get("floor", "")
+            if floor:
+                try:
+                    selected_floor = get_object_or_404(floors, pk=floor)
+                except (ValueError, OverflowError, ValidationError) as exc:
+                    raise Http404 from exc
+            else:
+                selected_floor = None
+            if "room_id" in request.GET:
+                try:
+                    room = get_object_or_404(
+                        rooms.select_related("floor", "floor__building"), pk=request.GET["room_id"],
+                        **({"floor": selected_floor} if selected_floor else {}),
+                    )
+                except (ValueError, OverflowError, ValidationError) as exc:
+                    raise Http404 from exc
+                context.update(
+                    room=room,
+                    room_beds=[(bed, bed_state(bed)) for bed in bed_inventory(
+                        room.beds.exclude(status=Bed.Status.RETIRED),
+                    ).order_by("position")],
+                )
+            else:
+                filtered_rooms = rooms.filter(floor=selected_floor) if selected_floor else rooms
+                context["page_obj"] = Paginator(
+                    with_current_inventory_counts(filtered_rooms), 20,
+                ).get_page(request.GET.get("page"))
+
+            periods = BookingPeriod.objects.filter(building=building)
+            open_booking_periods = periods.filter(opens_at__lte=self.now, closes_at__gt=self.now)
+            context.update(
+                floors=floors, selected_floor=selected_floor, room_count=rooms.count(),
+                inventory=countable_inventory(Bed.objects.filter(room_id__in=room_ids)).aggregate(
+                    **inventory_counts(),
+                ),
+                open_booking_periods=list(open_booking_periods.order_by("closes_at", "pk")[:5]),
+                upcoming_period=periods.filter(opens_at__gt=self.now).order_by("opens_at", "pk").first(),
+                closed_period=periods.filter(closes_at__lte=self.now).order_by("-closes_at", "-pk").first(),
+            )
+        elif "room_id" in request.GET or "floor" in request.GET:
+            raise Http404
+        return self.render_to_response(context)
+
+    @cached_property
     def browse(self):
         return self.request.method == "GET" and (
             self.request.GET.get("stage") == "discover" or (not self.is_group and not self.request.GET)
         )
 
     def get_template_names(self):
+        if self.browse_current:
+            return ["bookings/student/current_inventory.html"]
         if self.browse:
             return ["bookings/student/discovery.html"]
         return super().get_template_names()

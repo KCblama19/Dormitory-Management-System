@@ -31,7 +31,7 @@
         </div>
         {% if primary_action %}
             <div class="dms-page-actions">
-                <a class="btn btn-primary" href="{{ primary_action.1 }}"><i class="bi {{ primary_action.2 }} me-1" aria-hidden="true"></i> {{ primary_action.0 }}</a>
+                <a class="btn {% if dashboard_role == 'Student' %}btn-dark{% else %}btn-primary{% endif %}" href="{{ primary_action.1 }}"><i class="bi {{ primary_action.2 }} me-1" aria-hidden="true"></i> {{ primary_action.0 }}</a>
             </div>
         {% endif %}
     </header>

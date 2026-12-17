@@ -1,10 +1,10 @@
-{% load workspace_tags %}
+{% load i18n workspace_tags %}
 <div class="dms-dashboard-split mb-3">
     <div class="dms-dashboard-stack">
         <section class="dms-panel" aria-labelledby="placement-heading">
             <div class="dms-panel-body">
                 <div class="dms-dashboard-card-heading">
-                    <h2 id="placement-heading" class="dms-page-eyebrow mb-0">Current accommodation</h2>
+                    <h2 id="placement-heading" class="dms-page-eyebrow mb-0">{% translate "Accommodation overview" %}</h2>
                     <i class="bi bi-house-door text-muted" aria-hidden="true"></i>
                 </div>
                 {% if placements %}
@@ -32,14 +32,23 @@
                                         {% if placement.expected_check_out %} · Expected checkout {{ placement.expected_check_out|date:"j M Y" }}{% endif %}
                                     </p>
                                     {% if placement.review_status == "PENDING" %}<p class="small mb-0">Housing eligibility review pending</p>{% endif %}
+                                    {% if placement.status == "RESERVED" %}
+                                        {% include "assignments/includes/slip_link.html" with assignment=placement only %}
+                                    {% endif %}
                                 </li>
                             {% endwith %}
                         {% endfor %}
                     </ul>
                 {% else %}
-                    <h3 class="dms-dashboard-state">No active accommodation</h3>
+                    <h3 class="dms-dashboard-state">
+                        {% if current_booking %}{{ current_booking.get_status_display }}
+                        {% elif past_stay_count %}{% translate "Previous stay completed" %}
+                        {% else %}{% translate "No current accommodation" %}{% endif %}
+                    </h3>
+                    {% if scope == "current" %}
+                        <p class="mb-1">{{ academic_campus.name }} · {{ building.name }}</p>
+                    {% endif %}
                     {% if current_booking %}
-                        <p class="text-muted mb-1">{{ current_booking.get_status_display }}</p>
                         <p class="small text-muted mb-0">
                             {% if current_booking.expires_at <= snapshot_at %}
                                 Deadline passed · closure pending
@@ -53,48 +62,79 @@
                         <p class="text-muted mb-1">You have no current bed reservation or stay.</p>
                         {% if invitation_count %}
                             <p class="small text-muted mb-0">Review your roommate invitations to take the next step.</p>
-                        {% elif profile_can_search %}
-                            <p class="small text-muted mb-0">Search for rooms using your planned arrival date.</p>
+                        {% elif scope == "current" %}
+                            <p class="small text-muted mb-0">{% translate "Browse your authorized accommodation. Choose a planned arrival date when you are ready to check booking availability." %}</p>
                         {% endif %}
                     {% endif %}
                 {% endif %}
             </div>
         </section>
 
-        <div class="dms-kpis dms-dashboard-four mb-0" aria-label="Your housing summary">
-            {% include "includes/metric.html" with label="Booking" value=booking_value detail="Current request" icon="bi-calendar-event" only %}
-            {% include "includes/metric.html" with label="Invitations" value=invitation_count detail="Awaiting your reply" icon="bi-envelope" tone="warning" only %}
-            {% include "includes/metric.html" with label="Transfers" value=transfer_count detail="Open requests" icon="bi-arrow-left-right" tone="info" only %}
-            {% include "includes/metric.html" with label="History" value=past_stay_count detail="Past stays" icon="bi-house-door" tone="neutral" only %}
-        </div>
+        {% if applications or invitations %}
+            <div class="dms-dashboard-pair">
+                {% if applications %}
+                    {% translate "My applications" as heading %}
+                    {% include "accounts/dashboard/student_bookings.html" with heading=heading section="applications" bookings=applications snapshot_at=snapshot_at only %}
+                {% endif %}
+                {% if invitations %}
+                    {% translate "Roommate invitations" as heading %}
+                    {% include "accounts/dashboard/student_bookings.html" with heading=heading section="invitations" bookings=invitations snapshot_at=snapshot_at only %}
+                {% endif %}
+            </div>
+        {% endif %}
     </div>
 
-    <section class="dms-panel" aria-labelledby="student-links-heading">
-        <div class="dms-panel-body">
-            <h2 id="student-links-heading" class="dms-panel-title mb-2">Your next steps</h2>
-            {% if not academic_campus %}
-                <p class="text-muted mb-2">Your profile has no current academic campus placement.</p>
-            {% elif not profile_can_search %}
-                <p class="text-muted mb-2">Check your profile before searching for accommodation.</p>
-            {% endif %}
-            {% if invitation_count %}
-                <p class="text-muted mb-2">{{ invitation_count }} invitation{{ invitation_count|pluralize }} awaiting your reply. <a href="#invitations-heading">View invitations</a></p>
-            {% endif %}
-            <ul class="dms-dashboard-links list-unstyled mb-0">
-                {% if primary_action.1 != readiness_url %}
-                    <li><a href="{{ readiness_url }}">{% if profile_ready %}View profile{% else %}Check profile readiness{% endif %}</a></li>
+    <div class="dms-dashboard-stack">
+        {% if not placements and scope != "current" or transfer_count or checkout_count or invitation_count %}
+            <section class="dms-panel" aria-labelledby="student-next">
+                <div class="dms-panel-body">
+                    <h2 id="student-next" class="dms-panel-title mb-2">{% translate "Needs attention" %}</h2>
+                    {% if not placements and scope != "current" %}
+                        {% include "bookings/includes/discovery_readiness.html" %}
+                        <a href="{{ readiness_url }}">{% translate "Review profile readiness" %}</a>
+                        {% if has_future and primary_action.1 != find_url %}
+                            <a class="ms-2" href="{{ find_url }}">{% translate "Check planned arrival" %}</a>
+                        {% endif %}
+                    {% endif %}
+                    <div class="d-flex gap-2 flex-wrap">
+                        {% if invitation_count %}
+                            <a class="btn btn-sm btn-outline-secondary" href="{% url 'bookings:student_booking_list' %}?section=invitations">
+                                {% blocktranslate count count=invitation_count %}{{ count }} invitation awaiting reply{% plural %}{{ count }} invitations awaiting reply{% endblocktranslate %}
+                            </a>
+                        {% endif %}
+                        {% if transfer_count or checkout_count %}
+                            <a class="btn btn-sm btn-outline-secondary" href="{{ assignment_url }}">
+                                {% blocktranslate with transfers=transfer_count checkouts=checkout_count %}Transfer requests ({{ transfers }}) · Checkout requests ({{ checkouts }}){% endblocktranslate %}
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </section>
+        {% endif %}
+        <section class="dms-panel" aria-labelledby="student-notifications">
+            <div class="dms-panel-body">
+                <h2 id="student-notifications" class="dms-panel-title mb-2">{% translate "Notifications" %}</h2>
+                <a href="{% url 'notifications:feed' %}">
+                    {% blocktranslate with count=notification_preview.unread %}View notifications ({{ count }} unread){% endblocktranslate %}
+                </a>
+                {% if notification_preview.recent %}
+                    <ul class="list-group list-group-flush mt-2">
+                        {% for item in notification_preview.recent %}
+                            <li class="list-group-item px-0">{% include "notifications/item.html" %}</li>
+                        {% endfor %}
+                    </ul>
                 {% endif %}
-                {% if primary_action.1 != find_url %}<li><a href="{{ find_url }}">Find a room</a></li>{% endif %}
-                {% if primary_action.1 != assignment_url %}<li><a href="{{ assignment_url }}">My accommodation</a></li>{% endif %}
-                <li><a href="{{ assignment_history_url }}">Accommodation history</a></li>
-                <li><a href="{% url 'bookings:student_roommate_group_list' %}">Roommate groups you organize ({{ roommate_group_count }})</a></li>
-                <li><a href="{% url 'bookings:student_booking_list' %}?section=history">Booking history</a></li>
-            </ul>
-        </div>
-    </section>
-</div>
-
-<div class="dms-dashboard-pair mb-3">
-    {% include "accounts/dashboard/student_bookings.html" with heading="My applications" section="applications" bookings=applications snapshot_at=snapshot_at only %}
-    {% include "accounts/dashboard/student_bookings.html" with heading="Roommate invitations" section="invitations" bookings=invitations snapshot_at=snapshot_at only %}
+            </div>
+        </section>
+        {% if past_stay_count or roommate_group_count %}
+            <div class="d-flex gap-2 flex-wrap">
+                {% if past_stay_count %}
+                    <a class="btn btn-outline-secondary btn-sm" href="{{ assignment_history_url }}">{% translate "Accommodation history" %}</a>
+                {% endif %}
+                {% if roommate_group_count %}
+                    <a class="btn btn-outline-secondary btn-sm" href="{% url 'bookings:student_roommate_group_list' %}">{% translate "Manage roommate groups" %}</a>
+                {% endif %}
+            </div>
+        {% endif %}
+    </div>
 </div>

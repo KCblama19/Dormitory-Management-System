@@ -63,6 +63,8 @@ The CampusDorm Design Spec summarizes the original owner feedback. This matrix t
 | CD-039 | Review operational housing and import reports with authorized filters and export matching results | D11.5 | Implemented | Inventory, workflows, scope, calendar boundaries, pagination and CSV coverage | See acceptance report | [D11.5 evidence](UAT_D11_5_REPORTS_AND_EXPORTS_ACCEPTANCE.md) |
 | CD-040 | Review and complete authorized arrivals and departures, individually or by explicitly selected batch | D11.6 | Implemented | Scope, campus dates, exact mappings, transfer boundary, contention and atomic rollback | See acceptance report | [D11.6 evidence](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
 | CD-041 | Print scoped individual reservation slips from finalized housing assignments | D11.6 | Implemented | Individual ownership, scope, lifecycle status and isolation between printed slips | See acceptance report | [D11.6 evidence](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
+| CD-042 | Browse the current compatible designated building before choosing an arrival date | D11.7 | Implemented | Current and dated authorization, inventory state, future and closed periods, scoped links and bounded directory reads | See acceptance report | [D11.7 evidence](UAT_D11_7_STUDENT_ACCOMMODATION_EXPERIENCE_ACCEPTANCE.md) |
+| CD-043 | Present the student's booking, arrival, current accommodation and historical outcomes in context | D11.7 | Implemented | Booking consent and terminal outcomes, assignment lifecycle, own-slip access and notification scope | See acceptance report | [D11.7 evidence](UAT_D11_7_STUDENT_ACCOMMODATION_EXPERIENCE_ACCEPTANCE.md) |
 
 ## D10 functional reconciliation
 

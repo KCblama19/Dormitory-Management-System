@@ -10,6 +10,7 @@ from django.db import connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -432,8 +433,15 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         reservation = Assignment.objects.get(student=self.organizer)
         self.assertContains(detail, reverse("assignments:assignment-detail", args=[reservation.pk]))
         self.assertContains(detail, "My accommodation")
+        self.assertContains(detail, "Awaiting physical check-in.")
+        self.assertNotContains(detail, "Physical check-in recorded")
+        slip = reverse("assignments:assignment-slip", args=[reservation.pk])
+        self.assertContains(detail, slip)
+        self.assertEqual(self.client.get(slip).status_code, 200)
         self.assertNotContains(detail, "Withdraw booking")
         self.assertContains(self.client.get(self.student_url("list"), {"section": "history"}), self.room.full_code)
+        self.client.force_login(self.competitor.user)
+        self.assertEqual(self.client.get(slip).status_code, 404)
 
     def test_solo_review_preserves_exact_choice_and_rejects_changes(self):
         url = self.student_url("create")
@@ -556,7 +564,7 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
             default_bed_configuration=self.building.default_bed_configuration,
         )
         url = self.student_url("create")
-        self.assertContains(self.client.get(url), "Start with your check-in date")
+        self.assertContains(self.client.get(url), "A future building designation is recorded")
         params = {"planned_check_in": self.day.isoformat(), "building": self.building.name}
         browse = self.client.get(url, {**params, "stage": "discover"})
         self.assertContains(browse, "43 available")
@@ -1099,6 +1107,98 @@ class BookingWorkflowTests(BookingFixtures, TestCase):
         self.assertFalse(self.holds(ineligible).exists())
         self.assertFalse(Assignment.objects.exists())
         self.assertFalse(AllocationRequest.objects.exists())
+
+
+class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.set_up_booking_data()
+
+    def test_current_inventory_is_read_only_and_separate_from_closed_or_upcoming_periods(self):
+        self.client.force_login(self.competitor.user)
+        url = self.student_url("create")
+        initial = self.client.get(url)
+        self.assertContains(initial, self.building.name)
+        self.assertContains(initial, self.room.full_code)
+        self.assertEqual(initial.context["inventory"]["physical"], 2)
+        self.assertEqual(initial.context["inventory"]["uncommitted"], 2)
+        booking = self.submit()
+        room = self.client.get(url, {"room_id": self.room.pk})
+        self.assertContains(room, "Held")
+        self.assertContains(room, "Uncommitted")
+        self.assertNotContains(room, self.organizer.full_name)
+        now = timezone.now()
+        BookingPeriod.objects.filter(pk=self.period.pk).update(
+            opens_at=now - timedelta(days=2), closes_at=now - timedelta(days=1),
+        )
+        BookingPeriod.objects.create(
+            building=self.building, name="Next intake",
+            opens_at=now + timedelta(days=1), closes_at=now + timedelta(days=2),
+        )
+        closed = self.client.get(url, {"floor": self.floor.pk})
+        self.assertContains(closed, "No booking period is currently open.")
+        self.assertContains(closed, "Next intake")
+        self.assertEqual(closed.context["inventory"]["uncommitted"], 1)
+        dated = self.client.get(url, {"planned_check_in": self.day.isoformat()})
+        self.assertEqual(dated.context["room_cards"], [])
+        self.assertEqual(BookingRequest.objects.count(), 1)
+        self.assertEqual(self.holds(booking).count(), 1)
+        self.assertFalse(Assignment.objects.exists())
+
+    def test_future_and_missing_authorization_and_forged_inventory_ids(self):
+        url = self.student_url("create")
+        self.client.force_login(self.organizer.user)
+        future = self.client.get(url)
+        self.assertContains(future, "You have no effective campus placement.")
+        self.assertContains(future, "A future building designation is recorded")
+        self.assertNotContains(future, self.room.full_code)
+        self.assertEqual(self.client.get(url, {"room_id": self.room.pk}).status_code, 404)
+        self.assertContains(self.client.get(url, self.data()), "Choose beds")
+        self.client.force_login(self.competitor.user)
+        self.assertEqual(self.client.get(url, {"building_id": self.building.pk + 1}).status_code, 404)
+        self.assertEqual(self.client.get(url, {"floor": "foreign"}).status_code, 404)
+        self.competitor.campus_assignments.get().building_placements.all().delete()
+        missing = self.client.get(url)
+        self.assertContains(missing, "You have no effective building designation")
+        self.assertNotContains(missing, self.room.full_code)
+        stale = self.client.get(url, {"planned_check_in": self.day.isoformat(), "room_id": self.room.pk})
+        self.assertIsNone(stale.context["selected_room"])
+
+    def test_room_directory_query_count_does_not_grow_with_rows(self):
+        self.client.force_login(self.competitor.user)
+        url = self.student_url("create")
+        with CaptureQueriesContext(connection) as baseline:
+            response = self.client.get(url)
+        self.assertEqual(response.context["page_obj"].paginator.count, 1)
+        Floor.objects.filter(pk=self.floor.pk).update(max_rooms_per_floor=6)
+        for _ in range(4):
+            RoomService.create_room(actor=self.admin, floor=self.floor)
+        with CaptureQueriesContext(connection) as populated:
+            response = self.client.get(url)
+        self.assertEqual(response.context["page_obj"].paginator.count, 5)
+        self.assertEqual(len(baseline), len(populated))
+
+    def test_group_progress_and_terminal_outcome_follow_persisted_records(self):
+        booking = self.submit(group=True)
+        self.client.force_login(self.invitee.user)
+        url = self.student_url("detail", booking)
+        invitation = self.client.get(url)
+        self.assertContains(invitation, "Your response is required")
+        self.assertContains(invitation, "Awaiting student confirmation")
+        self.assertNotContains(invitation, "Physical check-in recorded")
+        self.accept(booking)
+        self.assertContains(self.client.get(url), "Pending administrative review")
+        self.client.force_login(self.competitor.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        solo = self.submit(student=self.competitor, room=RoomService.create_room(
+            actor=self.admin, floor=self.floor,
+        ))
+        BookingService.reject_solo(actor=self.manager, booking_id=solo.pk, reason="Review reason")
+        terminal = self.client.get(self.student_url("detail", solo))
+        self.assertContains(terminal, "Rejected")
+        self.assertContains(terminal, "Review reason")
+        self.assertNotContains(terminal, "Physical check-in recorded")
+        self.assertNotContains(terminal, "Participants")
 
 
 class BookingContentionTests(BookingFixtures, TransactionTestCase):

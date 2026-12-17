@@ -1,4 +1,4 @@
-{% load tz %}
+{% load i18n tz %}
 <div class="v8-residences">
     {% for assignment in assignments %}
         {% with campus=assignment.bed.room.floor.building.campus %}
@@ -11,18 +11,27 @@
                         </h2>
                         {% include "assignments/includes/status.html" with record=assignment only %}
                     </div>
-                    {% include "assignments/includes/location.html" with bed=assignment.bed structured=True only %}
+                    {% include "assignments/includes/location.html" with bed=assignment.bed only %}
+                    <p class="small text-muted text-break mb-0">{% translate "Assignment reference" %} {{ assignment.pk }}</p>
                     <dl class="dms-form-grid v8-ticket-facts">
                         {% if assignment.status == 'RESERVED' %}
                             {% include "assignments/includes/arrival_facts.html" with last_check_in_date=assignment.last_check_in_date %}
                         {% else %}
                             {% include "includes/detail_field.html" with label="Checked in" value=assignment.actual_check_in|timezone:campus.timezone only %}
-                            {% include "includes/detail_field.html" with label="Expected checkout" value=assignment.expected_check_out only %}
+                        {% endif %}
+                        {% if assignment.expected_check_out %}
+                            {% translate "Expected departure" as departure_label %}
+                            {% include "includes/detail_field.html" with label=departure_label value=assignment.expected_check_out only %}
                         {% endif %}
                     </dl>
                     {% include "assignments/includes/arrival_state.html" with awaiting_expiry=assignment.awaiting_expiry overdue=assignment.overdue arrival_blocked=assignment.arrival_blocked only %}
-                    <a class="btn btn-primary align-self-start" data-record-drawer="housing" href="{{ detail_url }}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">{% if assignment.status == 'RESERVED' %}View reservation{% else %}View stay and actions{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-                    <div>{% include "assignments/includes/slip_link.html" with assignment=assignment only %}</div>
+                    <a class="btn btn-dark align-self-start" data-record-drawer="housing" href="{{ detail_url }}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">{% if assignment.status == 'RESERVED' %}{% translate "View reservation" %}{% else %}{% translate "View stay details" %}{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                    <div class="d-flex flex-wrap gap-2">
+                        {% if assignment.status == 'RESERVED' %}{% include "assignments/includes/slip_link.html" with assignment=assignment only %}{% endif %}
+                        {% if assignment.can_request_extension %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:extension-request' assignment.pk %}">{% translate "Request deadline extension" %}</a>{% endif %}
+                        {% if assignment.student_actions.request_checkout %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:checkout-request' assignment.pk %}">{% translate "Request checkout" %}</a>{% endif %}
+                        {% if assignment.student_actions.request_transfer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}">{% translate "Request transfer" %}</a>{% endif %}
+                    </div>
                 </section>
                 {% if assignment.open_extensions or assignment.open_checkouts or assignment.open_transfers %}
                     <aside class="dms-panel v8-rail" aria-label="Open housing requests">
@@ -55,7 +64,7 @@
             {% else %}
                 <p class="text-muted">You have no current bed reservation or occupied stay.</p>
                 <div class="d-flex gap-2 flex-wrap">
-                    <a class="btn btn-primary" href="{% url 'bookings:student_booking_create' %}"><i class="bi bi-compass" aria-hidden="true"></i> Find accommodation</a>
+                    {% if can_discover %}<a class="btn btn-dark" href="{% url 'bookings:student_booking_create' %}"><i class="bi bi-compass" aria-hidden="true"></i> {% translate "Find accommodation" %}</a>{% endif %}
                     <a class="btn btn-outline-secondary" href="{% url 'bookings:student_booking_list' %}">My bookings</a>
                 </div>
             {% endif %}

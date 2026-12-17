@@ -1,0 +1,103 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n workspace_tags %}
+{% block title %}{% translate "Find accommodation" %}{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "bookings:student_booking_list" as list_url %}
+    {% translate "Bookings" as parent_label %}
+    {% translate "Find accommodation" as current_label %}
+    {% include "includes/breadcrumbs.html" with parent_label=parent_label parent_url=list_url current_label=current_label only %}
+{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <h1 class="dms-page-title">{% translate "Find accommodation" %}</h1>
+    {% if scope == "current" or has_future %}
+        <a class="btn btn-outline-secondary" href="{% url 'bookings:student_group_booking_create' %}?stage=select">{% translate "Book with roommates" %}</a>
+    {% endif %}
+</header>
+{% if scope == "current" %}
+<section class="dms-panel dms-form-section mb-3" aria-labelledby="inventory-heading">
+    <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+        <div>
+            <p class="text-muted mb-1">{{ campus.name }}</p>
+            <h2 id="inventory-heading" class="h5 mb-0">{{ building.name }} · {{ building.building_number }}</h2>
+        </div>
+        <span class="dms-status" data-tone="success">{% translate "Operational" %}</span>
+    </div>
+    <p class="small mb-0">{{ building.get_student_population_display }} · {{ building.get_gender_policy_display }}</p>
+    <dl class="d-flex flex-wrap column-gap-4 row-gap-2 mb-0">
+        <div><dt class="small text-muted">{% translate "Compatible rooms" %}</dt><dd class="fw-semibold mb-0">{{ room_count }}</dd></div>
+        <div><dt class="small text-muted">{% translate "Physical beds" %}</dt><dd class="fw-semibold mb-0">{{ inventory.physical }}</dd></div>
+        <div><dt class="small text-muted">{% translate "Currently uncommitted" %}</dt><dd class="fw-semibold mb-0">{{ inventory.uncommitted }}</dd></div>
+    </dl>
+    <p class="text-muted mb-0">{% translate "Inventory reflects current bed conditions and commitments. A dated search checks placement, room compatibility, and booking periods. Final eligibility and capacity are checked when you submit." %}</p>
+    <div>
+        {% for period in open_booking_periods %}
+            <p class="mb-0">{{ period.name }} · {% translate "Open until" %} {% format_campus_arrival period.closes_at campus %}</p>
+        {% empty %}
+            <p class="mb-0">{% translate "No booking period is currently open." %}</p>
+            {% if closed_period %}<p class="mb-0">{{ closed_period.name }} · {% translate "Closed" %} {% format_campus_arrival closed_period.closes_at campus %}</p>{% endif %}
+        {% endfor %}
+        {% if upcoming_period %}<p class="mb-0">{{ upcoming_period.name }} · {% translate "Opens" %} {% format_campus_arrival upcoming_period.opens_at campus %}</p>{% endif %}
+    </div>
+</section>
+{% else %}
+<section class="dms-panel dms-form-section mb-3">
+    {% if campus %}<h2 class="h5">{{ campus.name }}</h2>{% endif %}
+    {% include "bookings/includes/discovery_readiness.html" %}
+    <a href="{{ readiness_url }}">{% translate "Review profile readiness" %}</a>
+</section>
+{% endif %}
+{% if scope == "current" or has_future %}
+<form method="get" class="dms-panel dms-form-section mb-3">
+    <div class="d-flex flex-wrap align-items-end gap-2">
+        {% include "includes/form_field.html" with field=arrival only %}
+        {% if room %}<input type="hidden" name="room_id" value="{{ room.pk }}">{% endif %}
+        <button type="submit" name="stage" value="select" class="btn btn-dark">{% translate "Check booking availability" %}</button>
+    </div>
+</form>
+{% endif %}
+{% if room %}
+<section class="dms-panel dms-form-section" aria-labelledby="room-inventory">
+    <h2 id="room-inventory" class="h5">{{ room.full_code }} · {% translate "Floor" %} {{ room.floor.floor_number }}</h2>
+    <ul class="dms-inventory-beds list-unstyled mb-0">
+        {% for bed, state in room_beds %}
+            <li class="dms-inventory-bed dms-status" data-tone="{{ state.1 }}">
+                <i class="bi {{ state.2 }}" aria-hidden="true"></i>
+                <strong>{% translate "Bed" %} {{ bed.position }}</strong>
+                <span>{% translate state.0 %}</span>
+            </li>
+        {% empty %}
+            <li class="list-group-item">{% translate "No physical beds are recorded for this room." %}</li>
+        {% endfor %}
+    </ul>
+    <div><a class="btn btn-outline-secondary" href="?floor={{ room.floor_id }}">{% translate "Back to rooms" %}</a></div>
+</section>
+{% elif scope == "current" %}
+<section class="dms-panel dms-form-section" aria-labelledby="inventory-rooms">
+    <h2 id="inventory-rooms" class="h5">{% translate "Rooms" %}</h2>
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+            <label for="inventory-floor" class="form-label">{% translate "Floor" %}</label>
+            <select id="inventory-floor" class="form-select" name="floor">
+                <option value="">{% translate "All floors" %}</option>
+                {% for floor in floors %}
+                    <option value="{{ floor.pk }}"{% if floor.pk == selected_floor.pk %} selected{% endif %}>{{ floor.floor_number }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">{% translate "Filter rooms" %}</button>
+    </form>
+    <ul class="list-group list-group-flush">
+        {% for item in page_obj %}
+            <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <a href="?room_id={{ item.pk }}">{{ item.full_code }} · {% translate "Floor" %} {{ item.floor.floor_number }}</a>
+                <span class="small text-muted">{% blocktranslate with physical=item.physical_bed_count uncommitted=item.uncommitted_beds %}{{ physical }} physical beds · {{ uncommitted }} uncommitted{% endblocktranslate %}</span>
+            </li>
+        {% empty %}
+            <li class="list-group-item">{% translate "No compatible rooms are recorded for this selection." %}</li>
+        {% endfor %}
+    </ul>
+    {% include "includes/pagination.html" %}
+</section>
+{% endif %}
+{% endblock %}
