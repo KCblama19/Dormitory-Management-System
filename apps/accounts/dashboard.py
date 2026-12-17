@@ -5,7 +5,7 @@ from django.db.models.functions import Cast, Lower, Now
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accommodations.inventory import bed_inventory
+from apps.accommodations.inventory import countable_inventory, inventory_counts, occupancy_counts
 from apps.accommodations.models import Bed, Building, Campus
 from apps.assignments.models import AllocationRequest, Assignment, TransferRequest
 from apps.assignments.selectors import (
@@ -154,16 +154,9 @@ def student_context(actor, student):
     }
 
 
-def occupancy_counts():
-    return {
-        "physical": Count("pk", filter=~Q(status=Bed.Status.RETIRED)),
-        "occupied": Count("pk", filter=Q(is_occupied=True)),
-    }
-
-
 def occupancy_comparison(beds, scope_path):
     """Group occupancy using the same bed-row counts as the headline metric."""
-    return bed_inventory(beds).alias(is_occupied=F("occupied")).annotate(
+    return countable_inventory(beds).annotate(
         scope_id=F(f"{scope_path}__pk"), scope_name=F(f"{scope_path}__name"),
     ).values("scope_id", "scope_name").annotate(
         **occupancy_counts(),
@@ -172,19 +165,11 @@ def occupancy_comparison(beds, scope_path):
 
 def bed_metrics(beds):
     """Count from bed rows so multiple historical records cannot inflate totals."""
-    inventory = bed_inventory(beds).alias(
-        is_occupied=F("occupied"), is_reserved=F("reserved"), is_held=F("held"),
-    )
-    return inventory.aggregate(
-        **occupancy_counts(),
-        reserved=Count("pk", filter=Q(is_reserved=True)),
-        held=Count("pk", filter=Q(is_held=True)),
-        uncommitted=Count("pk", filter=Q(
-            operational=True, is_occupied=False, is_reserved=False, is_held=False,
-        )),
+    counts = inventory_counts()
+    return countable_inventory(beds).aggregate(
+        **{key: counts[key] for key in ("physical", "occupied", "reserved", "held", "uncommitted", "retired")},
         maintenance=Count("pk", filter=Q(status=Bed.Status.MAINTENANCE)),
         out_of_service=Count("pk", filter=Q(status=Bed.Status.OUT_OF_SERVICE)),
-        retired=Count("pk", filter=Q(status=Bed.Status.RETIRED)),
         unavailable_positions=Count(
             "pk", filter=Q(status=Bed.Status.AVAILABLE, operational=False),
         ),

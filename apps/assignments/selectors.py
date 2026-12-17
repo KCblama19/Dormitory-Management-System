@@ -13,22 +13,31 @@ from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.core.policies.transfer_policy import TransferPolicy
 
 
-def operational_bed_positions(beds):
-    """Filter physically available beds to usable hierarchy and configured positions."""
-    return beds.filter(
+def operational_bed_conditions():
+    return Q(
         status=Bed.Status.AVAILABLE,
         room__floor__status=Floor.FloorStatus.ACTIVE,
         room__floor__is_restricted=False,
         room__floor__building__is_active=True,
         room__floor__building__campus__is_active=True,
         room__floor__building__campus__university__is_active=True,
-    ).alias(
+        position__lte=F("configured_capacity"),
+    )
+
+
+def with_configured_bed_capacity(beds):
+    return beds.alias(
         configured_capacity=Coalesce(
             "room__bed_configuration_override__bed_count",
             "room__floor__bed_configuration_override__bed_count",
             "room__floor__building__default_bed_configuration__bed_count",
         ),
-    ).filter(position__lte=F("configured_capacity"))
+    )
+
+
+def operational_bed_positions(beds):
+    """Filter physically available beds to usable hierarchy and configured positions."""
+    return with_configured_bed_capacity(beds).filter(operational_bed_conditions())
 
 
 def transfer_destination_beds(actor, source, day=None):
@@ -140,15 +149,19 @@ def visible_source_transfers(transfers, actor):
     )
 
 
-def filter_assignment_work(assignments, item, actor):
+def assignment_deadlines(assignments):
     campus_date = Cast(
         Func(F("bed__room__floor__building__campus__timezone"), Now(), function="timezone"),
         DateField(),
     )
-    assignments = assignments.alias(
+    return assignments.alias(
         campus_date=campus_date,
         last_day=ExpressionWrapper(F("check_in_deadline") + F("grace_period_days"), DateField()),
     )
+
+
+def filter_assignment_work(assignments, item, actor):
+    assignments = assignment_deadlines(assignments)
     reserved = Q(status=Assignment.Status.RESERVED)
     ordinary = reserved & Q(transfer_request__isnull=True)
     checked_in = Q(status=Assignment.Status.CHECKED_IN)

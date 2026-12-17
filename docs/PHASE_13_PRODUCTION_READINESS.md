@@ -20,6 +20,7 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | UAT-D11.2 | Administrative allocation eligibility explanations and explicit global administrator authorization within the Students step | [D11.2 acceptance report](UAT_D11_2_ALLOCATION_PLACEMENT_ALIGNMENT_ACCEPTANCE.md) |
 | UAT-D11.3 | In-app notification feed, unread state, staff and student workflow events, and scheduled operational reminders | [D11.3 acceptance report](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 | UAT-D11.4 | Global-administrator audit directory, read-only event details, and transaction-bound business event evidence | [D11.4 acceptance report](UAT_D11_4_AUDIT_LOGS_ACCEPTANCE.md) |
+| UAT-D11.5 | Scoped operational reporting, filtered CSV downloads and browser printing | [D11.5 acceptance report](UAT_D11_5_REPORTS_AND_EXPORTS_ACCEPTANCE.md) |
 
 ## D10 integrated stabilization
 

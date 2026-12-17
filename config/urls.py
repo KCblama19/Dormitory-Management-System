@@ -39,6 +39,7 @@ urlpatterns = [
     path("notifications/", include("apps.notifications.urls")),
 
     path("audit/", include("apps.core.audit.urls")),
+    path("reports/", include("apps.reports.urls")),
 
     # Django administration
     path("admin/", admin.site.urls),
