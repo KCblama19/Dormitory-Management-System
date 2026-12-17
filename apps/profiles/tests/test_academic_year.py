@@ -1,5 +1,4 @@
 from datetime import date
-from types import SimpleNamespace
 
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -11,19 +10,12 @@ from apps.profiles.student.services.academic_year_service import (
     AcademicYearService,
 )
 
-def actor(account_type: str) -> SimpleNamespace:
-    """Supply the account attributes used by the project's authorization policy."""
-    return SimpleNamespace(
-        is_authenticated=True,
-        is_active=True,
-        accountStatus="ACTIVE",
-        account_type=account_type,
-    )
-
 
 class AcademicYearServiceTests(TestCase):
     def setUp(self) -> None:
-        self.admin = actor("ADMIN")
+        self.admin = User.objects.create_superuser(
+            email="year-service@example.test", password="FictionalYearFixture!",
+        )
         self.previous = AcademicYearService.create(
             actor=self.admin,
             name="2025/2026",

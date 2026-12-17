@@ -147,7 +147,9 @@ class StaffViewTests(SimpleTestCase):
 class StaffServiceTests(TestCase):
     
     def setUp(self) -> None:
-        self.admin = account(User.AccountType.ADMIN)
+        self.admin = User.objects.create_superuser(
+            email="staff-service@example.test", password="FictionalStaffFixture!",
+        )
         self.source = Building(pk=1)
         self.destination = Building(pk=2)
         self.staff_user = account(User.AccountType.STAFF)

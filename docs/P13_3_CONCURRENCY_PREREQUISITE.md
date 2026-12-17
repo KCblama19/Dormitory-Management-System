@@ -15,3 +15,5 @@ Migration `profiles.0020` rejects pre-existing case-colliding rows. Check for co
 The placement-filtered directory, import throughput, production workload and tail latency remain performance questions. They do not change the scope of the original measurements.
 
 Verification used a disposable PostgreSQL 18 cluster and the benchmark test settings with ordinary planner settings. An initial 101-test run reported three PostgreSQL out-of-memory errors in the exact approval strategy replay. With reduced shared buffers and connection capacity in the disposable cluster, the 43-test focused replay passed, including that approval case, the account and manager races, and the case-insensitive creation race.
+
+The subsequent full regression exposed positive service tests that supplied fabricated or unsaved administrator identities. The academic-year, enrollment and staff service fixtures now persist their acting administrators so the real authority locks execute. The existing outcome and denial assertions are retained.
