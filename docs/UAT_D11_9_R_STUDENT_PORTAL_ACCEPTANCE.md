@@ -29,3 +29,5 @@ The baseline captures use the committed templates and workspace CSS with the sam
 - Integrated PostgreSQL regression with the administrator correction: all 1,557 tests passed in 363.257 seconds (one serial run using an isolated PostgreSQL 18.6 cluster and test-only MD5 password hashing). The earlier administrator-only full regression is recorded in its acceptance report and predates this student correction.
 
 Owner visual approval remains pending. No push or production data mutation was performed.
+
+Follow-up: the building card's Book a bed button now submits the required arrival-date form to the canonical booking route. It is disabled when the displayed building has no open booking period or uncommitted beds. Five focused discovery tests passed in 3.638 seconds. A live Chrome fixture verified that a blank date blocks navigation and a valid date opens the room-selection workflow in 5.113 seconds. The combined full regression above predates this follow-up.

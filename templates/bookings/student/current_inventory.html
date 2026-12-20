@@ -15,7 +15,7 @@
     {% endif %}
 </header>
 {% if scope == "current" or has_future %}
-<form id="arrival-date" method="get" class="dms-panel dms-form-section mb-3">
+<form id="arrival-date" method="get" action="{% url 'bookings:student_booking_create' %}" class="dms-panel dms-form-section mb-3">
     <div class="d-flex flex-wrap align-items-end gap-3">
         {% if scope == "current" %}<div><span class="form-label d-block">Campus</span><strong>{{ campus.name }}</strong></div><div><span class="form-label d-block">Designated building</span><strong>{{ building.name }}</strong></div>{% endif %}
         {% include "includes/form_field.html" with field=arrival only %}
@@ -49,7 +49,10 @@
         {% endfor %}
         {% if upcoming_period %}<p class="mb-0">{{ upcoming_period.name }} · {% translate "Opens" %} {% format_campus_arrival upcoming_period.opens_at campus %}</p>{% endif %}
     </div>
-    <div class="d-flex gap-2 flex-wrap"><a class="btn btn-outline-secondary flex-fill" href="{% if room %}?floor={{ room.floor_id }}{% else %}#inventory-rooms{% endif %}">View rooms</a><a class="btn btn-dark flex-fill" href="#arrival-date">Book a bed</a></div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-secondary flex-fill" href="{% if room %}?floor={{ room.floor_id }}{% else %}#inventory-rooms{% endif %}">View rooms</a>
+        <button class="btn btn-dark flex-fill" type="submit" form="arrival-date" name="stage" value="select"{% if not open_booking_periods or not inventory.uncommitted %} disabled{% endif %}>Book a bed</button>
+    </div>
 </section>
 <p class="dms-panel p-3 text-muted"><i class="bi bi-info-circle me-2" aria-hidden="true"></i> Current inventory reflects bed conditions and commitments. Dated booking availability is checked separately. Only room capacity and bed states are shown.</p>
 {% else %}
