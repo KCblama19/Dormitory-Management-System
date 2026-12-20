@@ -501,7 +501,7 @@ class RecordDetailView(HierarchyView):
             room, title=f"Room {room.full_code}", icon="bi-door-closed",
             context=(building.name, f"Floor {floor.floor_number}", building.campus.name, building.campus.university.name),
             metrics=(("Physical beds", totals["physical"], "bi-grid-1x2"), ("Occupied beds", totals["occupied_count"], "bi-people"),
-                     ("Uncommitted beds", totals["uncommitted"], "bi-person"), ("Occupancy rate", rate, "bi-pie-chart")),
+                     ("Available beds", totals["uncommitted"], "bi-person"), ("Occupancy rate", rate, "bi-pie-chart")),
             summary=(configuration, source, restriction),
             configuration=[("Effective bed configuration", configuration), ("Configuration source", source),
                            ("Effective gender policy", gender), ("Inherited floor restriction", restriction),

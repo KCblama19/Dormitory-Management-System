@@ -21,10 +21,10 @@
                 {% for bed, label, tone, icon in review.bed_tiles %}
                     <li>
                         <button type="button" class="dms-inventory-bed dms-status" data-tone="{{ tone }}"
-                                data-manual-bed="{{ bed.pk }}" data-bed-state="{% if label == 'Uncommitted' %}Available{% else %}{{ label }}{% endif %}"
+                                data-manual-bed="{{ bed.pk }}" data-bed-state="{{ label }}"
                                 data-bed-icon="{{ icon }}" aria-pressed="false" disabled>
                             <i class="bi {{ icon }}" aria-hidden="true"></i><strong>Bed {{ bed.position }}</strong>
-                            <span data-manual-state>{% if label == 'Uncommitted' %}Available{% else %}{{ label }}{% endif %}</span>
+                            <span data-manual-state>{{ label }}</span>
                         </button>
                     </li>
                 {% endfor %}

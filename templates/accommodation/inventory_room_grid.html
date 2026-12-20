@@ -4,7 +4,7 @@
             <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
                 <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
             </h3>
-            <p class="small text-muted mb-2">{{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical beds · {{ room.uncommitted_bed_count }} uncommitted</p>
+            <p class="small text-muted mb-2">{{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical beds · {{ room.uncommitted_bed_count }} available</p>
             {% include "accommodation/inventory_beds.html" with room=room only %}
         </section>
     {% endfor %}

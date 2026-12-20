@@ -49,7 +49,7 @@
 
     --dms-neutral: #475569;
     --dms-neutral-soft: #f1f5f9;
-    --dms-option-highlight: #eef2f6;
+    --dms-option-highlight: #edf1f4;
 
     /* Typography */
     --dms-font-family: "Inter", system-ui, -apple-system,
@@ -104,6 +104,17 @@
     /* Interaction */
     --dms-transition: 150ms ease;
     --dms-focus-ring: 0 0 0 3px rgba(22, 101, 52, 0.15);
+
+    /* Primary actions and interactive surfaces */
+    --dms-action-primary: #0f172a;
+    --dms-action-primary-hover: #334155;
+    --dms-interactive-hover: #f1f5f9;
+
+    /* Applied filter and selection states */
+    --dms-filter-active-bg: color-mix(in srgb, var(--dms-primary) 6%, var(--dms-surface));
+    --dms-filter-active-border: color-mix(in srgb, var(--dms-primary) 40%, var(--dms-border));
+    --dms-filter-active-text: var(--dms-primary);
+    --dms-selection-border: var(--dms-primary);
 }
 
 @media (max-width: 767.98px) {

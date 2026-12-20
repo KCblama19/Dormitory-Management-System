@@ -45,7 +45,7 @@
     <dl class="student-inventory-metrics mb-0">
 
         <div><dt class="small text-muted">{% translate "Physical beds" %}</dt><dd class="fw-semibold mb-0">{{ inventory.physical }}</dd></div>
-        <div><dt class="small text-muted">{% translate "Currently uncommitted" %}</dt><dd class="fw-semibold mb-0">{{ inventory.uncommitted }}</dd></div>
+        <div><dt class="small text-muted">{% translate "Currently available" %}</dt><dd class="fw-semibold mb-0">{{ inventory.uncommitted }}</dd></div>
     </dl>
 
     <div class="small my-2">
@@ -82,11 +82,7 @@
     <h2 id="room-inventory" class="h5">{{ room.full_code }} · {% translate "Floor" %} {{ room.floor.floor_number }}</h2>
     <ul class="dms-inventory-beds list-unstyled mb-0">
         {% for bed, state in room_beds %}
-            <li class="dms-inventory-bed dms-status" data-tone="{{ state.1 }}">
-                <i class="bi {{ state.2 }}" aria-hidden="true"></i>
-                <strong>{% translate "Bed" %} {{ bed.position }}</strong>
-                <span>{% translate state.0 %}</span>
-            </li>
+            <li>{% include "accommodation/bed_tile.html" with bed=bed label=state.0 tone=state.1 icon=state.2 only %}</li>
         {% empty %}
             <li class="list-group-item">{% translate "No physical beds are recorded for this room." %}</li>
         {% endfor %}
@@ -100,7 +96,7 @@
         {% for item in page_obj %}
             <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <a href="?room_id={{ item.pk }}">{{ item.full_code }} · {% translate "Floor" %} {{ item.floor.floor_number }}</a>
-                <span class="small text-muted">{% blocktranslate with physical=item.physical_bed_count uncommitted=item.uncommitted_beds %}{{ physical }} physical beds · {{ uncommitted }} uncommitted{% endblocktranslate %}</span>
+                <span class="small text-muted">{% blocktranslate with physical=item.physical_bed_count uncommitted=item.uncommitted_beds %}{{ physical }} physical beds · {{ uncommitted }} available{% endblocktranslate %}</span>
             </li>
         {% empty %}
             <li class="list-group-item">{% translate "No compatible rooms are recorded for this selection." %}</li>

@@ -50,7 +50,15 @@
                 <div class="dms-filter-actions">
                     <button type="submit" class="btn btn-outline-primary">Apply</button>
                     {% if filtered %}
-                        <a href="{{ request.path }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>
+                        <a
+                            href="{{ request.path }}"
+                            class="btn btn-ghost"
+                            data-filter-link
+                            aria-label="Clear all filters"
+                        >
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                            Clear
+                        </a>
                     {% endif %}
                 </div>
             </form>

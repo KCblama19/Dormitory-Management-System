@@ -39,7 +39,7 @@
 
 
     <section
-        class="dms-panel"
+        class="dms-panel dms-directory-panel"
         aria-labelledby="university-directory-heading"
     >
 
@@ -51,7 +51,17 @@
                        placeholder="Search by name or code" aria-label="Search by name or code">
             </div>
             <button type="submit" class="btn btn-outline-secondary">Search</button>
-            {% if request.GET.q %}<a href="{% url 'university:university-list' %}" class="btn btn-outline-secondary">Reset</a>{% endif %}
+            {% if request.GET.q %}
+                <a
+                    href="{% url 'university:university-list' %}"
+                    class="btn btn-ghost"
+                    data-filter-link
+                    aria-label="Clear all filters"
+                >
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    Clear
+                </a>
+            {% endif %}
         </form>
 
         {% if universities %}

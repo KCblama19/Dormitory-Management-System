@@ -20,7 +20,7 @@
         <input type="hidden" name="view" value="{{ children.view }}">
         <div>
             <label for="inventory-match" class="form-label">Match search against</label>
-            <select id="inventory-match" name="match" class="form-select">
+            <select id="inventory-match" name="match" class="form-select{% if children.match == 'room' %} is-filter-applied{% endif %}" data-filter-default="bed">
                 <option value="bed"{% if children.match == "bed" %} selected{% endif %}>Bed positions</option>
                 <option value="room"{% if children.match == "room" %} selected{% endif %}>Room positions</option>
             </select>
@@ -31,7 +31,7 @@
         <div class="dms-filter-actions">
             <button type="submit" class="btn btn-outline-primary">Apply</button>
             {% if children.filtered %}
-                <a href="?view={{ children.view }}&amp;match={{ children.match }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>
+                <a href="?view={{ children.view }}&amp;match={{ children.match }}" class="btn btn-ghost" data-filter-link aria-label="Clear all filters"><i class="bi bi-x-lg" aria-hidden="true"></i> Clear</a>
             {% endif %}
         </div>
     </form>
@@ -40,16 +40,8 @@
             <p class="small text-muted mb-1">Schematic room layout ordered by room position.</p>
             {% include "accommodation/inventory_room_grid.html" with page=page only %}
         {% else %}
-            <ul class="dms-inventory-legend list-unstyled mb-2" aria-label="Bed state legend">
-                {% for label, tone, icon in legend %}
-                    <li class="small d-flex align-items-center gap-1">
-                        <span class="dms-status" data-tone="{{ tone }}"><i class="bi {{ icon }}" aria-hidden="true"></i><span aria-hidden="true">{% if label == 'Retired' %}X{% elif label == 'Uncommitted' %}A{% else %}{{ label|slice:":1" }}{% endif %}</span></span>{{ label }}
-                    </li>
-                {% endfor %}
-            </ul>
             {% include "accommodation/floor_inventory_table.html" with page=page only %}
         {% endif %}
-        {% if children.view == "grid" %}
         <ul class="dms-inventory-legend list-unstyled mt-3 mb-0" aria-label="Bed state legend">
             {% for label, tone, icon in legend %}
                 <li class="small d-flex align-items-center gap-1">
@@ -57,7 +49,6 @@
                 </li>
             {% endfor %}
         </ul>
-        {% endif %}
     {% elif children.filtered %}
         {% include "includes/empty_state.html" with title="No rooms match these filters" icon="bi-search" only %}
     {% else %}

@@ -213,7 +213,12 @@ a.dms-summary-item:hover {
 .dms-filter-bar > .dms-directory-search { flex: 4 1 210px; min-width: 0; }
 .dms-filter-bar .dms-form-field > label { font-size: var(--dms-text-xs); }
 .dms-filter-bar .dms-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.dms-filter-bar .btn { min-height: var(--dms-control-height); align-content: center; white-space: normal; }
+.dms-filter-bar .btn {
+    min-height: 34px;
+    padding: 5px 12px;
+    align-content: center;
+    white-space: nowrap;
+}
 .dms-filter-errors { flex: 0 0 100%; }
 .dms-directory-filters [data-directory-filters] button[type="submit"],
 .dms-directory-filters [data-directory-filters] .dms-filter-actions:has(> button:only-child) {
@@ -238,14 +243,34 @@ a.dms-summary-item:hover {
     min-inline-size: 11rem;
 }
 .dms-directory-panel .dms-table a[data-record-drawer="bed"] { white-space: nowrap; }
+/* Interactive metric cards used as directory filters. */
 a.dms-metric {
     color: inherit;
     text-decoration: none;
+    cursor: pointer;
+
+    transition:
+        background-color var(--dms-transition),
+        border-color var(--dms-transition);
 }
-a.dms-metric:is(:hover, :focus-visible, [aria-current]) {
-    border-color: var(--dms-primary);
-    background: var(--dms-surface-subtle);
+
+/* Unselected cards receive a subtle neutral hover. */
+a.dms-metric:not([aria-current="true"]):hover {
+    background-color: var(--dms-surface-subtle);
 }
+
+/* Selection reflects the currently applied directory filter. */
+a.dms-metric[aria-current="true"] {
+    background-color: var(--dms-surface);
+    border-color: var(--dms-selection-border);
+}
+
+/* Keyboard focus remains independent of filter selection. */
+a.dms-metric:focus-visible {
+    outline: 2px solid var(--dms-selection-border);
+    outline-offset: 2px;
+}
+
 .dms-search-field { position: relative; min-width: 0; }
 .dms-search-field > i {
     position: absolute;
@@ -998,6 +1023,21 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     --bs-btn-hover-border-color: var(--dms-control-border);
 }
 .btn-danger { --bs-btn-bg: #dc2626; --bs-btn-border-color: #dc2626; }
+.btn-ghost {
+    --bs-btn-color: var(--dms-text-muted);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: transparent;
+
+    --bs-btn-hover-color: var(--dms-text);
+    --bs-btn-hover-bg: var(--dms-interactive-hover);
+    --bs-btn-hover-border-color: transparent;
+
+    --bs-btn-active-color: var(--dms-text);
+    --bs-btn-active-bg: #e2e8f0;
+    --bs-btn-active-border-color: transparent;
+
+    box-shadow: none;
+}
 .table-responsive { position: relative; max-width: 100%; overflow-x: auto; }
 .dms-record-action { border-color: transparent; }
 .dms-form-field:has(:is(input, select, textarea)[required]) > label::after {
@@ -1106,6 +1146,38 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     line-height: 1.4;
     box-shadow: var(--dms-control-shadow);
 }
+/* Use server-rendered selections for both native and enhanced filter controls. */
+:is(.dms-filter-bar, .dms-admin-floor-controls) :where(
+    select.is-filter-applied,
+    select.is-filter-applied + .dms-select-shell .dms-select-input,
+    select:not([data-filter-default]):has(option[selected]:not([value=""])),
+    select:not([data-filter-default]):has(option[selected]:not([value=""])) + .dms-select-shell .dms-select-input,
+    input:is([type="text"], [type="search"], [type="date"])[value]:not([value=""])
+) {
+    background-color: var(--dms-filter-active-bg);
+    border-color: var(--dms-filter-active-border);
+    color: var(--dms-filter-active-text);
+}
+:is(.dms-filter-bar, .dms-admin-floor-controls) :is(
+    .form-control,
+    .form-select,
+    .dms-select-input
+):focus {
+    border-color: var(--dms-primary);
+    box-shadow: none;
+    outline: none;
+}
+
+/* Retain a restrained, visible keyboard focus indicator. */
+:is(.dms-filter-bar, .dms-admin-floor-controls) :is(
+    .form-control,
+    .form-select,
+    .dms-select-input
+):focus-visible {
+    outline: 1px solid var(--dms-primary);
+    outline-offset: 0;
+}
+
 .dms-form-field textarea { min-height: 96px; }
 .dms-search-field > input { padding-inline-start: 34px; }
 select:not([multiple], [size]:not([size="1"])),
@@ -1239,10 +1311,34 @@ select[data-timezone-picker][hidden] { display: none; }
 .dms-floor-inventory .dms-table .dms-inventory-beds {
     min-inline-size: 12rem;
 }
+/* Compact, borderless floor and inventory navigation. */
+.dms-inventory-switch .btn {
+    min-height: 30px;
+    padding: 4px 12px;
+
+    color: var(--dms-text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    box-shadow: none;
+}
+
+/* Neutral hover for inactive navigation items. */
+.dms-inventory-switch .btn:hover {
+    color: var(--dms-text);
+    background: var(--dms-interactive-hover);
+    border-color: transparent;
+}
+
+/* Keep the selected floor visually distinct. */
 .dms-inventory-switch .btn[aria-current="page"] {
     color: #fff;
-    background: var(--dms-text);
-    border-color: var(--dms-text);
+    background: var(--dms-action-primary);
+    border-color: transparent;
+}
+
+.dms-inventory-switch .btn[aria-current="page"]:hover {
+    background: var(--dms-action-primary-hover);
 }
 
 .dms-inventory-rooms {
@@ -1281,21 +1377,47 @@ select[data-timezone-picker][hidden] { display: none; }
 }
 
 .dms-inventory-bed-compact.dms-status {
-    flex-direction: column;
-    gap: 2px;
+    position: relative;
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
     min-width: 44px;
-    min-height: 45px;
-    padding: 4px 6px;
-    border-radius: 5px;
-    border-color: transparent;
-    font-size: 11px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 6px;
+    border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+.dms-inventory-bed-compact[data-tone="info"] {
+    background-color: color-mix(in srgb, var(--dms-info-soft) 90%, var(--dms-info));
+}
+.dms-bed-symbol {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    inset-inline-start: 50%;
+    bottom: 3px;
+    transform: translateX(-50%);
+}
+.dms-bed-symbol text {
+    font-family: var(--dms-font-family);
+    font-size: 10px;
+    font-weight: var(--dms-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+.dms-bed-state-icon {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-end: 4px;
+    font-size: 10px;
+    line-height: 1;
+}
+a.dms-inventory-bed-compact:is(:hover, :focus-visible) {
+    border-color: currentColor;
 }
 
 @media (max-width: 575.98px) {
     .dms-inventory-navigation .btn { min-height: 44px; }
 }
-
-.dms-inventory-bed-compact i { font-size: 17px; }
 
 .dms-credential-receipt {
     max-width: 44rem;
@@ -1383,49 +1505,102 @@ select[data-timezone-picker][hidden] { display: none; }
     color: var(--dms-text-muted);
 }
 
+/* Floating dropdown panel. */
 .dms-select-popup {
     position: fixed;
     inset: auto;
     margin: 0;
+
     overflow: auto;
     overscroll-behavior: contain;
-    padding: .25rem;
-    border: 1px solid var(--dms-border);
-    border-radius: var(--dms-control-radius);
+
+    padding: 4px;
+    border: 1px solid var(--dms-control-border);
+    border-radius: 8px;
+
     background: var(--dms-surface);
     color: var(--dms-text);
-    box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
+
+    box-shadow:
+        0 4px 8px rgb(15 23 42 / 8%),
+        0 1px 3px rgb(15 23 42 / 5%);
 }
 
+/* Compact, borderless dropdown options. */
 .dms-select-option,
 .dms-select-empty {
-    padding: .65rem 2rem .65rem .75rem;
-    border-radius: var(--dms-radius-md);
     position: relative;
+
+    padding: 7px 36px 7px 12px;
+    border: 0;
+    border-radius: 5px;
+
+    line-height: 1.4;
     overflow-wrap: break-word;
 }
 
 .dms-select-option:not([aria-disabled]) { cursor: pointer; }
+/* Secondary information for contextual options. */
 .dms-select-option-context {
     display: block;
     color: var(--dms-text-muted);
     font-size: var(--dms-text-xs);
 }
-.dms-select-option[aria-disabled], .dms-select-empty { color: var(--dms-text-muted); }
-.dms-select-option.is-active, .dms-select-option:not([aria-disabled]):hover {
-    background: var(--dms-option-highlight);
-    outline: 1px solid var(--dms-control-border);
-    outline-offset: -1px;
+
+/* Unavailable options remain visually muted. */
+.dms-select-option[aria-disabled],
+.dms-select-empty {
+    color: var(--dms-text-muted);
 }
 
+/* Selected options remain neutral until highlighted. */
 .dms-select-option[aria-selected="true"] {
-    background: var(--dms-option-highlight);
+    background: transparent;
+    font-weight: inherit;
 }
 
+/* Shared mouse and keyboard highlight. */
+.dms-select-option.is-active,
+.dms-select-option:not([aria-disabled]):hover {
+    background: var(--dms-option-highlight);
+    outline: none;
+}
+
+/* Keep the selection checkmark vertically centered. */
 .dms-select-option-check {
     position: absolute;
-    inset-inline-end: .65rem;
-    top: .65rem;
+
+    inset-inline-end: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
+    height: 16px;
+
+    font-size: 16px;
+    line-height: 1;
+    color: var(--dms-text);
+
+    pointer-events: none;
+}
+
+/* Compact desktop filter controls. */
+@media (min-width: 768px) {
+    :is(.dms-filter-bar, .dms-admin-floor-controls) :is(
+        .form-control,
+        .form-select,
+        .dms-select-input
+    ) {
+        min-height: 36px;
+        padding-block: 6px;
+        font-size: 14px;
+        line-height: 1.4;
+        border-radius: 7px;
+    }
 }
 
 html.dms-drawer-open { overflow: hidden; }

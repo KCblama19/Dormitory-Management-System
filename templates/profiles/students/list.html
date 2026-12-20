@@ -40,8 +40,15 @@
     </header>
 
 
-    <section class="dms-kpis dms-kpis-three" aria-label="Student summary">
-        {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" url=list_url only %}
+    <section
+        class="dms-kpis dms-kpis-three"
+        aria-label="Student summary"
+    >
+        {% if not has_filters %}
+            {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" url=list_url selected=True only %}
+        {% else %}
+            {% include "includes/metric.html" with label="Total students" value=student_summary.total detail="Registered student profiles" icon="bi-people" url=list_url only %}
+        {% endif %}
         {% include "includes/metric.html" with label="Housing eligible" value=student_summary.eligible detail="Marked eligible for accommodation" icon="bi-person-check" tone="success" url=list_url|add:"?eligibility_status=ELIGIBLE" filter_value="ELIGIBLE" active_value=request.GET.eligibility_status only %}
         {% include "includes/metric.html" with label="Pending eligibility" value=student_summary.pending_eligibility detail="Awaiting housing eligibility review" icon="bi-person-x" tone="warning" url=list_url|add:"?eligibility_status=PENDING" filter_value="PENDING" active_value=request.GET.eligibility_status only %}
     </section>
@@ -60,7 +67,17 @@
             {% include "includes/form_field.html" with field=filter_form.claim_status quiet_label=True only %}
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">Apply</button>
-                {% if has_filters %}<a href="{{ list_url }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>{% endif %}
+                {% if has_filters %}
+                    <a
+                        href="{{ list_url }}"
+                        class="btn btn-ghost"
+                        data-filter-link
+                        aria-label="Clear all filters"
+                    >
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        Clear
+                    </a>
+                {% endif %}
             </div>
         </form>
 

@@ -1,12 +1,21 @@
 {% comment %}
-    A reusable analytics summary.
+    Reusable summary metric.
 
-    The calling view supplies the actual metric value.
-    I deliberately avoid calculating business statistics
-    inside the template.
+    Metrics can be informational or clickable directory filters.
+    Selected states are supplied by the calling template.
 {% endcomment %}
 
-<{% if url %}a href="{{ url }}"{% else %}div{% endif %} class="dms-metric"{% if tone %} data-tone="{{ tone }}"{% endif %}{% if filter_value and filter_value == active_value %} aria-current="true"{% endif %}>
+<{% if url %}a href="{{ url }}"{% else %}div{% endif %}
+    class="dms-metric"
+    {% if tone %}data-tone="{{ tone }}"{% endif %}
+    {% if url %}
+        {% if selected %}
+            aria-current="true"
+        {% elif filter_value and filter_value == active_value %}
+            aria-current="true"
+        {% endif %}
+    {% endif %}
+>
 
     <div class="dms-metric-label">
 
@@ -23,11 +32,9 @@
     </div>
 
     {% if detail %}
-
         <p class="dms-metric-detail">
             {{ detail }}
         </p>
-
     {% endif %}
 
 </{% if url %}a{% else %}div{% endif %}>

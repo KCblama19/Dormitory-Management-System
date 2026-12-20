@@ -9,14 +9,14 @@
         {% include "includes/metric.html" with label="Open transfers" value=assignment_work_by_key.transfers.count detail="Transfers in progress" icon="bi-arrow-left-right" tone="danger" url=assignment_work_by_key.transfers.url only %}
     </div>
     <div class="dms-kpis dms-kpis-compact dms-admin-secondary-metrics" role="group" aria-label="Bed commitments and conditions">
-        {% include "includes/metric.html" with label="Uncommitted" value=bed_metrics.uncommitted tone="success" only %}
+        {% include "includes/metric.html" with label="Available" value=bed_metrics.uncommitted tone="success" only %}
         {% include "includes/metric.html" with label="Active holds" value=bed_metrics.held tone="warning" only %}
         {% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" only %}
         {% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" only %}
         {% include "includes/metric.html" with label="Unavailable" value=unavailable_inventory only %}
     </div>
     <div class="dms-dashboard-split dms-admin-workspace mb-3">
-        {% include "accounts/dashboard/floor_workspace.html" with workspace=floor_workspace only %}
+        {% include "accounts/dashboard/floor_workspace.html" with workspace=floor_workspace applied_campus=request.GET.campus applied_building=request.GET.building only %}
         <div class="dms-dashboard-stack">
             {% include "accounts/dashboard/admin_decisions.html" %}
             {% include "accounts/dashboard/admin_reception.html" %}

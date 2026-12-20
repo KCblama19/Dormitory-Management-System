@@ -8,7 +8,7 @@
             {% url "accommodation:bed-list" as bed_list_url %}
             {% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied url=bed_list_url|add:"?commitment=occupied" only %}
             {% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved url=bed_list_url|add:"?commitment=reserved" only %}
-            {% include "includes/metric.html" with label="Uncommitted" value=bed_metrics.uncommitted only %}
+            {% include "includes/metric.html" with label="Available" value=bed_metrics.uncommitted only %}
         </div>
         <ul class="list-inline small text-muted mb-2">
             <li class="list-inline-item"><a href="{{ bed_list_url }}?commitment=held">Held <strong>{{ bed_metrics.held }}</strong></a></li>
@@ -19,7 +19,7 @@
         <details class="small text-muted">
             <summary>Inventory definitions</summary>
             <p class="mt-2 mb-1">Available status outside operational hierarchy or configuration: {{ bed_metrics.unavailable_positions }}.</p>
-            <p class="mb-0">Physical beds exclude retired records. Occupied and reserved beds have checked-in or reserved assignments. Open holds count until closed. Uncommitted beds are usable configured positions without an assignment or hold. Student eligibility still applies.</p>
+            <p class="mb-0">Physical beds exclude retired records. Occupied and reserved beds have checked-in or reserved assignments. Open holds count until closed. Available beds are usable configured positions without an assignment or hold. Student eligibility still applies.</p>
         </details>
     </div>
     <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'accommodation:bed-list' %}">

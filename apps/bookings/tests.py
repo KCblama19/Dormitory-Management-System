@@ -1147,7 +1147,7 @@ class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
         booking = self.submit()
         room = self.client.get(url, {"room_id": self.room.pk})
         self.assertContains(room, "Held")
-        self.assertContains(room, "Uncommitted")
+        self.assertContains(room, "Available")
         self.assertNotContains(room, self.organizer.full_name)
         now = timezone.now()
         BookingPeriod.objects.filter(pk=self.period.pk).update(
