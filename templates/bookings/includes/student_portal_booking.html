@@ -1,0 +1,15 @@
+{% load workspace_tags %}
+<div class="student-portal-grid mb-3">
+    <div class="dms-dashboard-stack">
+        {% include "bookings/includes/student_lifecycle.html" %}
+        <div class="d-flex flex-wrap gap-2">{% include "bookings/includes/student_ticket_actions.html" %}</div>
+        {% include "bookings/includes/participants.html" %}
+        <section aria-labelledby="booking-history-heading">
+            <h2 id="booking-history-heading" class="h5">Booking history</h2>
+            <div class="dms-panel table-responsive"><table class="table dms-table mb-0"><thead><tr><th scope="col">Booking</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Submitted</th></tr></thead><tbody>
+            {% for record in booking_history %}<tr><th scope="row"><a href="{% url 'bookings:student_booking_detail' record.pk %}">{{ record.room.full_code }}</a></th><td>{% if record.roommate_group_id %}Group{% else %}Individual{% endif %}</td><td>{% include "bookings/includes/status.html" with booking=record %}</td><td>{% format_campus_arrival record.submitted_at record.room.floor.building.campus %}</td></tr>{% empty %}<tr><td colspan="4" class="text-muted">No closed bookings yet.</td></tr>{% endfor %}
+            </tbody></table><div class="p-3"><a href="{% url 'bookings:student_booking_list' %}?section=history">View booking history</a></div></div>
+        </section>
+    </div>
+    <div class="student-booking-details">{% include "bookings/includes/detail.html" with student_portal_split=True %}</div>
+</div>

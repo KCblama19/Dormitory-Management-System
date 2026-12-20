@@ -1,10 +1,13 @@
 {% load i18n workspace_tags housing_labels %}
 <section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-progress">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <h2 id="booking-progress" class="h5 mb-0">{% translate "Booking progress" %}</h2>
+        <h2 id="booking-progress" class="dms-page-eyebrow mb-0">{% translate "Status" %}</h2>
         {% include "bookings/includes/status.html" %}
     </div>
-    <dl class="dms-form-grid mb-0">
+    <h3 class="student-residence-title">{{ booking.get_status_display }}</h3>
+    <ol class="student-stepper" aria-label="Booking lifecycle"><li class="complete">Submitted</li>{% if booking.roommate_group_id %}<li{% if booking.status == "AWAITING_STUDENT_CONFIRMATION" %} aria-current="step"{% elif booking.status == "PENDING_ADMIN_REVIEW" or booking.status == "APPROVED" %} class="complete"{% endif %}>Consent</li>{% endif %}<li{% if booking.status == "APPROVED" %} class="complete"{% elif booking.status == "PENDING_ADMIN_REVIEW" %} aria-current="step"{% endif %}>Staff review</li><li{% if booking.status == "APPROVED" %} class="complete"{% endif %}>Approved</li><li{% if own_assignment.actual_check_in %} class="complete"{% endif %}>Checked in</li></ol>
+    <details class="dms-disclosure"{% if booking.status != "APPROVED" or own_assignment.status == "RESERVED" or not own_assignment %} open{% endif %}><summary>Booking and arrival record</summary>
+    <dl class="dms-form-grid mt-2 mb-0">
         <div>
             <dt>{% translate "Booking type" %}</dt>
             <dd>{% if booking.roommate_group_id %}{% translate "Group booking" %} · {{ booking.roommate_group.name }}{% else %}{% translate "Individual booking" %}{% endif %}</dd>
@@ -49,4 +52,5 @@
         {% endif %}
     </ol>
     {% endwith %}
+    </details>
 </section>

@@ -545,3 +545,50 @@
     .dms-admin-control-centre .dms-admin-primary-metrics, .dms-admin-control-centre .dms-admin-secondary-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .dms-admin-floor-controls { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Student portal content compositions, scoped to the four student workflows. */
+.student-portal-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.student-portal-grid .dms-dashboard-stack { align-content: start; min-width: 0; }
+.student-residence-title, .student-portal-grid .dms-dashboard-residence { font-size: 1.35rem; font-weight: 650; overflow-wrap: anywhere; }
+.student-summary-facts, .student-inventory-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.student-detail-facts { display: grid; gap: 12px; margin-bottom: 0; }
+.student-detail-facts dt, .student-summary-facts dt, .student-metrics span { color: var(--dms-text-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 500; }
+.student-detail-facts dd, .student-summary-facts dd { margin-bottom: 0; }
+.student-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.student-metrics a { display: flex; flex-direction: column; gap: 5px; text-decoration: none; color: var(--dms-text); overflow-wrap: anywhere; }
+.student-metrics strong { font-size: clamp(1.1rem, 2vw, 1.65rem); line-height: 1.25; }
+.student-metrics small { color: var(--dms-text-muted); }
+.student-notifications .dms-dashboard-notification { margin: 0 16px 10px; border: 1px solid var(--dms-border); border-radius: 8px; }
+.student-notifications .dms-dashboard-notification > i { display: none; }
+.student-building-card { max-width: 460px; border-top: 6px solid var(--dms-primary); }
+.student-inventory-metrics > div { padding: 10px; background: var(--dms-surface-subtle); border-radius: 6px; }
+.student-inventory-metrics dd { font-size: 1.25rem; font-weight: 650; }
+.student-stepper { list-style: none; display: flex; flex-wrap: wrap; gap: 12px; padding: 0; margin: 8px 0 16px; }
+.student-stepper li { display: flex; align-items: center; gap: 6px; color: var(--dms-text-muted); }
+.student-stepper li::before { content: ''; width: 14px; height: 14px; border: 2px solid currentColor; border-radius: 50%; flex-shrink: 0; }
+.student-stepper .complete, .student-stepper [aria-current] { color: var(--dms-text); font-weight: 600; }
+.student-stepper .complete::before { background-color: #16803d; border-color: #16803d; }
+.student-booking-details .dms-form-grid { grid-template-columns: 1fr; }
+@media (min-width: 1100px) {
+    .student-portal-grid { grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); }
+    .student-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .student-summary-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.student-current-card .dms-panel-header { border-bottom: 0; padding-bottom: 0; }
+.student-current-card .dms-panel-body { padding-top: 10px; }
+.student-portal-grid .dms-dashboard-residence { text-decoration: none; }
+.student-portal-grid .dms-dashboard-residence:hover { text-decoration: underline; }
+.student-notifications .dms-panel-header { border-bottom: 0; }
+.student-notifications .dms-dashboard-notification { padding: 10px 12px; }
+.student-notifications .dms-notification-title { font-weight: 600; text-decoration: none; }
+.student-portal-grid .student-residence-card { border-top: 1px solid var(--dms-border); gap: 10px; padding: 16px; }
+.student-residence-card .student-residence-title { margin-bottom: 0; }
+.student-residence-card .v8-ticket-facts { border-top: 0; padding-top: 0; margin: 6px 0; }
+.dms-panel.student-building-card { max-width: 380px; border-top: 6px solid var(--dms-text); gap: 10px; padding: 16px; }
+.student-inventory-metrics dt { font-weight: 500; }
+.student-stepper li { flex: 1 1 auto; }
+.student-stepper li:not(:last-child)::after { content: ''; flex: 1; min-width: 10px; height: 1px; background: var(--dms-border); }
+.student-stepper .complete::before { content: '\2713'; display: grid; place-items: center; width: 24px; height: 24px; color: white; }
+.student-booking-details .dms-form-grid { gap: 8px; }
+.student-booking-details .dms-form-grid dt { text-transform: uppercase; letter-spacing: .04em; }
+.student-booking-details .dms-form-grid dd { margin-bottom: 0; }

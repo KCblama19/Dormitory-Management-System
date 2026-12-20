@@ -1,9 +1,9 @@
 {% load i18n workspace_tags %}
-<div class="dms-dashboard-split mb-3">
+<div class="student-portal-grid mb-3">
     <div class="dms-dashboard-stack">
-        <section class="dms-panel" aria-labelledby="placement-heading">
+        <section class="dms-panel student-current-card" aria-labelledby="placement-heading">
             <div class="dms-panel-header">
-                <h2 id="placement-heading" class="dms-panel-title mb-0">{% translate "Accommodation overview" %}</h2>
+                <h2 id="placement-heading" class="dms-page-eyebrow mb-0">{% translate "Current accommodation" %}</h2>
             </div>
             <div class="dms-panel-body">
                 {% if placements %}
@@ -14,18 +14,13 @@
                                     {% if placement.status == "RESERVED" and placement.transfer_request_id %}
                                         <h3 class="dms-dashboard-state">Transfer destination</h3>
                                     {% elif placement.status == "CHECKED_IN" %}
-                                        <h3 class="dms-dashboard-state">Current stay</h3>
+                                        <h3 class="visually-hidden">Current stay</h3>
                                     {% else %}
                                         <h3 class="dms-dashboard-state">Reserved accommodation</h3>
                                     {% endif %}
-                                    <p class="mb-2">{% include "includes/status.html" with label=placement.get_status_display only %}</p>
-                                    <a class="dms-dashboard-residence" href="{% url 'assignments:assignment-detail' placement.pk %}">{{ building }}</a>
-                                    <p class="text-muted mb-0">{{ building.campus.name }}</p>
-                                    <dl class="dms-dashboard-facts mb-3">
-                                        <div><dt>Floor</dt><dd>{{ bed.room.floor.floor_number }}</dd></div>
-                                        <div><dt>Room</dt><dd>{{ bed.room.full_code }}</dd></div>
-                                        <div><dt>Bed</dt><dd>{{ bed.position }}</dd></div>
-                                    </dl>
+
+                                    <a class="dms-dashboard-residence" href="{% url 'assignments:assignment-detail' placement.pk %}">{{ building.name }} &middot; Room {{ bed.room.full_code }}</a>
+                                    <p class="text-muted mb-0">Bed {{ bed.position }} &middot; {{ placement.get_status_display }} &middot; {{ building.campus.name }}</p>
                                     <p class="small text-muted mb-0">
                                         {% if placement.status == "RESERVED" %}
                                             Planned arrival {{ placement.expected_check_in|date:"j M Y" }} · Check-in deadline {{ placement.check_in_deadline|date:"j M Y" }}
@@ -37,6 +32,8 @@
                                     {% if placement.review_status == "PENDING" %}<p class="small mb-0">Housing eligibility review pending</p>{% endif %}
                                     {% if placement.status == "RESERVED" %}
                                         {% include "assignments/includes/slip_link.html" with assignment=placement only %}
+                                    {% elif placement.student_actions.request_transfer %}
+                                        <a class="btn btn-sm btn-outline-secondary mt-2" href="{% url 'assignments:transfer-request' placement.pk %}">Request transfer</a>
                                     {% endif %}
                                 </li>
                             {% endwith %}
@@ -70,8 +67,26 @@
                         {% endif %}
                     {% endif %}
                 {% endif %}
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    {% if placements %}<a class="btn btn-outline-secondary" href="{{ assignment_url }}">View my accommodation</a>{% endif %}
+                    <a class="btn btn-outline-secondary" href="{% url 'bookings:student_booking_list' %}">View my bookings</a>
+                </div>
             </div>
         </section>
+        {% if latest_booking %}
+        <section class="dms-panel dms-panel-body">
+            <div class="d-flex justify-content-between gap-2"><p class="dms-page-eyebrow">{% if current_booking %}Current booking{% else %}Latest booking{% endif %}</p>{% include "bookings/includes/status.html" with booking=latest_booking %}</div>
+            <a class="dms-dashboard-residence" href="{% url 'bookings:student_booking_detail' latest_booking.pk %}">{{ latest_booking.room.floor.building.name }} &middot; {{ latest_booking.room.full_code }}</a>
+            <p class="text-muted mb-2">{% if latest_booking.roommate_group_id %}Group{% else %}Individual{% endif %} &middot; Submitted {{ latest_booking.submitted_at|date:"j M Y" }}</p>
+            <a class="btn btn-outline-secondary" href="{% url 'bookings:student_booking_detail' latest_booking.pk %}">View booking</a>
+        </section>
+        {% endif %}
+        <div class="student-metrics">
+            <a class="dms-panel dms-panel-body" href="{% url 'bookings:student_booking_list' %}"><span>Booking</span><strong>{% if current_booking or has_current_bookings %}{{ booking_value }}{% elif latest_booking %}{{ latest_booking.get_status_display }}{% else %}None{% endif %}</strong><small>{% if latest_booking and not has_current_bookings %}Latest request{% else %}Current request{% endif %}</small></a>
+            <a class="dms-panel dms-panel-body" href="{% url 'bookings:student_booking_list' %}?section=invitations"><span>Invitations</span><strong>{{ invitation_count }}</strong><small>Awaiting your reply</small></a>
+            <a class="dms-panel dms-panel-body" href="{{ assignment_url }}"><span>Transfers</span><strong>{{ transfer_count }}</strong><small>Open requests</small></a>
+            <a class="dms-panel dms-panel-body" href="{{ assignment_history_url }}"><span>History</span><strong>{{ past_stay_count }}</strong><small>Past stays</small></a>
+        </div>
 
         {% if applications or invitations %}
             <div class="dms-dashboard-pair">
@@ -114,7 +129,7 @@
                 </div>
             </section>
         {% endif %}
-        {% include "accounts/dashboard/notifications.html" %}
+        <div class="student-notifications">{% include "accounts/dashboard/notifications.html" with student_portal=True %}</div>
         {% if past_stay_count or roommate_group_count %}
             <div class="d-flex gap-2 flex-wrap">
                 {% if past_stay_count %}

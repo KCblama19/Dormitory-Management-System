@@ -253,7 +253,10 @@ class DashboardTests(BookingFixtures, TestCase):
         self.assertTrue(self.client.get(url).context["can_approve"])
         self.overview(self.staff)
         self.assertFalse(self.client.get(url).context["can_approve"])
-        self.assertNotContains(self.overview(self.organizer.user), self.student_url("detail", booking))
+        # The student dashboard now previews the latest closed booking too.
+        student_overview = self.overview(self.organizer.user)
+        self.assertIsNone(student_overview.context["current_booking"])
+        self.assertContains(student_overview, self.student_url("detail", booking))
         self.assertContains(
             self.client.get(reverse("bookings:student_booking_list", query={"section": "history"})),
             self.student_url("detail", booking),

@@ -12,6 +12,7 @@
                 <h1 class="dms-page-title">Accommodation control centre</h1>
                 <p class="dms-page-description">Institution-wide capacity, allocation and the decisions waiting on your desk.</p>
             {% elif dashboard_role == "Student" %}
+                <p class="dms-page-eyebrow">Student portal</p>
                 <h1 class="dms-page-title">{% if greeting_name %}Welcome, {{ greeting_name }}{% else %}Student overview{% endif %}</h1>
                 <p class="dms-page-description">
                     {{ student_identifier }} · {% if academic_campus %}{{ academic_campus.name }}{% else %}No current academic campus{% endif %}

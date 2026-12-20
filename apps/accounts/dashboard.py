@@ -8,6 +8,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.accommodations.inventory import countable_inventory, inventory_counts, occupancy_counts
 from apps.accommodations.models import Bed, Building, Campus
+from apps.assignments.lifecycle import accommodation_entry_actions
 from apps.assignments.models import AllocationRequest, Assignment, CheckoutRequest, TransferRequest
 from apps.assignments.selectors import (
     assignment_work_options,
@@ -74,6 +75,13 @@ def student_context(actor, student):
     placements = list(assignments.filter(
         status__in=(Assignment.Status.CHECKED_IN, Assignment.Status.RESERVED),
     ).order_by("status", "expected_check_in", "pk"))
+    for placement in placements:
+        if placement.status == Assignment.Status.CHECKED_IN:
+            placement.student_actions = accommodation_entry_actions(
+                actor, placement,
+                has_open_transfer=placement.transfer_requests.filter(status__in=TransferRequest.OPEN_STATUSES).exists(),
+                pending_checkout=placement.checkout_requests.filter(status=CheckoutRequest.Status.PENDING).first(),
+            )
     assignment_url = reverse("assignments:assignment-list")
     booking_url = reverse("bookings:student_booking_list")
     readiness_url = reverse("profiles:student-detail", args=[student.pk])
@@ -114,6 +122,7 @@ def student_context(actor, student):
         "invitations": invitations[:PREVIEW_LIMIT],
         "booking_value": booking_value,
         "current_booking": booking,
+        "latest_booking": booking or student_bookings(actor, include_invitations=True).order_by("-submitted_at", "-pk").first(),
         "has_current_bookings": bool(current_bookings),
         "invitation_count": actionable_invitations.count(),
         "transfer_count": TransferRequest.objects.filter(

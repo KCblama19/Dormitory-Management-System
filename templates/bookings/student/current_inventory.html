@@ -9,28 +9,38 @@
 {% endblock %}
 {% block content %}
 <header class="dms-page-header">
-    <h1 class="dms-page-title">{% translate "Find accommodation" %}</h1>
+    <div><p class="dms-page-eyebrow">Student portal</p><h1 class="dms-page-title">{% translate "Find accommodation" %}</h1><p class="dms-page-description">Browse your authorized building and choose an arrival date to check booking availability.</p></div>
     {% if scope == "current" or has_future %}
         <a class="btn btn-outline-secondary" href="{% url 'bookings:student_group_booking_create' %}?stage=select">{% translate "Book with roommates" %}</a>
     {% endif %}
 </header>
+{% if scope == "current" or has_future %}
+<form id="arrival-date" method="get" class="dms-panel dms-form-section mb-3">
+    <div class="d-flex flex-wrap align-items-end gap-3">
+        {% if scope == "current" %}<div><span class="form-label d-block">Campus</span><strong>{{ campus.name }}</strong></div><div><span class="form-label d-block">Designated building</span><strong>{{ building.name }}</strong></div>{% endif %}
+        {% include "includes/form_field.html" with field=arrival only %}
+        {% if room %}<input type="hidden" name="room_id" value="{{ room.pk }}">{% endif %}
+        <button type="submit" name="stage" value="select" class="btn btn-dark">{% translate "Check booking availability" %}</button>
+    </div>
+</form>
+{% endif %}
 {% if scope == "current" %}
-<section class="dms-panel dms-form-section mb-3" aria-labelledby="inventory-heading">
+<section class="student-building-card dms-panel dms-form-section mb-3" aria-labelledby="inventory-heading">
     <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
         <div>
-            <p class="text-muted mb-1">{{ campus.name }}</p>
-            <h2 id="inventory-heading" class="h5 mb-0">{{ building.name }} · {{ building.building_number }}</h2>
+            <h2 id="inventory-heading" class="h5 mb-1">{{ building.name }} · {{ building.building_number }}</h2>
+            <p class="text-muted mb-0"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ campus.name }}</p>
         </div>
         <span class="dms-status" data-tone="success">{% translate "Operational" %}</span>
     </div>
-    <p class="small mb-0">{{ building.get_student_population_display }} · {{ building.get_gender_policy_display }}</p>
-    <dl class="d-flex flex-wrap column-gap-4 row-gap-2 mb-0">
-        <div><dt class="small text-muted">{% translate "Compatible rooms" %}</dt><dd class="fw-semibold mb-0">{{ room_count }}</dd></div>
+    <p class="small mb-2">{{ room_count }} compatible rooms · {{ building.get_student_population_display }} · {{ building.get_gender_policy_display }}</p>
+    <dl class="student-inventory-metrics mb-0">
+
         <div><dt class="small text-muted">{% translate "Physical beds" %}</dt><dd class="fw-semibold mb-0">{{ inventory.physical }}</dd></div>
         <div><dt class="small text-muted">{% translate "Currently uncommitted" %}</dt><dd class="fw-semibold mb-0">{{ inventory.uncommitted }}</dd></div>
     </dl>
-    <p class="text-muted mb-0">{% translate "Inventory reflects current bed conditions and commitments. A dated search checks placement, room compatibility, and booking periods. Final eligibility and capacity are checked when you submit." %}</p>
-    <div>
+
+    <div class="small my-2">
         {% for period in open_booking_periods %}
             <p class="mb-0">{{ period.name }} · {% translate "Open until" %} {% format_campus_arrival period.closes_at campus %}</p>
         {% empty %}
@@ -39,22 +49,15 @@
         {% endfor %}
         {% if upcoming_period %}<p class="mb-0">{{ upcoming_period.name }} · {% translate "Opens" %} {% format_campus_arrival upcoming_period.opens_at campus %}</p>{% endif %}
     </div>
+    <div class="d-flex gap-2 flex-wrap"><a class="btn btn-outline-secondary flex-fill" href="{% if room %}?floor={{ room.floor_id }}{% else %}#inventory-rooms{% endif %}">View rooms</a><a class="btn btn-dark flex-fill" href="#arrival-date">Book a bed</a></div>
 </section>
+<p class="dms-panel p-3 text-muted"><i class="bi bi-info-circle me-2" aria-hidden="true"></i> Current inventory reflects bed conditions and commitments. Dated booking availability is checked separately. Only room capacity and bed states are shown.</p>
 {% else %}
 <section class="dms-panel dms-form-section mb-3">
     {% if campus %}<h2 class="h5">{{ campus.name }}</h2>{% endif %}
     {% include "bookings/includes/discovery_readiness.html" %}
     <a href="{{ readiness_url }}">{% translate "Review profile readiness" %}</a>
 </section>
-{% endif %}
-{% if scope == "current" or has_future %}
-<form method="get" class="dms-panel dms-form-section mb-3">
-    <div class="d-flex flex-wrap align-items-end gap-2">
-        {% include "includes/form_field.html" with field=arrival only %}
-        {% if room %}<input type="hidden" name="room_id" value="{{ room.pk }}">{% endif %}
-        <button type="submit" name="stage" value="select" class="btn btn-dark">{% translate "Check booking availability" %}</button>
-    </div>
-</form>
 {% endif %}
 {% if room %}
 <section class="dms-panel dms-form-section" aria-labelledby="room-inventory">

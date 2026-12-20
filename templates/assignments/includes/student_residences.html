@@ -3,36 +3,47 @@
     {% for assignment in assignments %}
         {% with campus=assignment.bed.room.floor.building.campus %}
             {% url 'assignments:assignment-detail' assignment.pk as detail_url %}
-            <div class="v8-rails">
-                <section class="dms-panel dms-form-section v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="residence-{{ assignment.pk }}">
+            <div class="student-portal-grid">
+                <div class="dms-dashboard-stack">
+                <section class="dms-panel dms-form-section student-residence-card v8-ticket{% if assignment.status == 'CHECKED_IN' %} v8-ticket-occupied{% endif %}" aria-labelledby="residence-{{ assignment.pk }}">
                     <div class="v8-ticket-heading">
                         <h2 class="dms-page-eyebrow m-0" id="residence-{{ assignment.pk }}"><i class="bi {% if assignment.status == 'CHECKED_IN' %}bi-house-door{% elif assignment.transfer_request_id %}bi-arrow-left-right{% else %}bi-calendar-check{% endif %}" aria-hidden="true"></i>
                             {% if assignment.status == 'CHECKED_IN' %}Current residence{% elif assignment.transfer_request_id %}Transfer destination reservation{% else %}Your reservation{% endif %}
                         </h2>
                         {% include "assignments/includes/status.html" with record=assignment only %}
                     </div>
-                    {% include "assignments/includes/location.html" with bed=assignment.bed only %}
-                    <p class="small text-muted text-break mb-0">{% translate "Assignment reference" %} {{ assignment.pk }}</p>
-                    <dl class="dms-form-grid v8-ticket-facts">
+                    <h3 class="student-residence-title">{{ assignment.bed.room.floor.building.name }} &middot; Room {{ assignment.bed.room.full_code }}</h3><p class="text-muted mb-0">Bed {{ assignment.bed.position }} &middot; {{ campus.name }}</p>
+
+                    <dl class="student-summary-facts v8-ticket-facts">
                         {% if assignment.status == 'RESERVED' %}
                             {% include "assignments/includes/arrival_facts.html" with last_check_in_date=assignment.last_check_in_date %}
                         {% else %}
+                            {% include "includes/detail_field.html" with label="Planned check-in" value=assignment.expected_check_in only %}
+                            {% include "includes/detail_field.html" with label="Check-in deadline" value=assignment.check_in_deadline only %}
                             {% include "includes/detail_field.html" with label="Checked in" value=assignment.actual_check_in|timezone:campus.timezone only %}
                         {% endif %}
                         {% if assignment.expected_check_out %}
                             {% translate "Expected departure" as departure_label %}
                             {% include "includes/detail_field.html" with label=departure_label value=assignment.expected_check_out only %}
                         {% endif %}
+                        <div><dt>Source</dt><dd>{% if assignment.transfer_request_id %}Transfer{% else %}{{ assignment.allocation_member.allocation_request.get_source_display }}{% endif %}</dd></div>
                     </dl>
                     {% include "assignments/includes/arrival_state.html" with awaiting_expiry=assignment.awaiting_expiry overdue=assignment.overdue arrival_blocked=assignment.arrival_blocked only %}
-                    <a class="btn btn-dark align-self-start" data-record-drawer="housing" href="{{ detail_url }}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">{% if assignment.status == 'RESERVED' %}{% translate "View reservation" %}{% else %}{% translate "View stay details" %}{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                     <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-sm btn-outline-secondary align-self-start" data-record-drawer="housing" href="{{ detail_url }}{% if queue_return %}?queue={{ queue_return|urlencode:'' }}{% endif %}">{% if assignment.status == 'RESERVED' %}{% translate "View reservation" %}{% else %}{% translate "View stay details" %}{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                         {% if assignment.status == 'RESERVED' %}{% include "assignments/includes/slip_link.html" with assignment=assignment only %}{% endif %}
                         {% if assignment.can_request_extension %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:extension-request' assignment.pk %}">{% translate "Request deadline extension" %}</a>{% endif %}
                         {% if assignment.student_actions.request_checkout %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:checkout-request' assignment.pk %}">{% translate "Request checkout" %}</a>{% endif %}
                         {% if assignment.student_actions.request_transfer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'assignments:transfer-request' assignment.pk %}">{% translate "Request transfer" %}</a>{% endif %}
                     </div>
                 </section>
+                {% if forloop.first %}
+                    <h2 class="h5 mb-0">Accommodation history</h2>
+                    <div class="dms-panel">{% include "assignments/includes/student_history.html" with assignments=history_preview %}<div class="p-3"><a href="?scope=all">View accommodation history</a></div></div>
+                {% endif %}
+                </div>
+                <div class="dms-dashboard-stack">
+                <section class="dms-panel dms-panel-body"><h2 class="h5">Room details</h2><dl class="student-detail-facts"><div><dt>Room</dt><dd>{{ assignment.bed.room.full_code }}</dd></div><div><dt>Bed</dt><dd>{{ assignment.bed.position }}</dd></div><div><dt>Capacity</dt><dd>{{ assignment.bed.room.physical_capacity }} physical beds</dd></div></dl></section>
                 {% if assignment.open_extensions or assignment.open_checkouts or assignment.open_transfers %}
                     <aside class="dms-panel v8-rail" aria-label="Open housing requests">
                         <div class="dms-panel-header"><h2 class="dms-panel-title">Open housing requests</h2></div>
@@ -53,7 +64,8 @@
                         </ul>
                         <div class="p-3"><a href="{{ detail_url }}#housing-requests">View request details <i class="bi bi-chevron-right" aria-hidden="true"></i></a></div>
                     </aside>
-                {% endif %}
+                {% else %}<section class="dms-panel dms-panel-body"><h2 class="h5">Transfer requests</h2><p class="text-muted mb-0">No open housing requests.</p></section>{% endif %}
+                </div>
             </div>
         {% endwith %}
     {% empty %}
@@ -69,5 +81,6 @@
                 </div>
             {% endif %}
         </section>
+        <section class="mt-3"><h2 class="h5">Accommodation history</h2><div class="dms-panel">{% include "assignments/includes/student_history.html" with assignments=history_preview %}<div class="p-3"><a href="?scope=all">View accommodation history</a></div></div></section>
     {% endfor %}
 </div>

@@ -117,9 +117,18 @@ class StudentBookingListView(StudentBookingMixin, ListView):
         return bookings.filter(closed_at__isnull=True, applicant__user_id=self.request.user.pk)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(
+        context = super().get_context_data(
             section=self.section, filter_labels=self.filter_labels, now=timezone.now(), **kwargs,
         )
+        if self.section == "applications":
+            booking = next(iter(context["bookings"]), None)
+            if booking is None:
+                booking = self.get_student_bookings().filter(
+                    applicant__user=self.request.user,
+                ).order_by("-submitted_at", "-pk").first()
+            if booking:
+                context.update(booking=booking, **_student_ticket_context(booking, self.request.user))
+        return context
 
 
 OPEN_WITHDRAWAL_STATUSES = (
@@ -200,18 +209,25 @@ class StudentBookingDetailView(StudentBookingMixin, BookingTicketMixin, DetailVi
         return self.booking
 
     def get_context_data(self, **kwargs):
-        actor = self.request.user
-        participants = list(_participants(self.booking))
         return super().get_context_data(
-            can_withdraw=_can_withdraw(self.booking, actor),
-            can_respond_to_invitation=_can_respond(self.booking, actor),
-            participants=participants,
-            consent_accepted=sum(p.consent_status == BookingParticipant.ConsentStatus.ACCEPTED for p in participants),
-            own_assignment=_booking_assignments(self.booking).filter(student__user=actor).select_related(
-                "bed__room__floor__building__campus",
-            ).first(),
-            **kwargs,
+            **_student_ticket_context(self.booking, self.request.user), **kwargs,
         )
+
+
+def _student_ticket_context(booking, actor):
+    participants = list(_participants(booking))
+    return {
+        "can_withdraw": _can_withdraw(booking, actor),
+        "can_respond_to_invitation": _can_respond(booking, actor),
+        "participants": participants,
+        "consent_accepted": sum(p.consent_status == BookingParticipant.ConsentStatus.ACCEPTED for p in participants),
+        "own_assignment": _booking_assignments(booking).filter(student__user=actor).select_related(
+            "bed__room__floor__building__campus",
+        ).first(),
+        "booking_history": student_bookings(actor, include_invitations=True).filter(
+            closed_at__isnull=False,
+        ).order_by("-submitted_at", "-pk")[:5],
+    }
 
 
 class BookingDiscoveryForm(StyledFormMixin, forms.Form):
