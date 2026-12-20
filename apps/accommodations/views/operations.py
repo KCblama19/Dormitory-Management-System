@@ -77,7 +77,8 @@ class GenerateRoomsView(CreateRoomView):
         return super().render_form(
             form, generation=True, floor_plans=floor_plans,
             bed_capacities=dict(form.fields["bed_configuration_override"].queryset.values_list("pk", "bed_count")),
-            generation_limit=RoomService.MAX_ROOMS_PER_REQUEST, **extra,
+            generation_limit=RoomService.MAX_ROOMS_PER_REQUEST,
+            generation_bed_limit=RoomService.MAX_BEDS_PER_REQUEST, **extra,
         )
 
     def save(self, form):

@@ -1,0 +1,22 @@
+{% load i18n %}
+<section class="dms-panel" aria-labelledby="dashboard-notifications">
+    <div class="dms-panel-header align-items-center">
+        <h2 id="dashboard-notifications" class="dms-panel-title mb-0">{% translate "Recent notifications" %}</h2>
+        {% if not student_portal %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'notifications:feed' %}">{% blocktranslate with count=notification_preview.unread %}View notifications ({{ count }} unread){% endblocktranslate %}</a>{% endif %}
+    </div>
+    <ul class="list-unstyled mb-0">
+        {% for item in notification_preview.recent %}
+            <li class="dms-dashboard-notification">
+                <i class="bi bi-bell" aria-hidden="true"></i>
+                <div>{% if student_portal %}
+                    {% if item.content.destination %}<a class="dms-notification-title" href="{% url 'notifications:open' item.pk %}">{{ item.content.title }}</a>{% else %}<strong>{{ item.content.title }}</strong>{% endif %}
+                    {% if not item.read_at %}<span class="visually-hidden">Unread</span>{% endif %}
+                    <p class="text-muted mb-1">{{ item.content.description }}</p><time class="small text-muted" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"j M, H:i" }} {{ item.created_at|date:"T" }}</time>
+                {% else %}{% include "notifications/item.html" %}{% endif %}</div>
+            </li>
+        {% empty %}
+            <li class="dms-panel-body text-muted">{% translate "No recent notifications." %}</li>
+        {% endfor %}
+    </ul>
+    {% if student_portal %}<div class="text-center p-3"><a href="{% url 'notifications:feed' %}">Open notification centre ({{ notification_preview.unread }} unread)</a></div>{% endif %}
+</section>

@@ -1,0 +1,17 @@
+{% load l10n %}
+<section class="dms-panel" aria-labelledby="booking-chart-title">
+    <div class="dms-panel-body">
+        <h2 class="dms-panel-title mb-1" id="booking-chart-title">Booking status</h2>
+        <p class="small text-muted">All recorded booking requests, by current status</p>
+        {% if booking_distribution.total %}
+            <div class="dms-admin-donut">
+                <svg viewBox="0 0 120 120" aria-hidden="true">
+                    {% for row in booking_distribution.rows %}<circle cx="60" cy="60" r="42" pathLength="100" fill="none" stroke-width="18" stroke-dasharray="{{ row.size|unlocalize }} 100" stroke-dashoffset="{{ row.offset|unlocalize }}" transform="rotate(-90 60 60)" data-booking-status="{{ row.code }}"/>{% endfor %}
+                    <text x="60" y="64" text-anchor="middle" class="dms-chart-total">{{ booking_distribution.total }}</text>
+                </svg>
+            </div>
+            <ul class="dms-admin-chart-key list-unstyled small mb-0">{% for row in booking_distribution.rows %}<li><i data-booking-status="{{ row.code }}"></i> {{ row.label }} ({{ row.count }})</li>{% endfor %}</ul>
+        {% else %}<p class="text-muted mb-0">No booking requests have been recorded.</p>{% endif %}
+    </div>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'bookings:staff_booking_entry' %}">Booking management <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+</section>

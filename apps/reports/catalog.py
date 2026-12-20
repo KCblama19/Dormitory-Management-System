@@ -54,7 +54,7 @@ INVENTORY_COLUMNS = (
     ("occupied", _("Occupied")),
     ("reserved", _("Reserved")),
     ("held", _("Held")),
-    ("uncommitted", _("Uncommitted available")),
+    ("uncommitted", _("Available beds")),
     ("unavailable", _("Unavailable")),
     ("retired", _("Retired")),
     ("occupancy_rate", _("Physical occupancy rate")),

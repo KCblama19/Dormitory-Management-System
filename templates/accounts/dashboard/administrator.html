@@ -1,0 +1,53 @@
+<div class="dms-admin-control-centre">
+    <h2 class="visually-hidden">Institution-wide capacity and operational work</h2>
+    <div class="dms-kpis dms-admin-primary-metrics">
+        {% include "includes/metric.html" with label="Physical capacity" value=bed_metrics.physical detail=operational_capacity|stringformat:'s'|add:' operational beds' icon="bi-inboxes" only %}
+        {% include "includes/metric.html" with label="Physical occupancy" value=occupancy_percent detail=occupancy_detail tone="info" icon="bi-percent" only %}
+        {% include "includes/metric.html" with label="Pending approvals" value=decision_queues.0.count detail=decision_queues.3.count|stringformat:'s'|add:' allocation proposals awaiting confirmation' tone="warning" icon="bi-clipboard-check" url=decision_queues.0.url only %}
+        {% url 'assignments:reception' as reception %}
+        {% include "includes/metric.html" with label="Expected arrivals" value=reception_counts.arrivals detail="Reserved · reception queue" icon="bi-calendar-check" tone="success" url=reception only %}
+        {% include "includes/metric.html" with label="Open transfers" value=assignment_work_by_key.transfers.count detail="Transfers in progress" icon="bi-arrow-left-right" tone="danger" url=assignment_work_by_key.transfers.url only %}
+    </div>
+    <div class="dms-kpis dms-kpis-compact dms-admin-secondary-metrics" role="group" aria-label="Bed commitments and conditions">
+        {% include "includes/metric.html" with label="Available" value=bed_metrics.uncommitted tone="success" only %}
+        {% include "includes/metric.html" with label="Active holds" value=bed_metrics.held tone="warning" only %}
+        {% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" only %}
+        {% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" only %}
+        {% include "includes/metric.html" with label="Unavailable" value=unavailable_inventory only %}
+    </div>
+    <div class="dms-dashboard-split dms-admin-workspace mb-3">
+        {% include "accounts/dashboard/floor_workspace.html" with workspace=floor_workspace applied_campus=request.GET.campus applied_building=request.GET.building only %}
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/admin_decisions.html" %}
+            {% include "accounts/dashboard/admin_reception.html" %}
+        </div>
+    </div>
+    <div class="dms-dashboard-pair mb-3">
+        {% include "accounts/dashboard/admin_campus_chart.html" %}
+        {% include "accounts/dashboard/admin_booking_chart.html" %}
+    </div>
+    <div class="dms-dashboard-pair mb-3">
+        {% url 'accommodation:building-list' as building_directory %}
+        {% include "accounts/dashboard/occupancy_comparison.html" with scope="buildings" title="Building utilisation" rows=building_occupancy directory_url=building_directory directory_label="Building directory" only %}
+        <section class="dms-panel" aria-labelledby="admin-activity-title">
+            <header class="dms-panel-header"><h2 class="dms-panel-title mb-0" id="admin-activity-title">Recent activity</h2></header>
+            <ul class="list-unstyled mb-0">
+                {% for row in recent_activity %}
+                    <li class="dms-admin-list-row">
+                        <div><a class="fw-semibold" href="{% url 'audit:detail' row.pk %}">{{ row.title }}</a><div class="small text-muted">{{ row.resource }}{% if row.role %} · {{ row.role }}{% endif %}</div></div>
+                        <time class="small text-muted" datetime="{{ row.recorded_at|date:'c' }}">{{ row.recorded_at|date:"d M, H:i T" }}</time>
+                    </li>
+                {% empty %}<li class="dms-panel-body text-muted">No recorded activity yet.</li>{% endfor %}
+            </ul>
+            <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'audit:index' %}">View audit logs <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </section>
+    </div>
+    <div class="dms-kpis dms-dashboard-four">
+        {% include "includes/metric.html" with label="Student profiles" value=student_total detail="Institutional records" only %}
+        {% include "includes/metric.html" with label="Campuses" value=institution_totals.1.1 detail=institution_totals.2.1|stringformat:'s'|add:' buildings' only %}
+        {% include "includes/metric.html" with label="Expiring commitments" value=expiring_holds detail="Open booking holds due within 24 hours" tone="warning" only %}
+        {% include "includes/metric.html" with label="Expected departures" value=reception_counts.departures detail="Scheduled or requested checkout" tone="info" url=reception|add:'?queue=departures' only %}
+    </div>
+    <p class="small text-muted mb-3">Figures reflect recorded accommodation states. Inventory conditions and commitments can overlap. Physical occupancy uses non-retired bed records as its denominator.</p>
+    {% include "accounts/dashboard/notifications.html" %}
+</div>

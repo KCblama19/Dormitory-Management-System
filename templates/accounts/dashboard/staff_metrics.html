@@ -1,9 +1,6 @@
-{% with arrivals=assignment_work_by_key.arrivals overdue=assignment_work_by_key.overdue transfers=assignment_work_by_key.transfers %}
-    <h2 class="visually-hidden">Desk priorities</h2>
-    <div class="dms-kpis dms-dashboard-four">
-        {% include "includes/metric.html" with label="Arrival reservations" value=arrivals.count detail="Through grace deadline" icon="bi-calendar-check" tone="success" url=arrivals.url only %}
-        {% include "includes/metric.html" with label="Overdue reservations" value=overdue.count detail="Check-in deadline passed" icon="bi-clock" tone="warning" url=overdue.url only %}
-        {% include "includes/metric.html" with label="Open transfers" value=transfers.count detail="Transfers in progress" icon="bi-arrow-left-right" tone="info" url=transfers.url only %}
-        {% include "includes/metric.html" with label="Booking allocations" value=booking_preparation_count detail="Pending preparation" icon="bi-clipboard" only %}
-    </div>
-{% endwith %}
+<div class="dms-kpis dms-dashboard-four mb-3">
+    {% include "includes/metric.html" with label="Current residents" value=bed_metrics.occupied detail="Checked-in students" only %}
+    {% include "includes/metric.html" with label="Expected arrivals" value=reception_counts.arrivals detail="Today's check-ins" url=arrivals_url only %}
+    {% include "includes/metric.html" with label="Expected departures" value=reception_counts.departures detail="Today's checkouts" url=departures_url only %}
+    {% include "includes/metric.html" with label="Available beds" value=bed_metrics.uncommitted detail="Operational availability" only %}
+</div>

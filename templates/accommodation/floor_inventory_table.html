@@ -5,7 +5,7 @@
                 <th scope="col">Room</th>
                 <th scope="col" class="text-end">Configured</th>
                 <th scope="col" class="text-end">Physical beds</th>
-                <th scope="col" class="text-end">Uncommitted</th>
+                <th scope="col" class="text-end">Available</th>
                 <th scope="col">Beds and states</th>
             </tr>
         </thead>
@@ -16,7 +16,7 @@
                     <td class="text-end">{{ room.effective_bed_configuration.bed_count }}</td>
                     <td class="text-end">{{ room.physical_bed_count }}</td>
                     <td class="text-end">{{ room.uncommitted_bed_count }}</td>
-                    <td>{% include "accommodation/inventory_beds.html" with room=room show_state=True only %}</td>
+                    <td>{% include "accommodation/inventory_beds.html" with room=room only %}</td>
                 </tr>
             {% endfor %}
         </tbody>

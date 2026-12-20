@@ -2,7 +2,7 @@
 {% load tz %}
 {% with zone=booking.room.floor.building.campus.timezone %}
     <section class="dms-panel dms-form-section dms-ticket-facts mb-3" aria-labelledby="booking-summary">
-        <h2 class="h5" id="booking-summary">Booking summary</h2>
+        <h2 class="h5" id="booking-summary">{% if operations_ticket %}Booking summary{% else %}Requested accommodation{% endif %}</h2>
         <dl class="dms-form-grid">
             {% include "includes/detail_field.html" with label="Campus" value=booking.room.floor.building.campus.name only %}
             {% include "includes/detail_field.html" with label="Building" value=booking.room.floor.building.name only %}
@@ -33,46 +33,5 @@
             <p class="mb-0">No beds are held until every roommate accepts. Availability and eligibility may change before the final response.</p>
         {% endif %}
     </section>
-    {% if booking.roommate_group_id %}
-    <section class="dms-panel mb-3" aria-labelledby="booking-participants">
-        <div class="dms-panel-header">
-            <h2 class="dms-panel-title" id="booking-participants">Participants · {{ consent_accepted }} of {{ participants|length }} accepted</h2>
-        </div>
-        <div class="table-responsive">
-            <table class="table dms-table" aria-labelledby="booking-participants">
-                <thead>
-                    <tr>
-                        <th scope="col">Student</th>
-                        <th scope="col">Consent</th>
-                        <th scope="col">Selected bed</th>
-                        <th scope="col">Bed hold</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for participant in participants %}
-                        <tr>
-                            <th scope="row">
-                                {{ participant.student.full_name }}
-                                {% if operations_ticket or participant.student.user_id == request.user.pk %}
-                                    <div class="text-muted fw-normal">{{ participant.student.student_id }}</div>
-                                {% endif %}
-                                {% if participant.student_id == booking.applicant_id %}<span class="text-muted"> · Applicant</span>{% endif %}
-                            </th>
-                            <td>{{ participant.get_consent_status_display }}</td>
-                            <td>{% if participant.selected_bed %}Bed {{ participant.selected_bed.position }}{% else %}Legacy · No selection{% endif %}</td>
-                            <td>
-                                {% for hold in participant.holds.all %}
-                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% include "bookings/includes/hold_status_label.html" with hold=hold only %}
-                                    {% if not forloop.last %}<br>{% endif %}
-                                {% empty %}
-                                    No hold
-                                {% endfor %}
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-    {% endif %}
+    {% if not student_portal_split %}{% include "bookings/includes/participants.html" %}{% endif %}
 {% endwith %}

@@ -84,7 +84,7 @@ The classifications below apply to the current product requirements and the comp
 | End-to-end frontend workflows, responsive layouts and native paths | Implemented but not fully verified | Representative six-width and no-script evidence. Remaining interactive state, touch and alternative-engine coverage is in D10. |
 | System-wide density, terminology and encoding (CD-024–026) | Partially implemented | Representative narrow and bilingual fixture coverage. The full copy, long-value and export audit remains open. |
 | Screen-reader operation, browser zoom and saved-password autofill (CD-027) | Implemented but not fully verified | Automated accessibility and session evidence. Manual assistive-technology and saved-profile browser assessment remain open. |
-| Full Chinese interface | Missing | English interface and Unicode data presentation are present. The shell advertises language switching as unavailable. |
+| Full Chinese interface | Deferred by explicit owner decision (D11.8) | English interface and Unicode data presentation remain. The unfinished language indicator is removed from the authenticated shell in D11.9. |
 | Independent booking-period switch (CD-017) | Requires owner policy decision | Define what happens to active requests and holds. |
 | Project-independent frontend guide (CD-031) | Deferred at D10, delivered at P13.6 | [Product frontend design standard](PRODUCT_FRONTEND_DESIGN_STANDARD.md) |
 | Ordinary-planner allocation performance | Verified on synthetic PostgreSQL fixtures | P13.3 rewrote the advisory roster predicate. Measured first-page, last-page and exact-ID reads, added a query-growth test and ran all 1,497 tests with ordinary planner settings. [P13.3 acceptance](P13_3_PERFORMANCE_ACCEPTANCE.md) |
@@ -100,3 +100,17 @@ The [final acceptance report](P13_6_FINAL_ACCEPTANCE.md) maps the implementation
 | Optional delegate role | Outside current scope. The accepted roles are global administrator, building manager, building staff and student. |
 | Generalized event notifications | Delivered at D11.3 for supported operational events and authorized recipients. [D11.3 acceptance](UAT_D11_3_NOTIFICATIONS_ACCEPTANCE.md) |
 | Administrative audit trail | D11.4 centralizes documented business events and provides safe access to Django admin history. The acceptance report records domain evidence and remaining gaps. [D11.4 acceptance](UAT_D11_4_AUDIT_LOGS_ACCEPTANCE.md) |
+
+## D11.9 refinement reconciliation
+
+The binding D11.9 visual reference guides the CampusDorm shell, dashboard hierarchy, compact bed positions and operational presentation. The existing role and institutional scope remain authoritative. See [D11.9 acceptance evidence](UAT_D11_9_FINAL_VISUAL_AND_INTEGRATED_ACCEPTANCE.md) for actual verification and outstanding owner acceptance.
+
+| Requirement | Disposition |
+| --- | --- |
+| Shared shell, dashboards, compact position tiles, reception and monitoring presentation | Implemented and verified in representative browser captures at six viewport widths. Outstanding owner visual and assistive-technology acceptance is recorded in D11.9. |
+| Global administrator accommodation control centre | D11.9-R restores the owner's preferred five primary metrics, secondary bed states, selected-floor inventory, pending decisions, reception, campus and booking charts, building utilisation and recent audit activity. Verification and owner visual approval are tracked in the [D11.9-R report](UAT_D11_9_R_ADMIN_DASHBOARD_ACCEPTANCE.md). |
+| Floor generation limits and simulation | Revised to the bounded building-setup room and bed limits; focused PostgreSQL verification recorded in D11.9. |
+| Unexpected skip-link appearance | Not reproduced on initial load, keyboard activation, browser Back and representative focus-return replay. Native accessible link retained. |
+| English and Simplified Chinese localization | Deferred by explicit owner decision. Existing internationalization infrastructure retained. |
+| Independent booking-period enable/disable | Requires owner business-policy decision. |
+| Deployment and disaster recovery | Prior local isolated evidence remains applicable to its checkpoint. Host-specific deployment, recovery and final release acceptance remain gated. |

@@ -9,14 +9,15 @@
 {% block content %}
     <header class="dms-page-header">
         <div>
-            <h1 class="dms-page-title">My bookings</h1>
-            <p class="dms-page-description">Track your applications, roommate invitations and past outcomes.</p>
+            <p class="dms-page-eyebrow">Student portal</p><h1 class="dms-page-title">My booking</h1>
+            <p class="dms-page-description">{% if booking %}Booking {{ booking.pk }} &middot; Submitted {% format_campus_arrival booking.submitted_at booking.room.floor.building.campus %}{% else %}Track your applications, roommate invitations and past outcomes.{% endif %}</p>
         </div>
         <div class="dms-page-actions">
             <a href="{% url 'bookings:student_booking_create' %}" class="btn btn-primary">Find accommodation</a>
             <a href="{% url 'bookings:student_group_booking_create' %}" class="btn btn-outline-secondary">Book with roommates</a>
         </div>
     </header>
+    {% if booking %}{% include "bookings/includes/student_portal_booking.html" %}{% endif %}
     {% include "bookings/includes/tabs.html" with filter_label="Booking views" %}
     {% if bookings %}
         <div class="dms-panel table-responsive">

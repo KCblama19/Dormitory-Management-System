@@ -23,6 +23,9 @@ The integrated CampusDorm baseline is `bba898677746ae97fdca1481e4b10415fb8ccae1`
 | UAT-D11.5 | Scoped operational reporting, filtered CSV downloads and browser printing | [D11.5 acceptance report](UAT_D11_5_REPORTS_AND_EXPORTS_ACCEPTANCE.md) |
 | UAT-D11.6 | Scoped reception queues, reviewed individual and bulk operations, and printable reservation slips | [D11.6 acceptance report](UAT_D11_6_RECEPTION_AND_RESERVATION_SLIPS_ACCEPTANCE.md) |
 | UAT-D11.7 | Contextual student dashboard, date-free authorized discovery, booking progress and My Accommodation | [D11.7 acceptance report](UAT_D11_7_STUDENT_ACCOMMODATION_EXPERIENCE_ACCEPTANCE.md) |
+| UAT-D11.8 | English and Simplified Chinese localization | Deferred by explicit owner decision for a future release. |
+| UAT-D11.9 | CampusDorm visual refinement, inventory generation consistency and integrated product acceptance | [D11.9 evidence and remaining gates](UAT_D11_9_FINAL_VISUAL_AND_INTEGRATED_ACCEPTANCE.md) |
+| UAT-D11.9-R | Restore the global administrator accommodation control centre using the owner's superseding structural reference | [D11.9-R administrator dashboard acceptance](UAT_D11_9_R_ADMIN_DASHBOARD_ACCEPTANCE.md) |
 
 ## D10 integrated stabilization
 

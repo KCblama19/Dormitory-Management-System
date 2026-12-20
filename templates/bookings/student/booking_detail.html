@@ -5,10 +5,8 @@
     {% url "bookings:student_booking_list" as list_url %}
     {% include "includes/breadcrumbs.html" with parent_label="Bookings" parent_url=list_url current_label="Booking details" only %}
 {% endblock %}
+{% load workspace_tags %}
 {% block content %}
-    <header class="dms-page-header"><h1 class="dms-page-title">Booking details</h1></header>
-    {% include "bookings/includes/ticket_body.html" %}
-    <div class="dms-form-actions flex-wrap">
-        {% include "bookings/includes/ticket_actions.html" %}
-    </div>
+    <header class="dms-page-header"><div><p class="dms-page-eyebrow">Student portal</p><h1 class="dms-page-title">My booking</h1><p class="dms-page-description">{{ booking.pk }} &middot; Submitted {% format_campus_arrival booking.submitted_at booking.room.floor.building.campus %}</p></div></header>
+    {% include "bookings/includes/student_portal_booking.html" %}
 {% endblock %}

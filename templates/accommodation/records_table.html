@@ -31,7 +31,11 @@
                     {% url detail_route record.pk as detail_url %}
                     <tr data-record-row>
                         <th scope="row">
+                            {% if contextual and route == "bed" %}
+                                {% include "accommodation/bed_tile.html" with bed=record label=record.state_label tone=record.state_tone icon=record.state_icon url=detail_url record_link=True only %}
+                            {% else %}
                             <a href="{{ detail_url }}" class="dms-table-primary" data-record-link{% if route == "bed" %} data-record-drawer="bed"{% endif %}>{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% elif route == "bed" %}{% if contextual %}{{ record.position }}{% else %}{{ record.code }}{% endif %}{% elif route == "room" %}{{ record.full_code }}{% else %}{{ record }}{% endif %}</a>
+                            {% endif %}
                             {% if route == "campus" or route == "building" %}
                                 <div class="small text-muted fw-normal">{{ record.code }}{% if route == "building" %} · No. {{ record.building_number }}{% endif %}</div>
                             {% endif %}

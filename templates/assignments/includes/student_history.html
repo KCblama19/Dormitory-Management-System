@@ -1,23 +1,23 @@
-{% load i18n %}
-<ul class="list-group list-group-flush" aria-label="{% translate 'Accommodation history' %}">
-    {% for assignment in assignments %}
-        <li class="list-group-item v8-history-entry">
-            <div>
-                {% include "assignments/includes/location.html" with bed=assignment.bed only %}
-            </div>
-            <div class="small">
-                {% include "assignments/includes/recorded_dates.html" with assignment=assignment campus=assignment.bed.room.floor.building.campus only %}
-            </div>
-            <div class="v8-history-action">
-                {% if assignment.completed_transfer %}
-                    <span class="dms-status" data-tone="info">{% translate "Transfer completed" %}</span>
-                {% else %}
-                    {% include "assignments/includes/status.html" with record=assignment only %}
-                {% endif %}
-                <a href="{% url 'assignments:assignment-detail' assignment.pk %}">View details <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
-            </div>
-        </li>
-    {% empty %}
-        <li class="dms-empty-state list-group-item">{% if request.GET.status or request.GET.room or request.GET.bed or request.GET.building %}No records match these filters.{% else %}No accommodation records yet.{% endif %}</li>
-    {% endfor %}
-</ul>
+{% load i18n workspace_tags %}
+<div class="table-responsive" tabindex="0" role="region" aria-label="Accommodation history">
+    <table class="table dms-table mb-0">
+        <thead><tr><th scope="col">Assignment</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Checked in</th><th scope="col">Checked out</th></tr></thead>
+        <tbody>
+            {% for assignment in assignments %}
+                {% with campus=assignment.bed.room.floor.building.campus %}
+                    <tr>
+                        <th scope="row"><a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.bed.room.full_code }} &middot; Bed {{ assignment.bed.position }}</a></th>
+                        <td>{% if assignment.transfer_request_id %}Transfer{% else %}{{ assignment.allocation_member.allocation_request.get_source_display }}{% endif %}</td>
+                        <td>{% if assignment.completed_transfer %}<span class="dms-status" data-tone="info">Transfer completed</span>{% else %}{% include "assignments/includes/status.html" with record=assignment only %}{% endif %}
+                            {% if assignment.cancelled_at or assignment.expired_at or assignment.terminated_at %}<div class="small">{% include "assignments/includes/recorded_dates.html" with assignment=assignment campus=campus only %}</div>{% endif %}
+                        </td>
+                        <td>{% if assignment.actual_check_in %}{% format_campus_arrival assignment.actual_check_in campus %}{% else %}&mdash;{% endif %}</td>
+                        <td>{% if assignment.actual_check_out %}{% format_campus_arrival assignment.actual_check_out campus %}{% else %}&mdash;{% endif %}</td>
+                    </tr>
+                {% endwith %}
+            {% empty %}
+                <tr><td colspan="5" class="dms-empty-state">{% if request.GET.status or request.GET.room or request.GET.bed or request.GET.building %}No records match these filters.{% else %}No accommodation records yet.{% endif %}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

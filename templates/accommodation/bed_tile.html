@@ -1,0 +1,10 @@
+<{% if url %}a href="{{ url }}" data-record-drawer="bed"{% if record_link %} data-record-link{% endif %}{% else %}span role="img"{% endif %}
+    class="dms-inventory-bed dms-inventory-bed-compact dms-status" data-tone="{{ tone }}"
+    aria-label="Room {{ bed.room.full_code }} bed {{ bed.position }} ({{ bed.code }}) &middot; {{ label }} &middot; Condition {{ bed.get_status_display }}"
+    title="{{ bed.code }} &middot; {{ label }} &middot; Condition {{ bed.get_status_display }}">
+    <svg class="dms-bed-symbol" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+        <path d="M6 15 V8 Q6 5 9 5 H27 Q30 5 30 8 V15 M2 32 V19 Q2 15 6 15 H30 Q34 15 34 19 V32 M2 26 H34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="18" y="24" text-anchor="middle" fill="currentColor">{{ bed.position }}</text>
+    </svg>
+    <i class="bi {{ icon }} dms-bed-state-icon" aria-hidden="true"></i>
+</{% if url %}a{% else %}span{% endif %}>

@@ -716,7 +716,7 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         if not self.show_history:
             assignments = assignments.filter(status__in=active)
         elif self.self_service:
-            assignments = assignments.exclude(status__in=active).annotate(
+            assignments = assignments.select_related("allocation_member__allocation_request").exclude(status__in=active).annotate(
                 completed_transfer=Exists(TransferRequest.objects.filter(
                     source_assignment_id=OuterRef("pk"), status=TransferRequest.Status.COMPLETED,
                 )),
@@ -775,7 +775,7 @@ class AssignmentListView(LoginRequiredMixin, ListView):
                 to_attr="open_checkouts",
             ))
         if student_current:
-            return assignments.order_by(
+            return assignments.select_related("allocation_member__allocation_request").order_by(
                 Case(When(status=Assignment.Status.CHECKED_IN, then=Value(0)), default=Value(1)),
                 "-reserved_at", "-pk",
             )
@@ -794,6 +794,14 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         context["work_item"] = self.work_item
         context["work_title"] = self.work_options.get(self.work_item)
         assignments = list(context["assignments"])
+        if self.self_service and not self.show_history:
+            context["history_preview"] = assignments_visible_to(self.request.user).exclude(
+                status__in=(Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN),
+            ).annotate(
+                completed_transfer=Exists(TransferRequest.objects.filter(
+                    source_assignment_id=OuterRef("pk"), status=TransferRequest.Status.COMPLETED,
+                )),
+            ).select_related("allocation_member__allocation_request").order_by("-reserved_at", "-pk")[:5]
         if self.self_service and not self.show_history and not assignments:
             _, _, scope, has_future = student_discovery_scope(self.request.user.student)
             context["can_discover"] = scope == "current" or has_future

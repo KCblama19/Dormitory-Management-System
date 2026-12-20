@@ -1,11 +1,11 @@
 {% load i18n %}
-<div class="dms-notification-meta">
-    <span>{{ item.content.category }}</span>
-    <time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"SHORT_DATETIME_FORMAT" }} {{ item.created_at|date:"T" }}</time>
-    {% if not item.read_at %}<strong class="dms-notification-state">{% translate "Unread" %}</strong>{% endif %}
-</div>
 {% if item.content.destination %}
 <a class="dms-notification-title" href="{% url 'notifications:open' item.pk %}">{{ item.content.title }}</a>
 {% else %}
 <strong class="dms-notification-title">{{ item.content.title }}</strong>
 {% endif %}
+{% if not item.read_at %}<span class="dms-status" data-tone="info">{% translate "Unread" %}</span>{% endif %}
+<div class="dms-notification-meta mt-1">
+    <span>{{ item.content.category }}</span>
+    <time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"SHORT_DATETIME_FORMAT" }} {{ item.created_at|date:"T" }}</time>
+</div>

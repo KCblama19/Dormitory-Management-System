@@ -1,0 +1,18 @@
+<section class="dms-panel" id="reception-desk">
+    <header class="dms-panel-header"><h2 class="dms-panel-title mb-0">Reception desk · Today</h2></header>
+    <nav class="dms-admin-floor-tabs dms-inventory-switch" aria-label="Reception queues">
+        <a href="?floor={{ floor_workspace.floor.pk }}&amp;desk=arrivals#reception-desk" class="btn btn-sm btn-outline-secondary"{% if desk == "arrivals" %} aria-current="page"{% endif %}>Arrivals ({{ reception_counts.arrivals }})</a>
+        <a href="?floor={{ floor_workspace.floor.pk }}&amp;desk=departures#reception-desk" class="btn btn-sm btn-outline-secondary"{% if desk == "departures" %} aria-current="page"{% endif %}>Departures ({{ reception_counts.departures }})</a>
+    </nav>
+    <ul class="list-unstyled mb-0">
+        {% for row in desk_rows %}
+            <li class="dms-admin-list-row">
+                <div><a class="fw-semibold" href="{% url 'assignments:assignment-detail' row.pk %}">{{ row.student.full_name }}</a><div class="small text-muted">{{ row.bed.room.full_code }} · Bed {{ row.bed.position }}</div></div>
+                <span class="small text-muted">{% if desk == "arrivals" %}{{ row.expected_check_in }}{% else %}{% firstof row.pending_departure row.expected_check_out %}{% endif %}</span>
+            </li>
+        {% empty %}
+            <li class="dms-panel-body text-center text-muted py-4">No {{ desk }} scheduled for today.</li>
+        {% endfor %}
+    </ul>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{{ reception_url }}">Open reception workspace <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+</section>

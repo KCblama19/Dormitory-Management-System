@@ -59,7 +59,7 @@ class ReceptionFilters(forms.Form):
         return data
 
 
-def queue_data(actor, filters, queue):
+def queue_data(actor, filters, queue, *, include_counts=True):
     pending = pending_checkouts().filter(assignment_id=OuterRef("pk"))
     assignments = assignment_deadlines(assignments_visible_to(actor)).alias(
         last_operation=Coalesce("actual_check_out", "actual_check_in"),
@@ -115,7 +115,7 @@ def queue_data(actor, filters, queue):
             conditions[key] &= Q(expected_check_in=day)
         conditions["departures"] &= Q(expected_check_out=day) | Q(requested_departure=day)
         conditions["recent"] &= Q(operation_day=day)
-    counts = {key: assignments.filter(condition).count() for key, condition in conditions.items()}
+    counts = {key: assignments.filter(condition).count() for key, condition in conditions.items()} if include_counts else {}
     order = {
         "arrivals": ("expected_check_in",), "overdue": ("check_in_deadline",),
         "departures": (F("requested_departure").asc(nulls_last=True), F("expected_check_out").asc(nulls_last=True)),

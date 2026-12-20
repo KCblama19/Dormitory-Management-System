@@ -17,6 +17,8 @@
         function update() {
             const floor = floors[floorField.value];
             if (!floor) {
+                countField.max = summary.dataset.roomLimit;
+                countField.setCustomValidity("");
                 summary.textContent = "Select a floor to estimate inventory.";
                 return;
             }
@@ -24,11 +26,16 @@
             const beds = capacities[configuration.value] ?? floor.beds;
             const source = configuration.value ? "Room override" : `${floor.source} · ${floor.configuration}`;
             const slots = floor.remaining === null ? "No floor room limit" : `${floor.remaining} remaining room slots`;
-            const estimate = Number.isInteger(count) && count > 0 ? ` · ${count} rooms · ${count * beds} beds` : "";
-            const warning = floor.remaining !== null && count > floor.remaining ? " · Exceeds remaining room slots" : "";
-            summary.textContent = `${source} · ${beds} beds per room · ${slots}${estimate}${warning}`;
+            const maximum = Math.min(Number(summary.dataset.roomLimit), Math.floor(Number(summary.dataset.bedLimit) / beds), floor.remaining ?? Infinity);
+            countField.max = String(maximum);
+            countField.setCustomValidity(maximum === 0 ? "No rooms can be generated for this floor and configuration." : "");
+            const estimate = Number.isInteger(count) && count > 0 && count <= maximum ? ` · ${count} rooms · ${count * beds} beds` : "";
+            summary.textContent = `${source} · ${beds} beds per room · ${slots} · Up to ${maximum} rooms in this batch${estimate}`;
         }
-        for (const control of [floorField, countField, configuration]) control.addEventListener("input", update);
+        for (const control of [floorField, countField, configuration]) {
+            control.addEventListener("input", update);
+            control.addEventListener("change", update);
+        }
         update();
     }
 

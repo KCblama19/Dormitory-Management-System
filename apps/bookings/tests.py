@@ -1114,6 +1114,28 @@ class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
     def setUpTestData(cls):
         cls.set_up_booking_data()
 
+    def test_book_a_bed_opens_the_booking_form_before_selecting_a_date(self):
+        self.client.force_login(self.competitor.user)
+        url = self.student_url("create")
+        page = self.client.get(url)
+        self.assertContains(page, f'<a class="btn btn-dark flex-fill" href="{url}?stage=select">Book a bed</a>', html=True)
+        self.assertNotContains(page, 'name="planned_check_in"')
+
+        booking_form = self.client.get(url, {"stage": "select"})
+        self.assertTemplateUsed(booking_form, "bookings/student/booking_form.html")
+        self.assertContains(booking_form, 'name="planned_check_in"')
+        self.assertEqual(booking_form.context["room_cards"], [])
+        dated = self.client.get(url, {"stage": "select", "planned_check_in": self.day.isoformat()})
+        self.assertTemplateUsed(dated, "bookings/student/booking_form.html")
+        self.assertIn(self.room.pk, [room.pk for room in dated.context["room_cards"]])
+        self.assertFalse(BookingRequest.objects.exists())
+
+        BookingPeriod.objects.filter(pk=self.period.pk).update(closes_at=timezone.now())
+        closed = self.client.get(url)
+        self.assertContains(closed, '<button class="btn btn-dark flex-fill" type="button" disabled>Book a bed</button>', html=True)
+        unavailable = self.client.get(url, {"stage": "select", "planned_check_in": self.day.isoformat()})
+        self.assertEqual(unavailable.context["room_cards"], [])
+
     def test_current_inventory_is_read_only_and_separate_from_closed_or_upcoming_periods(self):
         self.client.force_login(self.competitor.user)
         url = self.student_url("create")
@@ -1125,7 +1147,7 @@ class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
         booking = self.submit()
         room = self.client.get(url, {"room_id": self.room.pk})
         self.assertContains(room, "Held")
-        self.assertContains(room, "Uncommitted")
+        self.assertContains(room, "Available")
         self.assertNotContains(room, self.organizer.full_name)
         now = timezone.now()
         BookingPeriod.objects.filter(pk=self.period.pk).update(

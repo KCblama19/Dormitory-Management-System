@@ -5,6 +5,7 @@
             <a href="{{ children.choose_floor }}">Choose building or campus</a>
         {% endif %}
     </div>
+    <div class="dms-inventory-navigation">
     <nav class="dms-inventory-switch" aria-label="Floors in {{ record.building.name }}">
         {% for floor, url in children.floor_links %}
             <a class="btn btn-sm btn-outline-secondary" href="{{ url }}"{% if floor.pk == record.pk %} aria-current="page"{% endif %}>Floor {{ floor.floor_number }}</a>
@@ -14,11 +15,12 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='grid' %}"{% if children.view == 'grid' %} aria-current="page"{% endif %}>Map</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='table' %}"{% if children.view == 'table' %} aria-current="page"{% endif %}>Table</a>
     </nav>
+    </div>
     <form method="get" class="dms-filter-bar dms-inventory-filters" aria-label="Filter floor inventory" data-directory-filters>
         <input type="hidden" name="view" value="{{ children.view }}">
         <div>
             <label for="inventory-match" class="form-label">Match search against</label>
-            <select id="inventory-match" name="match" class="form-select">
+            <select id="inventory-match" name="match" class="form-select{% if children.match == 'room' %} is-filter-applied{% endif %}" data-filter-default="bed">
                 <option value="bed"{% if children.match == "bed" %} selected{% endif %}>Bed positions</option>
                 <option value="room"{% if children.match == "room" %} selected{% endif %}>Room positions</option>
             </select>
@@ -29,24 +31,14 @@
         <div class="dms-filter-actions">
             <button type="submit" class="btn btn-outline-primary">Apply</button>
             {% if children.filtered %}
-                <a href="?view={{ children.view }}&amp;match={{ children.match }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>
+                <a href="?view={{ children.view }}&amp;match={{ children.match }}" class="btn btn-ghost" data-filter-link aria-label="Clear all filters"><i class="bi bi-x-lg" aria-hidden="true"></i> Clear</a>
             {% endif %}
         </div>
     </form>
     {% if page %}
         {% if children.view == "grid" %}
             <p class="small text-muted mb-1">Schematic room layout ordered by room position.</p>
-            <div class="dms-inventory-rooms">
-                {% for room in page %}
-                    <section class="dms-inventory-room" aria-labelledby="inventory-room-{{ room.pk }}">
-                        <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
-                            <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
-                        </h3>
-                        <p class="small text-muted mb-2">{{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical beds · {{ room.uncommitted_bed_count }} uncommitted</p>
-                        {% include "accommodation/inventory_beds.html" with room=room only %}
-                    </section>
-                {% endfor %}
-            </div>
+            {% include "accommodation/inventory_room_grid.html" with page=page only %}
         {% else %}
             {% include "accommodation/floor_inventory_table.html" with page=page only %}
         {% endif %}

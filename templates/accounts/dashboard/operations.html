@@ -1,70 +1,49 @@
-{% if administrator or manager %}
-    {% include "accounts/dashboard/capacity_metrics.html" %}
-    <div class="dms-dashboard-split dms-dashboard-capacity-layout mb-3">
-        {% include "accounts/dashboard/bed_inventory.html" %}
-        <div class="dms-dashboard-stack dms-dashboard-work">
-            {% include "accounts/dashboard/decisions.html" %}
-            {% include "accounts/dashboard/assignment_work.html" %}
-        </div>
-        {% include "accounts/dashboard/booking_queues.html" %}
+{% if manager %}
+    <div class="dms-kpis dms-dashboard-four mb-3">
+        {% include "includes/metric.html" with label="Total beds" value=bed_metrics.physical detail="Non-retired physical inventory" only %}
+        {% if bed_metrics.physical %}
+            {% widthratio bed_metrics.occupied bed_metrics.physical 100 as percent %}
+            {% include "includes/metric.html" with label="Occupied beds" value=bed_metrics.occupied detail=percent|stringformat:"s"|add:"% occupancy" only %}
+        {% else %}
+            {% include "includes/metric.html" with label="Occupied beds" value=bed_metrics.occupied detail="No physical beds" only %}
+        {% endif %}
+        {% include "includes/metric.html" with label="Available beds" value=bed_metrics.uncommitted detail="Operational availability" only %}
+        {% include "includes/metric.html" with label="Pending approvals" value=pending_approvals detail="Awaiting your review" only %}
     </div>
+    {% include "accounts/dashboard/operation_cards.html" with title="Needs your decision" cards=decision_cards horizontal=True only %}
+    <div class="dms-dashboard-split dms-operations-split mb-3">
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/floor_workspace.html" with workspace=floor_workspace %}
+            <section class="dms-panel">
+                <header class="dms-panel-header"><h2 class="dms-panel-title">Reception schedule · Today</h2></header>
+                <div class="dms-panel-body dms-dashboard-pair">
+                    {% include "includes/metric.html" with label="Expected arrivals" value=reception_counts.arrivals url=arrivals_url only %}
+                    {% include "includes/metric.html" with label="Expected departures" value=reception_counts.departures url=departures_url only %}
+                </div>
+                <a class="dms-panel-footer dms-dashboard-panel-link" href="{{ reception_url }}">Open reception workspace <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </section>
+        </div>
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/operation_cards.html" with title="Quick actions" cards=quick_actions only %}
+            {% include "accounts/dashboard/notifications.html" %}
+        </div>
+    </div>
+    {% include "accounts/dashboard/operation_cards.html" with title="Operational follow-up" cards=followup_cards horizontal=True only %}
 {% else %}
     {% include "accounts/dashboard/staff_metrics.html" %}
-    <div class="dms-dashboard-split dms-dashboard-desk mb-3">
-        {% include "accounts/dashboard/assignment_work.html" %}
-        {% include "accounts/dashboard/decisions.html" %}
+    {% include "accounts/dashboard/operation_cards.html" with title="Quick actions" cards=quick_actions horizontal=True only %}
+    <div class="dms-dashboard-split dms-operations-split mb-3">
+        {% include "accounts/dashboard/operations_reception.html" %}
+        {% include "accounts/dashboard/operation_cards.html" with title="Operational follow-up" cards=followup_cards only %}
     </div>
-    <div class="dms-dashboard-pair dms-dashboard-desk mb-3">
-        {% include "accounts/dashboard/booking_queues.html" %}
-        {% include "accounts/dashboard/bed_inventory.html" %}
-    </div>
-{% endif %}
-
-{% if administrator %}
-    {% url 'accommodation:campus-list' as campus_directory %}
-    {% url 'accommodation:building-list' as building_directory %}
-    <div class="dms-dashboard-pair mb-3">
-        {% include "accounts/dashboard/occupancy_comparison.html" with scope="campuses" title="Occupancy by campus" rows=campus_occupancy directory_url=campus_directory directory_label="Campus directory" only %}
-        {% include "accounts/dashboard/occupancy_comparison.html" with scope="buildings" title="Building utilization" rows=building_occupancy directory_url=building_directory directory_label="Building directory" only %}
-    </div>
-    <section class="dms-panel mb-4" aria-labelledby="institution-heading">
-        <div class="dms-panel-body">
-            <h2 id="institution-heading" class="dms-panel-title mb-2">Institution totals</h2>
-            <dl class="row g-2 mb-0">
-                {% for label, total in institution_totals %}
-                    <div class="col-sm-4">
-                        <dt>{{ label }} <span class="fw-normal text-muted">(all statuses)</span></dt>
-                        <dd class="h4 mb-0">{{ total }}</dd>
-                    </div>
-                {% endfor %}
-            </dl>
+    <div class="dms-dashboard-split dms-operations-split mb-3">
+        {% include "accounts/dashboard/floor_workspace.html" with workspace=floor_workspace %}
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/notifications.html" %}
+            {% include "accounts/dashboard/bed_inventory.html" %}
         </div>
-    </section>
-{% endif %}
-
-<section class="dms-panel mb-4" aria-labelledby="operations-links-heading">
-    <div class="dms-panel-body">
-        <h2 id="operations-links-heading" class="dms-panel-title mb-2">Workspace links</h2>
-        <ul class="list-inline mb-0 d-flex flex-wrap gap-3">
-            {% if administrator %}
-                <li><a href="{% url 'university:university-list' %}">Universities</a></li>
-                <li><a href="{% url 'accommodation:building-list' %}">Buildings</a></li>
-                <li><a href="{% url 'profiles:student-list' %}">Students</a></li>
-                <li><a href="{% url 'profiles:staff-list' %}">Staff</a></li>
-                <li><a href="{% url 'profiles:enrollment-list' %}">Enrollments</a></li>
-                <li><a href="{% url 'profiles:campus-assignment-list' %}">Campus placements</a></li>
-                <li><a href="{% url 'profiles:import-history' %}">Bulk imports</a></li>
-                <li><a href="{% url 'bookings:staff_booking_entry' %}">Booking management by building</a></li>
-            {% else %}
-                <li><a href="{% url 'accommodation:building-detail' dashboard_building.pk %}">My building</a></li>
-                <li><a href="{% url 'profiles:staff-self' %}">My staff profile</a></li>
-                {% if can_manage_periods %}
-                    <li><a href="{% url 'bookings:staff_booking_period_list' dashboard_building.pk %}">Booking periods</a></li>
-                {% endif %}
-            {% endif %}
-            <li><a href="{% url 'accommodation:bed-list' %}">Bed directory</a></li>
-            <li><a href="{% url 'assignments:assignment-list' %}">Assignments</a></li>
-            <li><a href="{% url 'assignments:allocation-request-list' %}">Allocations</a></li>
-        </ul>
     </div>
-</section>
+{% endif %}
+{% if recent_bookings or recent_proposals or decision_queues.1.count %}
+    {% include "accounts/dashboard/booking_queues.html" %}
+{% endif %}

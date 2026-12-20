@@ -44,10 +44,10 @@ def inventory_counts():
     }
 
 
-UNCOMMITTED = ("Uncommitted", "success", "bi-check")
+UNCOMMITTED = ("Available", "success", "bi-check-lg")
 HELD = ("Held", "warning", "bi-hourglass")
 RESERVED = ("Reserved", "info", "bi-calendar-check")
-OCCUPIED = ("Occupied", "danger", "bi-person-fill")
+OCCUPIED = ("Occupied", "danger", "bi-person")
 UNAVAILABLE = ("Unavailable", "neutral", "bi-slash-circle")
 RETIRED = ("Retired", "neutral", "bi-archive")
 BED_LEGEND = (UNCOMMITTED, HELD, RESERVED, OCCUPIED, UNAVAILABLE, RETIRED)

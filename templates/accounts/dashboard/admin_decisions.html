@@ -1,0 +1,17 @@
+<section class="dms-panel" aria-labelledby="admin-decisions-title">
+    <header class="dms-panel-header"><h2 class="dms-panel-title mb-0" id="admin-decisions-title"><i class="bi bi-clipboard-check text-muted me-1" aria-hidden="true"></i> Pending approvals</h2><span class="dms-status" data-tone="warning">{{ decision_queues.0.count }} open</span></header>
+    <ul class="list-unstyled mb-0">
+        {% for booking in recent_bookings %}
+            <li class="dms-admin-list-row"><div><a class="fw-semibold" href="{% url 'bookings:staff_booking_detail' booking.room.floor.building_id booking.pk %}">{{ booking.room.floor.building.name }} · {{ booking.room.full_code }}</a><div class="small text-muted">{{ booking.get_status_display }}</div></div><span class="small text-muted">{{ booking.expires_at|date:"d M, H:i T" }}</span></li>
+        {% empty %}<li class="dms-panel-body text-muted">No upcoming booking decisions.</li>{% endfor %}
+        {% for proposal in recent_proposals %}
+            <li class="dms-admin-list-row"><div><a class="fw-semibold" href="{% url 'assignments:allocation-request-detail' proposal.pk %}">{{ proposal.building.name }} · {{ proposal.get_allocation_strategy_display }} proposal</a><div class="small text-muted">{{ proposal.get_status_display }}</div></div></li>
+        {% endfor %}
+    </ul>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{{ decision_queues.0.url }}">Review booking queue <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{{ decision_queues.3.url }}">Allocation proposals ({{ decision_queues.3.count }}) <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    <details class="dms-panel-footer small">
+        <summary>Other open decisions</summary>
+        <ul class="list-unstyled mb-0 mt-2">{% for item in decision_queues %}{% if forloop.counter != 1 and forloop.counter != 4 %}<li class="py-1"><a href="{{ item.url }}">{{ item.label }} ({{ item.count }})</a></li>{% endif %}{% endfor %}</ul>
+    </details>
+</section>

@@ -94,7 +94,7 @@ class HierarchyTests(TestCase):
         url = accommodation_url("room-detail", self.room)
         response = self.client.get(url, {"section": "settings"})
         metrics = {name: value for name, value, _ in response.context["detail"]["metrics"]}
-        self.assertEqual(metrics, {"Physical beds": 0, "Occupied beds": 0, "Uncommitted beds": 0, "Occupancy rate": "—"})
+        self.assertEqual(metrics, {"Physical beds": 0, "Occupied beds": 0, "Available beds": 0, "Occupancy rate": "—"})
         self.assertContains(response, "Floor triple")
         self.assertContains(response, "Floor override")
         self.assertContains(response, "Residence staff")
@@ -308,7 +308,7 @@ class HierarchyTests(TestCase):
         self.assertEqual(list(room.beds.values_list("position", flat=True)), [1, 2, 3])
         room_response = self.client.get(accommodation_url("room-detail", room))
         self.assertContains(room_response, "Commitment")
-        self.assertContains(room_response, "Uncommitted")
+        self.assertContains(room_response, "Available")
         self.assertContains(self.client.get(accommodation_url("bed-detail", room.beds.first())), "Position")
 
     def test_scope_and_forged_write(self):
@@ -474,9 +474,12 @@ class HierarchyTests(TestCase):
         held = inventory.context["children"]["page"][0].inventory_beds[1]
         self.assertTrue(held.held)
         self.assertEqual(held.state_label, "Held")
+        self.assertContains(inventory, 'class="dms-bed-symbol"')
+        self.assertContains(inventory, f'{bed.code} &middot; Held')
+        self.assertContains(inventory, 'class="bi bi-hourglass dms-bed-state-icon"')
         room_response = self.client.get(accommodation_url("room-detail", self.room))
         self.assertContains(room_response, "Booking hold")
-        self.assertEqual(dict((label, value) for label, value, _ in room_response.context["detail"]["metrics"])["Uncommitted beds"], 1)
+        self.assertEqual(dict((label, value) for label, value, _ in room_response.context["detail"]["metrics"])["Available beds"], 1)
         self.assertNotContains(room_response, student.full_name)
         self.assertNotContains(inventory, student.full_name)
         fragment = self.client.get(accommodation_url("bed-detail", bed), HTTP_X_RECORD_DRAWER="bed")
@@ -601,7 +604,7 @@ class HierarchyTests(TestCase):
         url = accommodation_url("floor-detail", self.floor)
         self.room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
         page = self.client.get(url).context["children"]["page"]
-        self.assertEqual([bed.state_label for bed in page[0].inventory_beds], ["Uncommitted", "Unavailable"])
+        self.assertEqual([bed.state_label for bed in page[0].inventory_beds], ["Available", "Unavailable"])
         Floor.objects.filter(pk=self.floor.pk).update(is_restricted=True)
         page = self.client.get(url).context["children"]["page"]
         self.assertEqual([bed.state_label for bed in page[0].inventory_beds], ["Unavailable", "Unavailable"])
@@ -694,7 +697,7 @@ class HierarchyTests(TestCase):
     def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
         self.client.force_login(self.admin)
         url = accommodation_url("room-generate")
-        for count in (0, 11, 3):
+        for count in (0, RoomService.MAX_ROOMS_PER_REQUEST + 1, 3):
             response = self.client.post(url, {"floor": self.floor.pk, "count": count})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context["form"].errors)
@@ -709,6 +712,27 @@ class HierarchyTests(TestCase):
         self.post_and_follow("room-generate", {"floor": self.floor.pk, "count": 2})
         self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), [1, 2, 3])
         self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
+
+    def test_generation_accepts_thirteen_remaining_positions(self):
+        self.floor.max_rooms_per_floor = 14
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        self.client.force_login(self.admin)
+        self.post_and_follow("room-generate", {"floor": self.floor.pk, "count": 13})
+        self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), list(range(1, 15)))
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 28)
+
+    def test_generation_rejects_excessive_bed_batch_before_creating_rooms(self):
+        self.floor.max_rooms_per_floor = RoomService.MAX_ROOMS_PER_REQUEST + 1
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        configuration = BedConfiguration.objects.create(name="Five beds", bed_count=5)
+        with self.assertRaises(ValidationError):
+            RoomService.generate_rooms(
+                actor=self.admin, floor=self.floor,
+                count=RoomService.MAX_BEDS_PER_REQUEST // configuration.bed_count + 1,
+                bed_configuration_override=configuration,
+            )
+        self.assertEqual(self.floor.rooms.count(), 1)
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 2)
 
     def test_bulk_setup_restores_form_errors_and_rejects_replay(self):
         self.client.force_login(self.admin)

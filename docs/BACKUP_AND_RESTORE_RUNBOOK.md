@@ -43,3 +43,27 @@ python deploy/database_archive.py restore "$BACKUP_DIRECTORY" \
 7. A failed or interrupted restore remains isolated. Confirm the restore session has exited and its transaction rolled back. A network loss near commit can leave the operator uncertain. Inspect schema and migration state and use a new empty target for a retry. Preserve the previous target for evidence until disposal is approved.
 
 See the PostgreSQL client documentation for custom archives and the lock implications of a single-transaction restore. [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) · [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
+## Lightweight local demonstration backup
+
+For the fictional development database, choose a protected directory with sufficient space and keep a small custom-format dump rather than a full cluster copy. Verify host, port, database and role before running these commands. PostgreSQL prompts for the password. The following example uses PowerShell and the installed PostgreSQL 18 binaries.
+
+```powershell
+$pg = 'C:\Program Files\PostgreSQL\18\bin'
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_rebuild -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
+& "$pg\pg_dump.exe" -h 127.0.0.1 -p 5432 -U dms_user -Fc -Z 6 -f dorm_system_rebuild.dump dorm_system_rebuild
+& "$pg\pg_restore.exe" --list dorm_system_rebuild.dump
+Get-FileHash dorm_system_rebuild.dump -Algorithm SHA256
+```
+
+For a recovery rehearsal, obtain explicit owner authorization and create a fresh named restore database after checking the server and available storage. Inspect the archive identity, date and checksum first. Connect to that new target with `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges` and explicit host, port, user and database arguments. Validate the restored records and migrations before any cutover. Do not use `--clean` or invoke Django test teardown to manage application databases. See the production procedure above for protected institutional data.
+
+Example restore rehearsal after authorization, where the explicit destination is newly provisioned and empty:
+
+```powershell
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'dorm_system_restore_review'"
+# Continue only if no row is returned and this exact new target is approved.
+& "$pg\createdb.exe" -h 127.0.0.1 -p 5432 -U dms_user dorm_system_restore_review
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_restore_review -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
+& "$pg\pg_restore.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_restore_review --exit-on-error --single-transaction --no-owner --no-privileges dorm_system_rebuild.dump
+```
