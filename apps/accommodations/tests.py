@@ -694,7 +694,7 @@ class HierarchyTests(TestCase):
     def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
         self.client.force_login(self.admin)
         url = accommodation_url("room-generate")
-        for count in (0, 11, 3):
+        for count in (0, RoomService.MAX_ROOMS_PER_REQUEST + 1, 3):
             response = self.client.post(url, {"floor": self.floor.pk, "count": count})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context["form"].errors)
@@ -709,6 +709,27 @@ class HierarchyTests(TestCase):
         self.post_and_follow("room-generate", {"floor": self.floor.pk, "count": 2})
         self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), [1, 2, 3])
         self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
+
+    def test_generation_accepts_thirteen_remaining_positions(self):
+        self.floor.max_rooms_per_floor = 14
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        self.client.force_login(self.admin)
+        self.post_and_follow("room-generate", {"floor": self.floor.pk, "count": 13})
+        self.assertEqual(list(self.floor.rooms.values_list("position", flat=True)), list(range(1, 15)))
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 28)
+
+    def test_generation_rejects_excessive_bed_batch_before_creating_rooms(self):
+        self.floor.max_rooms_per_floor = RoomService.MAX_ROOMS_PER_REQUEST + 1
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        configuration = BedConfiguration.objects.create(name="Five beds", bed_count=5)
+        with self.assertRaises(ValidationError):
+            RoomService.generate_rooms(
+                actor=self.admin, floor=self.floor,
+                count=RoomService.MAX_BEDS_PER_REQUEST // configuration.bed_count + 1,
+                bed_configuration_override=configuration,
+            )
+        self.assertEqual(self.floor.rooms.count(), 1)
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 2)
 
     def test_bulk_setup_restores_form_errors_and_rejects_replay(self):
         self.client.force_login(self.admin)

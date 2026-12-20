@@ -1,7 +1,20 @@
+.dms-report-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: 12px;
+    padding: 18px;
+    border-bottom: 1px solid var(--dms-border);
+}
+
+.dms-report-summary .dms-metric { padding: 12px; }
+.dms-report-summary .dms-metric-label { margin-bottom: 5px; }
+.dms-report-summary .dms-metric-value { font-size: 22px; }
+
 .report-table th,
 .report-table td {
     padding: .5rem .75rem;
 }
+.report-table tbody :is(th, td):nth-child(-n+3) { min-width: 6rem; overflow-wrap: break-word; }
 
 .report-table {
     font-variant-numeric: tabular-nums;
@@ -38,6 +51,7 @@
         min-width: 0;
         overflow-wrap: anywhere;
     }
+    .report-table tbody :is(th, td):nth-child(-n+3) { min-width: 0; }
 
     .report-table tr { break-inside: avoid; }
     .table-responsive:has(.report-table) { overflow: visible; }

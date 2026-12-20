@@ -4,10 +4,10 @@
 {% block workspace_breadcrumbs %}{% translate "Notifications" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
 {% block content %}
 <section class="dms-notification-feed" aria-labelledby="notifications-title">
-    <div class="d-flex justify-content-between flex-wrap align-items-start gap-3 mb-3">
+    <header class="dms-page-header">
         <div>
-            <h1 id="notifications-title">{% translate "Notifications" %}</h1>
-            <p class="text-body-secondary mb-0">{% translate "Review your CampusDorm updates and requests that need attention." %}</p>
+            <h1 id="notifications-title" class="dms-page-title">{% translate "Notifications" %}</h1>
+            <p class="dms-page-description">{% translate "Review your CampusDorm updates and requests that need attention." %}</p>
         </div>
         {% if notification_preview.unread %}
         <form method="post" action="{% url 'notifications:mark-all-read' %}">
@@ -16,18 +16,21 @@
             <button class="btn dms-notification-primary" type="submit">{% translate "Mark all read" %}</button>
         </form>
         {% endif %}
-    </div>
+    </header>
     <div class="dms-notification-surface">
-        <nav class="nav nav-underline dms-notification-filters" aria-label="{% translate 'Notification filters' %}">
+        <nav class="nav dms-workspace-tabs dms-notification-filters" aria-label="{% translate 'Notification filters' %}">
             <a class="nav-link{% if not unread_view %} active{% endif %}" href="{% url 'notifications:feed' %}"{% if not unread_view %} aria-current="page"{% endif %}>{% translate "All" %}</a>
             <a class="nav-link{% if unread_view %} active{% endif %}" href="{% url 'notifications:feed' %}?view=unread"{% if unread_view %} aria-current="page"{% endif %}>{% translate "Unread" %} <span class="dms-notification-count">{{ notification_preview.unread }}</span></a>
         </nav>
         <ul class="list-unstyled mb-0">
             {% for item in page %}
                 <li class="dms-notification-row{% if not item.read_at %} dms-notification-unread{% endif %}">
-                    <div>
+                    <div class="dms-notification-content">
+                        <i class="bi bi-bell" aria-hidden="true"></i>
+                        <div>
                         {% include "notifications/item.html" %}
                         <p class="mb-0 mt-1">{{ item.content.description }}</p>
+                        </div>
                     </div>
                     {% if not item.read_at %}
                     <form method="post" action="{% url 'notifications:mark-read' item.pk %}">

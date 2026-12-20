@@ -4,30 +4,31 @@
 {% block layout_css %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
 {% block workspace_breadcrumbs %}{% translate "Reports" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
 {% block content %}
-<header class="mb-3">
-    <h1>{% translate "Reports" %}</h1>
-    <p class="text-body-secondary mb-0">{% translate "Review housing inventory, resident activity and operational outcomes." %}</p>
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">{% translate "Reports" %}</h1>
+        <p class="dms-page-description">{% translate "Review housing inventory, resident activity and operational outcomes." %}</p>
+    </div>
+    {% if valid %}
+    <div class="dms-page-actions d-print-none">
+        <a class="btn btn-outline-secondary" href="{{ print_url }}"><i class="bi bi-printer me-1" aria-hidden="true"></i>{% translate "Print view" %}</a>
+        <a class="btn btn-dark" href="{{ csv_url }}"><i class="bi bi-download me-1" aria-hidden="true"></i>{% translate "Export CSV" %}</a>
+    </div>
+    {% endif %}
 </header>
-<nav class="nav nav-tabs flex-wrap mb-3 d-print-none" aria-label="{% translate 'Report categories' %}">
+<section class="dms-panel" aria-labelledby="report-title">
+<nav class="nav dms-workspace-tabs flex-wrap d-print-none" aria-label="{% translate 'Report categories' %}">
     {% for label, href, active in navigation %}
     <a class="nav-link{% if active %} active{% endif %}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
 </nav>
-<section aria-labelledby="report-title">
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div class="dms-panel-header">
         <div>
-            <h2 id="report-title" class="h4 mb-1">{{ report.title }}</h2>
+            <h2 id="report-title" class="dms-panel-title mb-1">{{ report.title }}</h2>
             <p class="small text-body-secondary mb-0">{{ report.description }}</p>
         </div>
-        {% if valid %}
-        <div class="d-flex gap-2 d-print-none">
-            <a class="btn btn-dark btn-sm" href="{{ csv_url }}"><i class="bi bi-download me-1" aria-hidden="true"></i>{% translate "Export CSV" %}</a>
-            <a class="btn btn-outline-secondary btn-sm" href="{{ print_url }}"><i class="bi bi-printer me-1" aria-hidden="true"></i>{% translate "Print view" %}</a>
-        </div>
-        {% endif %}
     </div>
-    {% if summary %}{% include "reports/summary.html" %}{% endif %}
-    <div class="border rounded bg-white">
+    <div class="bg-white">
         <form class="p-3 border-bottom d-print-none" method="get">
             <div class="row g-2 align-items-end">
                 {% for field in filters %}
@@ -43,6 +44,7 @@
                 </div>
             </div>
         </form>
+        {% if summary %}{% include "reports/summary.html" %}{% endif %}
         {% if valid %}
         <div class="d-none d-print-block p-3">{% include "reports/scope.html" %}</div>
         {% include "reports/table.html" %}

@@ -5,6 +5,7 @@
             <a href="{{ children.choose_floor }}">Choose building or campus</a>
         {% endif %}
     </div>
+    <div class="dms-inventory-navigation">
     <nav class="dms-inventory-switch" aria-label="Floors in {{ record.building.name }}">
         {% for floor, url in children.floor_links %}
             <a class="btn btn-sm btn-outline-secondary" href="{{ url }}"{% if floor.pk == record.pk %} aria-current="page"{% endif %}>Floor {{ floor.floor_number }}</a>
@@ -14,6 +15,7 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='grid' %}"{% if children.view == 'grid' %} aria-current="page"{% endif %}>Map</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='table' %}"{% if children.view == 'table' %} aria-current="page"{% endif %}>Table</a>
     </nav>
+    </div>
     <form method="get" class="dms-filter-bar dms-inventory-filters" aria-label="Filter floor inventory" data-directory-filters>
         <input type="hidden" name="view" value="{{ children.view }}">
         <div>
@@ -48,8 +50,16 @@
                 {% endfor %}
             </div>
         {% else %}
+            <ul class="dms-inventory-legend list-unstyled mb-2" aria-label="Bed state legend">
+                {% for label, tone, icon in legend %}
+                    <li class="small d-flex align-items-center gap-1">
+                        <span class="dms-status" data-tone="{{ tone }}"><i class="bi {{ icon }}" aria-hidden="true"></i><span aria-hidden="true">{% if label == 'Retired' %}X{% elif label == 'Uncommitted' %}A{% else %}{{ label|slice:":1" }}{% endif %}</span></span>{{ label }}
+                    </li>
+                {% endfor %}
+            </ul>
             {% include "accommodation/floor_inventory_table.html" with page=page only %}
         {% endif %}
+        {% if children.view == "grid" %}
         <ul class="dms-inventory-legend list-unstyled mt-3 mb-0" aria-label="Bed state legend">
             {% for label, tone, icon in legend %}
                 <li class="small d-flex align-items-center gap-1">
@@ -57,6 +67,7 @@
                 </li>
             {% endfor %}
         </ul>
+        {% endif %}
     {% elif children.filtered %}
         {% include "includes/empty_state.html" with title="No rooms match these filters" icon="bi-search" only %}
     {% else %}

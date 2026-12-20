@@ -14,8 +14,8 @@
             <p id="setup-summary" class="fw-semibold mb-0" data-default="{{ record.default_bed_configuration_id }}" role="status"></p>
         {% else %}
             {{ floor_plans|json_script:"generation-floors" }}
-            <p class="small text-muted">Up to {{ generation_limit }} new rooms per submission, within the selected floor's limit.</p>
-            <p id="generation-summary" data-form-prefix="{{ form.prefix|default_if_none:'' }}" class="fw-semibold mb-0" role="status"></p>
+            <p class="small text-muted">Up to {{ generation_limit }} new rooms and {{ generation_bed_limit }} beds per submission, within the selected floor's limit.</p>
+            <p id="generation-summary" data-form-prefix="{{ form.prefix|default_if_none:'' }}" data-room-limit="{{ generation_limit }}" data-bed-limit="{{ generation_bed_limit }}" class="fw-semibold mb-0" role="status"></p>
         {% endif %}
     </section>
 </div>

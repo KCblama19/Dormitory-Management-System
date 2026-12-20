@@ -288,6 +288,8 @@ class RecordDetailView(HierarchyView):
         match = "room" if self.request.GET.get("match") == "room" else "bed"
         filters.fields["q"].label = "Search room positions" if match == "room" else "Search bed positions"
         floor_query = {"view": view}
+        if "match" in self.request.GET:
+            floor_query["match"] = match
         if filters.is_valid():
             if room := filters.cleaned_data["room"]:
                 rooms = rooms.filter(pk=room.pk)

@@ -1,0 +1,17 @@
+{% load i18n %}
+<section class="dms-panel" aria-labelledby="dashboard-notifications">
+    <div class="dms-panel-header align-items-center">
+        <h2 id="dashboard-notifications" class="dms-panel-title mb-0">{% translate "Recent notifications" %}</h2>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'notifications:feed' %}">{% blocktranslate with count=notification_preview.unread %}View notifications ({{ count }} unread){% endblocktranslate %}</a>
+    </div>
+    <ul class="list-unstyled mb-0">
+        {% for item in notification_preview.recent %}
+            <li class="dms-dashboard-notification">
+                <i class="bi bi-bell" aria-hidden="true"></i>
+                <div>{% include "notifications/item.html" %}</div>
+            </li>
+        {% empty %}
+            <li class="dms-panel-body text-muted">{% translate "No recent notifications." %}</li>
+        {% endfor %}
+    </ul>
+</section>

@@ -4,20 +4,23 @@
     </div>
     <div class="dms-panel-body">
         {% include "accounts/dashboard/utilization.html" with label="Occupied / physical beds" physical=bed_metrics.physical occupied=bed_metrics.occupied only %}
-        {% if not administrator and not manager %}
-            <div class="dms-kpis dms-kpis-compact dms-dashboard-inventory mt-3">
-                {% include "accounts/dashboard/inventory_metrics.html" %}
-            </div>
-        {% endif %}
-        <ul class="list-inline small mt-3 mb-2">
+        <div class="dms-dashboard-facts" role="group" aria-label="Bed commitments and availability">
+            {% url "accommodation:bed-list" as bed_list_url %}
+            {% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied url=bed_list_url|add:"?commitment=occupied" only %}
+            {% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved url=bed_list_url|add:"?commitment=reserved" only %}
+            {% include "includes/metric.html" with label="Uncommitted" value=bed_metrics.uncommitted only %}
+        </div>
+        <ul class="list-inline small text-muted mb-2">
+            <li class="list-inline-item"><a href="{{ bed_list_url }}?commitment=held">Held <strong>{{ bed_metrics.held }}</strong></a></li>
+            <li class="list-inline-item">Maintenance <strong>{{ bed_metrics.maintenance }}</strong></li>
             <li class="list-inline-item">Out of service <strong>{{ bed_metrics.out_of_service }}</strong></li>
             <li class="list-inline-item">Retired <strong>{{ bed_metrics.retired }}</strong></li>
-            <li class="list-inline-item">Available status outside operational hierarchy or configuration <strong>{{ bed_metrics.unavailable_positions }}</strong></li>
         </ul>
-        <p class="small text-muted mb-0">
-            Physical beds exclude retired records. Occupied and reserved beds have checked-in or reserved assignments. Open holds count until closed.
-            Uncommitted beds are usable configured positions without an assignment or hold. Student eligibility still applies.
-        </p>
+        <details class="small text-muted">
+            <summary>Inventory definitions</summary>
+            <p class="mt-2 mb-1">Available status outside operational hierarchy or configuration: {{ bed_metrics.unavailable_positions }}.</p>
+            <p class="mb-0">Physical beds exclude retired records. Occupied and reserved beds have checked-in or reserved assignments. Open holds count until closed. Uncommitted beds are usable configured positions without an assignment or hold. Student eligibility still applies.</p>
+        </details>
     </div>
     <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'accommodation:bed-list' %}">
         Open bed directory <i class="bi bi-arrow-right" aria-hidden="true"></i>

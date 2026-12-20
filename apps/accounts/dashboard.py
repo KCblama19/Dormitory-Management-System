@@ -253,7 +253,7 @@ def operations_context(actor, *, building=None, administrator=False):
         "primary_action": (
             ("Review bookings", decisions[0]["url"], "bi-clipboard-check") if manager
             else ("Open arrival reservations", work_by_key["arrivals"]["url"], "bi-calendar-check")
-        ) if building else None,
+        ) if building else ("Open reception", reverse("assignments:reception"), "bi-clipboard-check"),
         "booking_preparation_count": preparation_count,
         "booking_stages": booking_stages,
         "recent_bookings": recent_bookings,

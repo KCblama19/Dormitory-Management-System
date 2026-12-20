@@ -1,7 +1,7 @@
 {% load i18n %}
 {% if rows %}
 <div class="table-responsive" role="region" tabindex="0" aria-label="{{ report.title }}">
-    <table class="table table-sm align-middle mb-0 report-table">
+    <table class="table dms-table align-middle mb-0 report-table">
         <thead class="table-light">
             <tr>
                 {% for column in report.columns %}<th scope="col">{{ column }}</th>{% endfor %}

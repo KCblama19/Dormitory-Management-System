@@ -545,7 +545,8 @@ class RoomService:
         record("inventory.room_created", room, actor=actor, building=locked_floor.building)
         return room
 
-    MAX_ROOMS_PER_REQUEST = 10
+    MAX_ROOMS_PER_REQUEST = 300
+    MAX_BEDS_PER_REQUEST = 1200
 
     @classmethod
     @transaction.atomic
@@ -554,9 +555,29 @@ class RoomService:
         if type(count) is not int or not 1 <= count <= cls.MAX_ROOMS_PER_REQUEST:
             raise ValidationError(f"Enter a room count from 1 to {cls.MAX_ROOMS_PER_REQUEST}.")
 
+        floor_id = getattr(floor, "pk", floor)
+        if floor_id is None:
+            raise ValidationError("A valid Floor must be supplied.")
+        # Check the entire batch while the floor and configuration are locked.
+        locked_floor = cls._get_locked_floor(floor_id, mode="exclusive")
+        if not AccommodationPolicy.can_create_room(actor, locked_floor):
+            raise PermissionDenied("You are not permitted to create rooms on this floor.")
+        cls._validate_floor_for_room_creation(locked_floor)
+        if locked_floor.max_rooms_per_floor is not None:
+            remaining = locked_floor.max_rooms_per_floor - locked_floor.rooms.count()
+            if count > remaining:
+                raise ConflictError("The floor does not have enough remaining room slots.")
+        configuration = (
+            cls._get_configuration(bed_configuration_override)
+            if bed_configuration_override is not None
+            else cls._resolve_inherited_configuration(locked_floor)
+        )
+        if count * configuration.bed_count > cls.MAX_BEDS_PER_REQUEST:
+            raise ValidationError(f"Generate at most {cls.MAX_BEDS_PER_REQUEST} beds per request.")
+
         rooms = [
             cls.create_room(
-                actor=actor, floor=floor,
+                actor=actor, floor=locked_floor,
                 bed_configuration_override=bed_configuration_override,
             )
             for _ in range(count)

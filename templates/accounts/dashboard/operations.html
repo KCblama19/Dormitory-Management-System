@@ -1,22 +1,28 @@
 {% if administrator or manager %}
     {% include "accounts/dashboard/capacity_metrics.html" %}
-    <div class="dms-dashboard-split dms-dashboard-capacity-layout mb-3">
-        {% include "accounts/dashboard/bed_inventory.html" %}
-        <div class="dms-dashboard-stack dms-dashboard-work">
-            {% include "accounts/dashboard/decisions.html" %}
+    <div class="dms-dashboard-split dms-dashboard-desk mb-3">
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/bed_inventory.html" %}
             {% include "accounts/dashboard/assignment_work.html" %}
+            {% include "accounts/dashboard/booking_queues.html" %}
         </div>
-        {% include "accounts/dashboard/booking_queues.html" %}
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/decisions.html" %}
+            {% include "accounts/dashboard/notifications.html" %}
+        </div>
     </div>
 {% else %}
     {% include "accounts/dashboard/staff_metrics.html" %}
     <div class="dms-dashboard-split dms-dashboard-desk mb-3">
-        {% include "accounts/dashboard/assignment_work.html" %}
-        {% include "accounts/dashboard/decisions.html" %}
-    </div>
-    <div class="dms-dashboard-pair dms-dashboard-desk mb-3">
-        {% include "accounts/dashboard/booking_queues.html" %}
-        {% include "accounts/dashboard/bed_inventory.html" %}
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/assignment_work.html" %}
+            {% include "accounts/dashboard/bed_inventory.html" %}
+            {% include "accounts/dashboard/booking_queues.html" %}
+        </div>
+        <div class="dms-dashboard-stack">
+            {% include "accounts/dashboard/decisions.html" %}
+            {% include "accounts/dashboard/notifications.html" %}
+        </div>
     </div>
 {% endif %}
 

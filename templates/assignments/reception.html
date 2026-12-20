@@ -9,11 +9,13 @@
         <p class="dms-page-description">{% translate "Review arrivals and departures using each campus’s local calendar." %}</p>
     </div>
 </header>
-<nav class="row g-2 mb-3" aria-label="{% translate 'Reception queues' %}">
+<nav class="row g-3 mb-4" aria-label="{% translate 'Reception queues' %}">
     {% for key, label, count in navigation %}
     <div class="col-6 col-lg-3">
-        <a class="d-block border rounded p-2 h-100 text-decoration-none {% if queue == key %}bg-success-subtle border-success{% else %}bg-white{% endif %}" href="{% querystring queue=key page=None %}"{% if queue == key %} aria-current="page"{% endif %}>
-            <strong class="d-block fs-5">{{ count }}</strong>{{ label }}
+        <a class="dms-metric d-block text-decoration-none h-100{% if queue == key %} border-dark{% endif %}" href="{% querystring queue=key page=None %}"{% if queue == key %} aria-current="page"{% endif %}>
+            <div class="dms-metric-label justify-content-between">{{ label }}<i class="bi bi-clipboard-check" aria-hidden="true"></i></div>
+            <strong class="dms-metric-value d-block">{{ count }}</strong>
+            <p class="dms-metric-detail mb-0">{% translate "Current queue" %}</p>
         </a>
     </div>
     {% endfor %}

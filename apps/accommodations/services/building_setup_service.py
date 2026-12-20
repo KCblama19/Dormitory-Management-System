@@ -10,8 +10,8 @@ from apps.core.policies import AccommodationPolicy as Policy
 
 class BuildingSetupService:
     MAX_FLOORS = 30
-    MAX_ROOMS = 300
-    MAX_BEDS = 1200
+    MAX_ROOMS = RoomService.MAX_ROOMS_PER_REQUEST
+    MAX_BEDS = RoomService.MAX_BEDS_PER_REQUEST
     MAX_FLOOR_ROOM_CAPACITY = 32767
 
     @staticmethod
