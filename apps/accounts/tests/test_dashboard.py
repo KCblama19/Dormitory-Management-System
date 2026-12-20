@@ -293,6 +293,37 @@ class DashboardTests(BookingFixtures, TestCase):
         self.assertEqual(list(response.context["campus_occupancy"])[0]["physical"], 2)
         self.assertContains(response, "No physical beds")
 
+    def test_admin_control_centre_dependent_inventory_and_status_distribution(self):
+        booking = self.submit()
+        second_campus = Campus.objects.create(university=self.campus.university, name="North Campus", code="NORTH", country="CN")
+        self.other_building.campus = second_campus
+        self.other_building.save(update_fields=["campus"])
+        response = self.overview(self.admin, campus=second_campus.pk, building=self.building.pk, floor=self.floor.pk)
+        workspace = response.context["floor_workspace"]
+        self.assertEqual(workspace["building"], self.other_building)
+        self.assertEqual(workspace["floor"], self.other_floor)
+        self.assertEqual(list(workspace["page"]), [self.other_room])
+        self.assertEqual(response.context["booking_distribution"]["total"], 1)
+        self.assertEqual(response.context["booking_distribution"]["rows"][0]["code"], booking.status)
+        self.assertEqual(response.context["bed_metrics"]["held"], 1)
+        self.assertEqual(response.context["operational_capacity"], 4)
+        self.assertContains(response, "Accommodation control centre")
+        self.assertContains(response, reverse("accommodation:bed-detail", args=[self.other_room.beds.first().pk]))
+        self.assertNotIn("floor_workspace", self.overview(self.manager).context)
+
+    def test_admin_floor_preview_is_bounded_without_query_growth(self):
+        self.client.force_login(self.admin)
+        url = reverse("accounts:dashboard", query={"campus": self.campus.pk, "building": self.building.pk, "floor": self.floor.pk})
+        self.floor.max_rooms_per_floor = 20
+        self.floor.save(update_fields=["max_rooms_per_floor"])
+        with CaptureQueriesContext(connection) as baseline:
+            self.client.get(url)
+        RoomService.generate_rooms(actor=self.admin, floor=self.floor, count=13)
+        with CaptureQueriesContext(connection) as populated:
+            response = self.client.get(url)
+        self.assertEqual(len(response.context["floor_workspace"]["page"]), 12)
+        self.assertEqual(len(populated), len(baseline))
+
     def test_preview_bound_and_query_count(self):
         self.submit()
         self.client.force_login(self.manager)
@@ -320,6 +351,23 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
     def get_dashboard(self, actor):
         self.client.force_login(actor)
         return self.client.get(reverse("accounts:dashboard"))
+
+    def test_admin_reception_preview_matches_operational_queues(self):
+        departure = self.occupied()
+        AssignmentService.request_checkout(actor=self.student.user, assignment=departure, requested_checkout_date=self.day)
+        student = make_student("DASHARRIVE", self.building.campus, self.year, building=self.building, actor=self.admin)
+        arrival = self.reserve(student)
+        response = self.get_dashboard(self.admin)
+        self.assertEqual(response.context["expected_arrivals"], [arrival])
+        self.assertEqual(response.context["expected_departures"], [departure])
+        for queue in ("arrivals", "departures"):
+            reception = self.client.get(reverse("assignments:reception", query={"queue": queue}))
+            self.assertEqual(reception.context["page_obj"].paginator.count, response.context["reception_counts"][queue])
+        self.assertContains(response, reverse("assignments:assignment-detail", args=[arrival.pk]))
+        self.assertContains(response, reverse("assignments:assignment-detail", args=[departure.pk]))
+        self.assertTrue(response.context["recent_activity"])
+        self.assertEqual(self.client.get(reverse("audit:detail", args=[response.context["recent_activity"][0]["pk"]])).status_code, 200)
+        self.assertNotIn("recent_activity", self.get_dashboard(self.manager).context)
 
     def test_approved_transfer_keeps_source_and_destination_distinct(self):
         source = self.occupied()

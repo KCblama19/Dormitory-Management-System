@@ -489,3 +489,59 @@
     margin: 0 0 0 auto;
 }
 .dms-audit-drawer .modal-content { height: 100%; border-radius: 0; }
+
+/* Administrator control centre. Keep the role-specific composition local. */
+.dms-admin-control-centre .dms-admin-primary-metrics,
+.dms-admin-control-centre .dms-admin-secondary-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dms-admin-control-centre .dms-admin-primary-metrics .dms-metric-label,
+.dms-admin-control-centre .dms-admin-secondary-metrics .dms-metric-label { text-transform: uppercase; letter-spacing: .035em; }
+.dms-admin-control-centre .dms-admin-primary-metrics .dms-metric-value,
+.dms-admin-control-centre .dms-admin-secondary-metrics .dms-metric-value { color: var(--dms-metric-color, var(--dms-text)); }
+.dms-admin-control-centre .dms-admin-secondary-metrics .dms-metric { padding: 12px 16px; }
+.dms-admin-control-centre .dms-admin-secondary-metrics { margin-bottom: 18px; }
+.dms-admin-workspace { align-items: start; }
+.dms-admin-floor-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; gap: 9px; padding: 12px 16px; align-items: end; border-bottom: 1px solid var(--dms-border); }
+.dms-admin-floor-controls > div { min-width: 0; }
+.dms-admin-floor-controls .form-label { font-size: 12px; margin-bottom: 4px; }
+.dms-admin-floor-controls > p { grid-column: 1 / -1; }
+.dms-admin-floor-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; margin: 0; border-bottom: 1px solid var(--dms-border); }
+.dms-admin-control-centre .dms-admin-secondary-metrics .dms-metric-value { font-size: 20px; }
+.dms-admin-floor .dms-inventory-rooms { grid-template-columns: repeat(auto-fit,minmax(min(100%,175px),1fr)); gap: 10px; }
+.dms-admin-floor .dms-inventory-room { border: 1px solid var(--dms-border); border-radius: 8px; padding: 12px; min-width: 0; }
+.dms-admin-floor .dms-inventory-room .dms-panel-title { font-size: 15px; }
+.dms-admin-floor-body { min-height: 210px; }
+.dms-admin-list-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: center; padding: 12px 16px; }
+.dms-admin-list-row + .dms-admin-list-row { border-top: 1px solid var(--dms-border); }
+.dms-admin-list-row > div { min-width: 0; overflow-wrap: anywhere; }
+.dms-admin-chart-key { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--dms-text-muted); }
+.dms-admin-chart-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; background: var(--chart-color); }
+.dms-admin-campus-chart { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,100px),1fr)); gap: 10px; margin-top: 16px; }
+.dms-admin-chart-group { min-width: 0; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.dms-admin-chart-group svg { display: block; width: 100%; height: 164px; overflow: visible; }
+.dms-chart-axis { stroke: var(--dms-border); stroke-width: 1; }
+.dms-admin-campus-chart rect { fill: var(--chart-color); }
+[data-series="physical"] { --chart-color: #cbd5e1; }
+[data-series="occupied"] { --chart-color: #2563eb; }
+[data-series="reserved"] { --chart-color: #64748b; }
+.dms-admin-donut { display: grid; place-items: center; min-height: 180px; }
+.dms-admin-donut svg { width: min(100%, 190px); }
+.dms-admin-donut circle { stroke: var(--chart-color); }
+.dms-chart-total { fill: var(--dms-text); font-size: 20px; font-weight: 650; }
+[data-booking-status="APPROVED"] { --chart-color: #15803d; }
+[data-booking-status="REJECTED"] { --chart-color: #b91c1c; }
+[data-booking-status="EXPIRED"] { --chart-color: #b45309; }
+[data-booking-status="CANCELLED"] { --chart-color: #64748b; }
+[data-booking-status="INVALIDATED"] { --chart-color: #9333ea; }
+[data-booking-status="PENDING_ADMIN_REVIEW"] { --chart-color: #2563eb; }
+[data-booking-status="AWAITING_STUDENT_CONFIRMATION"] { --chart-color: #0f766e; }
+@container dashboard (min-width: 980px) {
+    .dms-admin-floor .dms-inventory-rooms { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@container dashboard (max-width: 980px) {
+    .dms-admin-control-centre .dms-admin-primary-metrics, .dms-admin-control-centre .dms-admin-secondary-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .dms-admin-floor-controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container dashboard (max-width: 560px) {
+    .dms-admin-control-centre .dms-admin-primary-metrics, .dms-admin-control-centre .dms-admin-secondary-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .dms-admin-floor-controls { grid-template-columns: minmax(0,1fr); }
+}

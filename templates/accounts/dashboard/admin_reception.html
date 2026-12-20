@@ -1,0 +1,13 @@
+<section class="dms-panel" aria-labelledby="admin-reception-title">
+    <header class="dms-panel-header"><h2 class="dms-panel-title mb-0" id="admin-reception-title"><i class="bi bi-clock text-muted me-1" aria-hidden="true"></i> Reception schedule</h2></header>
+    <ul class="list-unstyled mb-0">
+        {% for row in expected_arrivals %}<li class="dms-admin-list-row"><div><a class="fw-semibold" href="{% url 'assignments:assignment-detail' row.pk %}">{{ row.student.full_name }}</a><div class="small text-muted">{{ row.bed.room.full_code }} · Bed {{ row.bed.position }}</div></div><div class="small text-end"><span class="dms-status" data-tone="info">Arrival</span><div>{{ row.expected_check_in }}</div></div></li>{% endfor %}
+        {% for row in expected_departures %}<li class="dms-admin-list-row"><div><a class="fw-semibold" href="{% url 'assignments:assignment-detail' row.pk %}">{{ row.student.full_name }}</a><div class="small text-muted">{{ row.bed.room.full_code }} · Bed {{ row.bed.position }}</div></div><div class="small text-end"><span class="dms-status" data-tone="warning">Departure</span><div>{% firstof row.pending_departure row.expected_check_out %}</div></div></li>{% endfor %}
+        {% if not expected_arrivals and not expected_departures %}<li class="dms-panel-body text-muted">No scheduled arrivals or departures.</li>{% endif %}
+    </ul>
+    <div class="dms-panel-footer d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary flex-fill" href="{{ reception_url }}?queue=arrivals">Check in ({{ reception_counts.arrivals }})</a>
+        <a class="btn btn-outline-secondary flex-fill" href="{{ reception_url }}?queue=departures">Check out ({{ reception_counts.departures }})</a>
+        {% if reception_counts.overdue %}<a class="btn btn-outline-secondary flex-fill" href="{{ reception_url }}?queue=overdue">Overdue ({{ reception_counts.overdue }})</a>{% endif %}
+    </div>
+</section>

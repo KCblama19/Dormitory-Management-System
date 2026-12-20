@@ -24,7 +24,7 @@ class DashBoardView(LoginRequiredMixin, TemplateView):
     login_url = reverse_lazy("accounts:login")
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs, **dashboard_context(self.request.user))
+        return super().get_context_data(**kwargs, **dashboard_context(self.request.user, self.request.GET))
 
 class LogInView(FormView):
     """Authenticate an activated institutional account."""

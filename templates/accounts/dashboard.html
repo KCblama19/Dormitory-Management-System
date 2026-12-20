@@ -8,8 +8,9 @@
     <header class="dms-page-header">
         <div class="text-break">
             {% if administrator %}
-                <h1 class="dms-page-title">Dashboard</h1>
-                <p class="dms-page-description">Institution-wide capacity, allocation and decisions.</p>
+                <p class="dms-page-eyebrow">Overview</p>
+                <h1 class="dms-page-title">Accommodation control centre</h1>
+                <p class="dms-page-description">Institution-wide capacity, allocation and the decisions waiting on your desk.</p>
             {% elif dashboard_role == "Student" %}
                 <h1 class="dms-page-title">{% if greeting_name %}Welcome, {{ greeting_name }}{% else %}Student overview{% endif %}</h1>
                 <p class="dms-page-description">
@@ -35,6 +36,8 @@
 
     {% if dashboard_role == "Student" %}
         {% include "accounts/dashboard/student.html" %}
+    {% elif administrator %}
+        {% include "accounts/dashboard/administrator.html" %}
     {% elif dashboard_role %}
         {% include "accounts/dashboard/operations.html" %}
     {% else %}

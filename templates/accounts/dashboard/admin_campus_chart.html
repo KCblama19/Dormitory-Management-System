@@ -1,0 +1,23 @@
+{% load l10n %}
+<section class="dms-panel" aria-labelledby="campus-chart-title">
+    <div class="dms-panel-body">
+        <h2 class="dms-panel-title mb-1" id="campus-chart-title">Occupancy by campus</h2>
+        <p class="small text-muted">Physical, occupied and reserved beds · First five campuses with bed records, by name</p>
+        {% if campus_occupancy %}
+            <div class="dms-admin-chart-key small"><span><i data-series="physical"></i> Physical</span><span><i data-series="occupied"></i> Occupied</span><span><i data-series="reserved"></i> Reserved</span><span>Scale 0–{{ campus_scale }} beds</span></div>
+            <div class="dms-admin-campus-chart">
+                {% for row in campus_occupancy %}
+                    <div class="dms-admin-chart-group">
+                        <svg viewBox="0 0 100 104" aria-hidden="true" preserveAspectRatio="none">
+                            <line x1="0" y1="100" x2="100" y2="100" class="dms-chart-axis"/>
+                            {% for bar in row.bars %}<rect x="{{ bar.x }}" y="{{ bar.y|unlocalize }}" width="24" height="{{ bar.height|unlocalize }}" rx="2" data-series="{{ bar.tone }}"/>{% endfor %}
+                        </svg>
+                        <strong class="small">{{ row.scope_name }}</strong>
+                        <span class="small text-muted">{{ row.physical }} physical · {{ row.occupied }} occupied · {{ row.reserved }} reserved</span>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}<p class="text-muted mb-0">No bed records in this scope.</p>{% endif %}
+    </div>
+    <a class="dms-panel-footer dms-dashboard-panel-link" href="{% url 'accommodation:campus-list' %}">Campus directory <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+</section>

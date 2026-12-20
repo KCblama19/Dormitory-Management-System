@@ -38,17 +38,7 @@
     {% if page %}
         {% if children.view == "grid" %}
             <p class="small text-muted mb-1">Schematic room layout ordered by room position.</p>
-            <div class="dms-inventory-rooms">
-                {% for room in page %}
-                    <section class="dms-inventory-room" aria-labelledby="inventory-room-{{ room.pk }}">
-                        <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
-                            <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
-                        </h3>
-                        <p class="small text-muted mb-2">{{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical beds · {{ room.uncommitted_bed_count }} uncommitted</p>
-                        {% include "accommodation/inventory_beds.html" with room=room only %}
-                    </section>
-                {% endfor %}
-            </div>
+            {% include "accommodation/inventory_room_grid.html" with page=page only %}
         {% else %}
             <ul class="dms-inventory-legend list-unstyled mb-2" aria-label="Bed state legend">
                 {% for label, tone, icon in legend %}

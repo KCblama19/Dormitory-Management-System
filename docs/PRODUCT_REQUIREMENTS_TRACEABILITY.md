@@ -108,6 +108,7 @@ The binding D11.9 visual reference guides the CampusDorm shell, dashboard hierar
 | Requirement | Disposition |
 | --- | --- |
 | Shared shell, dashboards, compact position tiles, reception and monitoring presentation | Implemented and verified in representative browser captures at six viewport widths. Outstanding owner visual and assistive-technology acceptance is recorded in D11.9. |
+| Global administrator accommodation control centre | D11.9-R restores the owner's preferred five primary metrics, secondary bed states, selected-floor inventory, pending decisions, reception, campus and booking charts, building utilisation and recent audit activity. Verification and owner visual approval are tracked in the [D11.9-R report](UAT_D11_9_R_ADMIN_DASHBOARD_ACCEPTANCE.md). |
 | Floor generation limits and simulation | Revised to the bounded building-setup room and bed limits; focused PostgreSQL verification recorded in D11.9. |
 | Unexpected skip-link appearance | Not reproduced on initial load, keyboard activation, browser Back and representative focus-return replay. Native accessible link retained. |
 | English and Simplified Chinese localization | Deferred by explicit owner decision. Existing internationalization infrastructure retained. |

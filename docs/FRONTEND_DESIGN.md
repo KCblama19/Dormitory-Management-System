@@ -6,6 +6,8 @@
 
 **D11.9 refinement:** The supplied CampusDorm visual reference governs current visual implementation. The existing slate-neutral canvas, white sidebar and panels, charcoal primary actions and light institutional-accent navigation selection are the working palette. Retain real navigation destinations, role-specific dashboard context, semantic inventory states, the approved floor map and native workflows. The prototype's desktop proportions, compact metric hierarchy, table presentation and neutral control treatment guide current refinements. The existing contextual detail architecture and accessible mobile controls take precedence where the reference simplifies workflows. See the D11.9 acceptance report for evidence and necessary deviations.
 
+**D11.9-R administrator dashboard:** The owner's superseding screenshot establishes the control centre section order. Preserve the two metric rows, selected-floor inventory beside pending approvals and reception, side-by-side campus and booking charts, building utilisation and safe recent activity, followed by institutional and operational totals. The existing CampusDorm palette, shared shell and authoritative inventory presentation continue to apply.
+
 This document translates the supplied visual references and the project's previously proposed workspace layout into a single implementation direction. It is not a claim that all features, routes, permissions or metrics already exist. The functional inventory and the current backend are the authorities for actual functionality.
 
 ## 1. Design goals and non-goals

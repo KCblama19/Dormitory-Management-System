@@ -24,12 +24,15 @@ from apps.university.models import University
 PREVIEW_LIMIT = 5
 
 
-def dashboard_context(actor):
+def dashboard_context(actor, params=None):
     """Resolve authorization before selecting or aggregating housing records."""
     if not actor.is_claimed:
         return {}
     if BasePolicy.is_global_admin(actor):
-        return operations_context(actor, administrator=True)
+        context = operations_context(actor, administrator=True)
+        from apps.accounts.admin_dashboard import administrator_context
+        context.update(administrator_context(actor, params or {}, context))
+        return context
     if BasePolicy.is_student_account(actor):
         student = getattr(actor, "student", None)
         return student_context(actor, student) if student is not None else {}
@@ -137,7 +140,7 @@ def occupancy_comparison(beds, scope_path):
     return countable_inventory(beds).annotate(
         scope_id=F(f"{scope_path}__pk"), scope_name=F(f"{scope_path}__name"),
     ).values("scope_id", "scope_name").annotate(
-        **occupancy_counts(),
+        **occupancy_counts(), reserved=Count("pk", filter=Q(is_reserved=True)),
     ).order_by(Lower("scope_name"), "scope_id")[:PREVIEW_LIMIT]
 
 
