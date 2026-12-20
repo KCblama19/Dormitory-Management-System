@@ -278,6 +278,27 @@ class DashboardTests(BookingFixtures, TestCase):
         self.overview(self.staff)
         self.assertFalse(self.client.get(url).context["can_confirm"])
 
+    def test_building_floor_switching_and_effective_configuration(self):
+        floor = Floor.objects.create(building=self.building, floor_number=2, max_rooms_per_floor=2)
+        room = RoomService.create_room(actor=self.admin, floor=floor)
+        override = BedConfiguration.objects.create(name="Accessible single", bed_count=1)
+        Room.objects.filter(pk=room.pk).update(bed_configuration_override=override)
+        self.submit()
+        for actor in (self.manager, self.staff):
+            with self.subTest(actor=actor.pk):
+                response = self.overview(actor, floor=floor.pk, building=self.other_building.pk)
+                self.assertEqual(response.context["floor_workspace"]["floor"], floor)
+                self.assertContains(response, override.name)
+                self.assertContains(response, "1 available")
+                self.assertNotIn(b" configured ", response.content.split(b"dms-inventory-rooms", 1)[1].split(b"dms-inventory-legend", 1)[0])
+                self.assertNotContains(response, self.other_building.name)
+                self.assertEqual(bool(response.context["decision_cards"]), actor == self.manager)
+                for card in response.context["quick_actions"]:
+                    self.assertEqual(self.client.get(card["url"]).status_code, 200)
+                response = self.overview(actor, floor=self.floor.pk)
+                self.assertEqual(response.context["floor_workspace"]["floor"], self.floor)
+                self.assertNotContains(response, override.name)
+
     def test_empty_building(self):
         worker = make_staff("EMPTY", self.other_building, Staff.Role.BUILDING_STAFF)
         self.other_room.beds.all().delete()
@@ -298,7 +319,10 @@ class DashboardTests(BookingFixtures, TestCase):
 
     def test_admin_control_centre_dependent_inventory_and_status_distribution(self):
         booking = self.submit()
-        second_campus = Campus.objects.create(university=self.campus.university, name="North Campus", code="NORTH", country="CN")
+        second_campus = Campus.objects.create(
+            university=self.campus.university, name="North Campus", code="NORTH", country="CN",
+            timezone=self.campus.timezone,
+        )
         self.other_building.campus = second_campus
         self.other_building.save(update_fields=["campus"])
         response = self.overview(self.admin, campus=second_campus.pk, building=self.building.pk, floor=self.floor.pk)
@@ -312,7 +336,7 @@ class DashboardTests(BookingFixtures, TestCase):
         self.assertEqual(response.context["operational_capacity"], 4)
         self.assertContains(response, "Accommodation control centre")
         self.assertContains(response, reverse("accommodation:bed-detail", args=[self.other_room.beds.first().pk]))
-        self.assertNotIn("floor_workspace", self.overview(self.manager).context)
+        self.assertEqual(self.overview(self.manager, building=self.other_building.pk, floor=self.other_floor.pk).context["floor_workspace"]["building"], self.building)
 
     def test_admin_floor_preview_is_bounded_without_query_growth(self):
         self.client.force_login(self.admin)
@@ -372,6 +396,21 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
         self.assertEqual(self.client.get(reverse("audit:detail", args=[response.context["recent_activity"][0]["pk"]])).status_code, 200)
         self.assertNotIn("recent_activity", self.get_dashboard(self.manager).context)
 
+    def test_staff_reception_today_tabs_match_filtered_queues(self):
+        departure = self.occupied()
+        AssignmentService.request_checkout(actor=self.student.user, assignment=departure, requested_checkout_date=self.day)
+        student = make_student("DASHDESK", self.building.campus, self.year, building=self.building, actor=self.admin)
+        arrival = self.reserve(student)
+        self.client.force_login(self.staff)
+        for desk, record in (("arrivals", arrival), ("departures", departure)):
+            response = self.client.get(reverse("accounts:dashboard"), {"desk": desk})
+            self.assertEqual(response.context["desk_rows"], [record])
+            self.assertEqual(response.context["reception_counts"][desk], 1)
+            self.assertContains(response, reverse("assignments:assignment-detail", args=[record.pk]))
+            queue = self.client.get(response.context[f"{desk}_url"])
+            self.assertEqual(queue.context["page_obj"].paginator.count, 1)
+        self.assertNotContains(response, "Needs your decision")
+
     def test_approved_transfer_keeps_source_and_destination_distinct(self):
         source = self.occupied()
         transfer = TransferService.approve_transfer(
@@ -391,8 +430,9 @@ class DashboardAssignmentTests(LifecycleFixtures, TestCase):
         self.assertEqual((counts["occupied"], counts["reserved"], counts["uncommitted"]), (1, 1, 0))
         for state in ("occupied", "reserved", "held"):
             url = reverse("accommodation:bed-list", query={"commitment": state})
-            self.assertContains(overview, url)
+            self.assertContains(self.get_dashboard(self.staff), url)
             self.assertEqual(self.client.get(url).context["page_obj"].paginator.count, counts[state])
+        self.client.force_login(self.manager)
         for queue in overview.context["assignment_work"]:
             self.assertEqual(self.client.get(queue["url"]).context["paginator"].count, queue["count"])
         self.assertEqual(overview.context["assignment_work"][0]["count"], 0)

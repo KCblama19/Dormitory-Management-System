@@ -1,6 +1,6 @@
 <section class="dms-panel dms-admin-floor" aria-labelledby="admin-floor-title" id="floor-occupancy">
-    <header class="dms-panel-header"><h2 id="admin-floor-title" class="dms-panel-title mb-0"><i class="bi bi-layers text-muted me-1" aria-hidden="true"></i> Floor occupancy</h2>{% if workspace.floor %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'accommodation:floor-detail' workspace.floor.pk %}">Open floor</a>{% endif %}</header>
-    <form class="dms-admin-floor-controls" method="get" action="#floor-occupancy" aria-label="Select floor inventory" aria-describedby="floor-selection-help">
+    <header class="dms-panel-header"><h2 id="admin-floor-title" class="dms-panel-title mb-0"><i class="bi bi-layers text-muted me-1" aria-hidden="true"></i> {% if dashboard_building %}Building floor map{% else %}Floor occupancy{% endif %}</h2>{% if workspace.floor %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'accommodation:floor-detail' workspace.floor.pk %}">{% if dashboard_building %}Open full floor map{% else %}Open floor{% endif %}</a>{% endif %}</header>
+    {% if not dashboard_building %}<form class="dms-admin-floor-controls" method="get" action="#floor-occupancy" aria-label="Select floor inventory" aria-describedby="floor-selection-help">
         <div><label class="form-label" for="dashboard-campus">Campus</label><select class="form-select{% if applied_campus == workspace.campus.pk|stringformat:'s' %} is-filter-applied{% endif %}" data-filter-default="" id="dashboard-campus" name="campus" data-dashboard-campus>
             {% for item in workspace.campuses %}<option value="{{ item.pk }}"{% if item.pk == workspace.campus.pk %} selected{% endif %}>{{ item.name }} · {{ item.code }}</option>{% empty %}<option value="">No campuses</option>{% endfor %}
         </select></div>
@@ -10,7 +10,7 @@
         {% if workspace.floor %}<input type="hidden" name="floor" value="{{ workspace.floor.pk }}">{% endif %}
         <button class="btn btn-dark" type="submit">View</button>
         <p id="floor-selection-help" class="small text-muted mb-0">Choose View to refresh the dependent building and floor choices.</p>
-    </form>
+    </form>{% endif %}
     {% if workspace.floors %}<nav class="dms-admin-floor-tabs dms-inventory-switch" aria-label="Floors in {{ workspace.building.name }}">
         {% for item in workspace.floors %}<a class="btn btn-sm btn-outline-secondary" href="?campus={{ workspace.campus.pk }}&amp;building={{ workspace.building.pk }}&amp;floor={{ item.pk }}#floor-occupancy"{% if item.pk == workspace.floor.pk %} aria-current="page"{% endif %}>Floor {{ item.floor_number }}</a>{% endfor %}
     </nav>{% endif %}

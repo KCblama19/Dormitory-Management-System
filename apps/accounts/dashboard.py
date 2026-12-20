@@ -1,5 +1,8 @@
 """Read-only overview data for the authorized workspace."""
 
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
 from django.db.models import Count, F, Q
 from django.db.models.functions import Lower
 from django.urls import reverse
@@ -9,6 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.accommodations.inventory import countable_inventory, inventory_counts, occupancy_counts
 from apps.accommodations.models import Bed, Building, Campus
 from apps.assignments.lifecycle import accommodation_entry_actions
+from apps.assignments.reception import queue_data
 from apps.assignments.models import AllocationRequest, Assignment, CheckoutRequest, TransferRequest
 from apps.assignments.selectors import (
     assignment_work_options,
@@ -18,6 +22,7 @@ from apps.assignments.selectors import (
 from apps.bookings.models.booking_models import BookingParticipant, BookingRequest
 from apps.bookings.models.roommates_models import RoommateGroup
 from apps.bookings.selectors import BOOKING_QUEUE_STATUSES, student_bookings, student_discovery_scope
+from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.base import BasePolicy
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.university.models import University
@@ -39,7 +44,11 @@ def dashboard_context(actor, params=None):
         return student_context(actor, student) if student is not None else {}
     building = BasePolicy.managed_building(actor)
     if BasePolicy.works_in_building(actor, building):
-        return operations_context(actor, building=building)
+        context = operations_context(actor, building=building)
+        from apps.accounts.admin_dashboard import floor_workspace
+        context["floor_workspace"] = floor_workspace(params or {}, building=building)
+        context.update(building_operations_context(actor, building, params or {}, context))
+        return context
     return {}
 
 
@@ -282,3 +291,91 @@ def operations_context(actor, *, building=None, administrator=False):
             ("Buildings", Building.objects.count()),
         ]
     return context
+
+
+def building_operations_context(actor, building, params, context):
+    """Operational queues use the same scoped queries as their destinations."""
+    day = timezone.localdate(timezone=ZoneInfo(building.campus.timezone))
+    reception_url = reverse("assignments:reception")
+    arrivals, counts = queue_data(actor, {"building": building, "day": day}, "arrivals")
+    departures, _ = queue_data(actor, {"building": building, "day": day}, "departures", include_counts=False)
+    desk = "departures" if params.get("desk") == "departures" else "arrivals"
+    work = context["assignment_work_by_key"]
+    decisions = context["decision_queues"]
+
+    def card(label, url, icon, count=None):
+        return {"label": label, "url": url, "icon": icon, "count": count}
+
+    def queue_card(label, item, icon):
+        return card(label, item["url"], icon, item["count"])
+
+    def reception_link(queue, today=False):
+        filters = {"queue": queue}
+        if today:
+            filters["day"] = day
+        return reverse("assignments:reception", query=filters)
+
+    manager = context["manager"]
+    allocation_url = reverse("assignments:allocation-new")
+    transfers = TransferRequest.objects.filter(
+        source_assignment__bed__room__floor__building=building,
+        destination_bed__room__floor__building=building,
+        source_assignment__status=Assignment.Status.CHECKED_IN,
+    )
+    if manager:
+        decision_cards = [
+            queue_card("Booking approvals", decisions[0], "bi-calendar-check"),
+            queue_card("Allocation proposals", decisions[3], "bi-clipboard-check"),
+            card("Transfer reviews", work["transfers"]["url"], "bi-arrow-left-right",
+                 transfers.filter(status=TransferRequest.Status.PENDING).count()),
+            queue_card("Deadline extensions", work["extensions"], "bi-clock"),
+            queue_card("Checkout requests", work["checkout"], "bi-box-arrow-right"),
+        ]
+        actions = []
+        if AllocationPolicy.can_initiate_allocation(actor, building):
+            actions.append(card("Allocate accommodation", allocation_url, "bi-person-plus"))
+        if context["can_manage_periods"]:
+            actions.append(card("Manage booking periods", reverse("bookings:staff_booking_period_list", args=[building.pk]), "bi-calendar"))
+        actions.extend([
+            card("Review bookings", decisions[0]["url"], "bi-clipboard-check"),
+            card("Manage building", reverse("accommodation:building-detail", args=[building.pk]), "bi-building"),
+            card("Open reception", reception_url, "bi-door-open"),
+        ])
+        followup = [
+            queue_card("Overdue arrivals", work["overdue"], "bi-clock"),
+            card("Transfers awaiting completion", work["transfers"]["url"], "bi-arrow-left-right",
+                 transfers.filter(status=TransferRequest.Status.APPROVED).count()),
+            card("Upcoming review deadlines", decisions[0]["url"], "bi-calendar-event",
+                 BookingRequest.objects.filter(room__floor__building=building, closed_at__isnull=True,
+                     status=BOOKING_QUEUE_STATUSES["review"],
+                     expires_at__gt=timezone.now(), expires_at__lte=timezone.now() + timedelta(days=1)).count()),
+            queue_card("Eligibility reviews", work["eligibility"], "bi-person-check"),
+        ]
+    else:
+        decision_cards = []
+        actions = [
+            card("Check in student", reception_link("arrivals"), "bi-door-open"),
+            card("Process checkout", reception_link("departures"), "bi-box-arrow-right"),
+        ]
+        if AllocationPolicy.can_initiate_allocation(actor, building):
+            actions.append(card("Prepare allocation", allocation_url, "bi-clipboard"))
+        actions.extend([
+            card("View residents", reverse("assignments:assignment-list", query={"status": Assignment.Status.CHECKED_IN}), "bi-people"),
+            card("Browse inventory", reverse("accommodation:bed-list"), "bi-grid"),
+        ])
+        followup = [
+            queue_card("Overdue arrivals", work["overdue"], "bi-clock"),
+            card("Transfers awaiting completion", work["transfers"]["url"], "bi-arrow-left-right",
+                 transfers.filter(status=TransferRequest.Status.APPROVED).count()),
+            queue_card("Allocation preparation", decisions[2], "bi-clipboard"),
+            queue_card("Reservations awaiting arrival", work["arrivals"], "bi-calendar-check"),
+        ]
+        context["primary_action"] = ("Open reception", reception_url, "bi-door-open")
+    return {
+        "decision_cards": decision_cards, "quick_actions": actions, "followup_cards": followup,
+        "pending_approvals": sum(item["count"] for item in decision_cards),
+        "reception_url": reception_url, "reception_counts": counts,
+        "arrivals_url": reception_link("arrivals", today=True),
+        "departures_url": reception_link("departures", today=True),
+        "desk": desk, "desk_rows": list((departures if desk == "departures" else arrivals)[:PREVIEW_LIMIT]),
+    }

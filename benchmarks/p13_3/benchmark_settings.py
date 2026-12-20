@@ -25,3 +25,8 @@ EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 
 if os.environ.get("BENCH_CONTENTION") == "1":
     DATABASES["default"]["TEST"] = {"NAME": "test_campusdorm_benchmark_contention"}
+
+# Register only the dedicated benchmark test database with the guarded backend.
+DATABASES["default"].setdefault("TEST", {"NAME": "test_campusdorm_benchmark"})
+ISOLATED_TEST_TARGET = ("127.0.0.1", str(DATABASES["default"]["PORT"]),
+                        DATABASES["default"]["USER"], DATABASES["default"]["TEST"]["NAME"])

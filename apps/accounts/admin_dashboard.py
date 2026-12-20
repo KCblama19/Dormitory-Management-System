@@ -22,11 +22,14 @@ def selected_record(records, value):
     return next((record for record in records if str(record.pk) == value), records[0] if records else None)
 
 
-def floor_workspace(params):
-    campuses = list(campus_choices_for(Building.objects.all()))
-    campus = selected_record(campuses, params.get("campus"))
-    buildings = list(Building.objects.filter(campus=campus).order_by("name", "pk")) if campus else []
-    building = selected_record(buildings, params.get("building"))
+def floor_workspace(params, *, building=None):
+    if building is not None:
+        campus, campuses, buildings = building.campus, [building.campus], [building]
+    else:
+        campuses = list(campus_choices_for(Building.objects.all()))
+        campus = selected_record(campuses, params.get("campus"))
+        buildings = list(Building.objects.filter(campus=campus).order_by("name", "pk")) if campus else []
+        building = selected_record(buildings, params.get("building"))
     floors = list(Floor.objects.filter(building=building).order_by("floor_number", "pk")) if building else []
     floor = selected_record(floors, params.get("floor"))
     page = None

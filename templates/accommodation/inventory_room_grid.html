@@ -1,10 +1,13 @@
 <div class="dms-inventory-rooms">
     {% for room in page %}
         <section class="dms-inventory-room" aria-labelledby="inventory-room-{{ room.pk }}">
-            <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
-                <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
-            </h3>
-            <p class="small text-muted mb-2">{{ room.effective_bed_configuration.bed_count }} configured · {{ room.physical_bed_count }} physical beds · {{ room.uncommitted_bed_count }} available</p>
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <h3 class="dms-panel-title" id="inventory-room-{{ room.pk }}">
+                    <a href="{% url 'accommodation:room-detail' room.pk %}">{{ room.full_code }}</a>
+                </h3>
+                <span class="small text-success text-nowrap">{{ room.uncommitted_bed_count }} available</span>
+            </div>
+            <p class="small text-muted mb-2">{{ room.effective_bed_configuration.name }}</p>
             {% include "accommodation/inventory_beds.html" with room=room only %}
         </section>
     {% endfor %}

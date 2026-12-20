@@ -592,3 +592,21 @@
 .student-booking-details .dms-form-grid { gap: 8px; }
 .student-booking-details .dms-form-grid dt { text-transform: uppercase; letter-spacing: .04em; }
 .student-booking-details .dms-form-grid dd { margin-bottom: 0; }
+
+/* Building operations dashboard */
+.dms-operation-cards { display: grid; gap: 8px; }
+.dms-operation-cards-horizontal { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.dms-operation-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--dms-border); border-radius: 8px; text-decoration: none; color: var(--dms-text); min-width: 0; }
+.dms-operation-card:hover { border-color: var(--dms-primary); color: var(--dms-text); }
+.dms-operation-card-content { flex: 1; min-width: 0; font-size: .875rem; font-weight: 550; }
+.dms-operation-card-content strong { display: block; font-size: 1.35rem; color: var(--dms-text-muted); }
+.dms-operation-card-active .dms-operation-card-content strong { color: var(--dms-text); }
+.dms-operation-glyph { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: 6px; background: var(--dms-primary-soft); color: var(--dms-primary); }
+.dms-operation-cards-horizontal .dms-operation-card { display: grid; grid-template-columns: 1fr auto; align-items: start; }
+.dms-operation-cards-horizontal .dms-operation-card-content { grid-row: 2; grid-column: 1 / -1; }
+.dms-operation-cards-horizontal .dms-operation-glyph { width: 30px; }
+.dms-operations-split > * { min-width: 0; }
+.dms-operations-split .dms-admin-floor .dms-inventory-rooms { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+@media (min-width: 1200px) {
+    .dms-dashboard .dms-operations-split { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}

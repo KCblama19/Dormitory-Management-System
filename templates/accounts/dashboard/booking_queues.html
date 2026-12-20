@@ -3,13 +3,14 @@
     <div class="dms-panel-body">
         <h2 id="queue-heading" class="dms-panel-title mb-3">Booking and allocation pipeline</h2>
         <dl class="row g-3 small mb-3">
-            {% for label, count in booking_stages %}
+            {% for label, count in booking_stages %}{% if count or administrator %}
                 <div class="col-sm-4">
                     <dt>{{ label }}</dt>
                     <dd class="mb-0">{{ count }}</dd>
                 </div>
-            {% endfor %}
+            {% endif %}{% endfor %}
         </dl>
+        {% if dashboard_building and decision_queues.1.count %}<p><a href="{{ decision_queues.1.url }}">Legacy reconciliation ({{ decision_queues.1.count }})</a></p>{% endif %}
         <h3 class="dms-panel-title mb-2">Upcoming booking deadlines</h3>
         <ul class="list-unstyled mb-0">
             {% for booking in recent_bookings %}

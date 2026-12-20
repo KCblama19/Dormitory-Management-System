@@ -1,0 +1,15 @@
+<section class="dms-panel mb-3">
+    <header class="dms-panel-header"><h2 class="dms-panel-title mb-0">{{ title }}</h2></header>
+    <div class="dms-panel-body dms-operation-cards{% if horizontal %} dms-operation-cards-horizontal{% endif %}">
+        {% for item in cards %}
+            <a class="dms-operation-card{% if item.count %} dms-operation-card-active{% endif %}" href="{{ item.url }}">
+                <span class="dms-operation-glyph"><i class="bi {{ item.icon }}" aria-hidden="true"></i></span>
+                <span class="dms-operation-card-content">
+                    {% if item.count != None %}<strong>{{ item.count }}</strong>{% endif %}
+                    <span>{{ item.label }}</span>
+                </span>
+                <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+            </a>
+        {% endfor %}
+    </div>
+</section>
