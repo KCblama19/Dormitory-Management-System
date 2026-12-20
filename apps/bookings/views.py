@@ -255,6 +255,7 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
     def browse_current(self):
         return (
             self.request.method == "GET" and not self.is_group
+            and self.request.GET.get("stage") != "select"
             and not self.request.GET.get("planned_check_in")
         )
 
@@ -267,7 +268,6 @@ class StudentBookingCreateView(StudentBookingMixin, FormView):
         context = {
             "campus": campus, "building": building, "scope": scope, "has_future": has_future,
             "readiness_url": reverse("profiles:student-detail", args=[student.pk]) + "#profile-readiness",
-            "arrival": BookingDiscoveryForm(auto_id="search_%s")["planned_check_in"],
         }
         if self.building_id and (scope != "current" or self.building_id != str(building.pk)):
             raise Http404

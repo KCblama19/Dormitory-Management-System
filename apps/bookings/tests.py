@@ -1114,15 +1114,17 @@ class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
     def setUpTestData(cls):
         cls.set_up_booking_data()
 
-    def test_book_a_bed_submits_the_arrival_search(self):
+    def test_book_a_bed_opens_the_booking_form_before_selecting_a_date(self):
         self.client.force_login(self.competitor.user)
         url = self.student_url("create")
         page = self.client.get(url)
-        self.assertContains(page, f'<form id="arrival-date" method="get" action="{url}"')
-        self.assertContains(
-            page, '<button class="btn btn-dark flex-fill" type="submit" '
-            'form="arrival-date" name="stage" value="select">Book a bed</button>', html=True,
-        )
+        self.assertContains(page, f'<a class="btn btn-dark flex-fill" href="{url}?stage=select">Book a bed</a>', html=True)
+        self.assertNotContains(page, 'name="planned_check_in"')
+
+        booking_form = self.client.get(url, {"stage": "select"})
+        self.assertTemplateUsed(booking_form, "bookings/student/booking_form.html")
+        self.assertContains(booking_form, 'name="planned_check_in"')
+        self.assertEqual(booking_form.context["room_cards"], [])
         dated = self.client.get(url, {"stage": "select", "planned_check_in": self.day.isoformat()})
         self.assertTemplateUsed(dated, "bookings/student/booking_form.html")
         self.assertIn(self.room.pk, [room.pk for room in dated.context["room_cards"]])
@@ -1130,10 +1132,7 @@ class CurrentAccommodationDiscoveryTests(BookingFixtures, TestCase):
 
         BookingPeriod.objects.filter(pk=self.period.pk).update(closes_at=timezone.now())
         closed = self.client.get(url)
-        self.assertContains(
-            closed, '<button class="btn btn-dark flex-fill" type="submit" '
-            'form="arrival-date" name="stage" value="select" disabled>Book a bed</button>', html=True,
-        )
+        self.assertContains(closed, '<button class="btn btn-dark flex-fill" type="button" disabled>Book a bed</button>', html=True)
         unavailable = self.client.get(url, {"stage": "select", "planned_check_in": self.day.isoformat()})
         self.assertEqual(unavailable.context["room_cards"], [])
 
