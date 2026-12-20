@@ -26,7 +26,7 @@
             aria-label="Student profile sections"
         >
 
-            <div class="nav flex-wrap flex-lg-column gap-1">
+            <div class="nav flex-wrap flex-xl-column gap-1">
 
                 <a href="#personal-information" class="nav-link small text-body">
                     <i class="bi bi-person me-1" aria-hidden="true"></i>
@@ -52,9 +52,16 @@
                     Account
                 </a>
 
-                <a href="#profile-readiness" class="nav-link small text-body">
-                    <i class="bi bi-list-check me-1" aria-hidden="true"></i>
-                    Readiness
+                {% if not profile_readiness.all_satisfied %}
+                    <a href="#profile-readiness" class="nav-link small text-body">
+                        <i class="bi bi-list-check me-1" aria-hidden="true"></i>
+                        Readiness
+                    </a>
+                {% endif %}
+
+                <a href="#accommodation-information" class="nav-link small text-body">
+                    <i class="bi bi-house-door me-1" aria-hidden="true"></i>
+                    Accommodation
                 </a>
 
                 <a href="#academic-information" class="nav-link small text-body">
@@ -85,13 +92,7 @@
         <div class="dms-profile-content">
 
             {% include "profiles/students/includes/profile_header.html" with student=student can_manage_student=can_manage_student can_edit_student=can_edit_student only %}
-            {% if can_manage_student %}
-                <p>
-                    <a class="btn btn-outline-secondary" href="{% url 'assignments:assignment-list' %}?student={{ student.pk }}&amp;scope=all">
-                        Accommodation assignments
-                    </a>
-                </p>
-            {% endif %}
+            {% include "profiles/students/includes/accommodation.html" with accommodation=accommodation only %}
 
 
             <!-- Personal and contact information. -->
@@ -111,13 +112,15 @@
             <!-- Authentication and profile readiness. -->
             <div class="row g-3 mb-3">
 
-                <div class="col-12 col-xl-6">
+                <div class="col-12{% if not profile_readiness.all_satisfied %} col-xl-6{% endif %}">
                     {% include "profiles/students/includes/account_information.html" with student=student credential_reissue=credential_reissue only %}
                 </div>
 
-                <div class="col-12 col-xl-6">
-                    {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
-                </div>
+                {% if not profile_readiness.all_satisfied %}
+                    <div class="col-12 col-xl-6">
+                        {% include "profiles/students/includes/profile_readiness.html" with readiness=profile_readiness only %}
+                    </div>
+                {% endif %}
 
             </div>
 
@@ -134,11 +137,11 @@
             <div class="row g-3 mb-3">
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/students/includes/current_enrollment.html" with student=student current_enrollment=current_enrollment can_create_enrollment=can_create_enrollment only %}
+                    {% include "profiles/students/includes/current_enrollment.html" with student=student current_enrollment=current_enrollment academic_reference=academic_reference can_create_enrollment=can_create_enrollment only %}
                 </div>
 
                 <div class="col-12 col-xl-6">
-                    {% include "profiles/students/includes/current_campus.html" with student=student current_campus_assignment=current_campus_assignment current_building_placement=current_building_placement can_create_campus_assignment=can_create_campus_assignment only %}
+                    {% include "profiles/students/includes/current_campus.html" with student=student current_campus_assignment=current_campus_assignment current_building_placement=current_building_placement scheduled_designation=scheduled_designation can_create_campus_assignment=can_create_campus_assignment only %}
                 </div>
 
             </div>

@@ -1,3 +1,4 @@
+from django.core import signing
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
@@ -28,6 +29,13 @@ class TransferRequestView(AssignmentActionView):
     title = "Request transfer"
     description = "The current bed stays assigned. The destination is reserved only after approval."
     success_message = "Transfer requested."
+    review_salt = "assignments.direct-transfer-review"
+    location_fields = (
+        ("destination_campus", "Campus", "room__floor__building__campus_id"),
+        ("destination_building", "Building", "room__floor__building_id"),
+        ("destination_floor", "Floor", "room__floor_id"),
+        ("destination_room", "Room", "room_id"),
+    )
 
     def check_assignment_permission(self):
         source_building = self.assignment.bed.room.floor.building
@@ -51,6 +59,13 @@ class TransferRequestView(AssignmentActionView):
         return ""
 
     @cached_property
+    def can_authorize_direct(self):
+        return TransferPolicy.can_approve_transfer(
+            self.request.user, source=self.assignment,
+            destination_building=self.assignment.bed.room.floor.building,
+        )
+
+    @cached_property
     def destination_date(self):
         raw = (
             self.request.POST.get("requested_move_date", "") if self.request.method == "POST"
@@ -71,38 +86,127 @@ class TransferRequestView(AssignmentActionView):
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         beds = self.destination_beds
-        room = self.request.GET.get("destination_room", "")
-        if room.isascii() and room.isdecimal() and len(room) <= 18:
-            beds = beds.filter(room_id=int(room))
+        for name, _, lookup in self.location_fields:
+            value = self.request.GET.get(name, "")
+            if value:
+                if not (value.isascii() and value.isdecimal() and len(value) <= 18):
+                    beds = beds.none()
+                    break
+                beds = beds.filter(**{lookup: int(value)})
         kwargs["destination_beds"] = beds
-        kwargs["require_move_date"] = TransferPolicy.is_student_account(self.request.user)
+        kwargs["require_move_date"] = (
+            TransferPolicy.is_student_account(self.request.user)
+            or self.request.POST.get("transfer_action") in ("review", "authorize")
+            or self.request.method == "GET" and self.can_authorize_direct
+        )
         kwargs["can_authorize"] = TransferPolicy.is_global_admin(self.request.user)
         return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["transfer_operation"] = True
+        if self.can_authorize_direct:
+            reviewing = "direct_review" in context
+            context.update(
+                title="Authorize transfer",
+                submit_label="Review transfer",
+                direct_entry=True,
+                current_step=2 if reviewing else 1,
+                steps=[
+                    {"label": "Destination", "state": "completed" if reviewing else "current"},
+                    {"label": "Review", "state": "current" if reviewing else "upcoming"},
+                ],
+            )
+            if reviewing:
+                context["description"] = (
+                    "Authorization reserves the exact destination bed. The student remains "
+                    "checked in to the current bed until an authorized manager or administrator confirms the move."
+                )
+                return context
+        elif not TransferPolicy.is_student_account(self.request.user):
+            context.update(title="Propose transfer", submit_label="Propose transfer")
         if not kwargs.get("state_error"):
-            rooms = {}
+            filters = [
+                {"name": name, "label": label, "selected": self.request.GET.get(name, ""), "options": {}}
+                for name, label, _ in self.location_fields
+            ]
             for bed in self.destination_beds:
-                rooms.setdefault(bed.room_id, bed.room)
+                room = bed.room
+                floor = room.floor
+                building = floor.building
+                campus = building.campus
+                options = (
+                    (campus.pk, f"{campus.name} ({campus.code})"),
+                    (building.pk, f"{building.name} ({building.code}) · {campus.name}"),
+                    (floor.pk, f"Floor {floor.floor_number} · {building.name} ({building.code}) · {campus.name}"),
+                    (room.pk, f"Room {room.full_code} · {building.name} ({building.code}) · {campus.name}"),
+                )
+                for item, (pk, label) in zip(filters, options):
+                    item["options"].setdefault(pk, label)
+                    if item["selected"] and item["selected"] != str(pk):
+                        break
             context["show_destination_filters"] = True
             context["destination_date"] = self.destination_date
-            context["destination_rooms"] = rooms.values()
-            context["selected_room"] = self.request.GET.get("destination_room", "")
-            context["selected_destination"] = getattr(context["form"], "cleaned_data", {}).get("destination_bed")
+            context["destination_filters"] = filters
+            field = context["form"].fields["destination_bed"]
+            context["has_destination_beds"] = field.queryset.exists()
+            selected = context["form"]["destination_bed"].value()
+            if selected and selected.isascii() and selected.isdecimal() and len(selected) <= 18:
+                context["selected_destination"] = field.queryset.filter(pk=int(selected)).first()
         return context
 
     def form_valid(self, form):
-        # The service checks the selected destination and current bed
-        # availability again before accepting the request.
-        return self.save_assignment(
-            TransferService.request_transfer,
-            form,
-            redirect_assignment_id=self.assignment.pk,
+        values = form.cleaned_data
+        action = self.request.POST.get("transfer_action")
+        arguments = dict(
             actor=self.request.user,
             source_assignment=self.assignment,
-            **form.cleaned_data,
+            **values,
+        )
+        if action == "edit" and self.can_authorize_direct:
+            return self.render_to_response(self.get_context_data(form=form))
+        if action not in ("review", "authorize"):
+            return self.save_assignment(
+                TransferService.request_transfer, form,
+                redirect_assignment_id=self.assignment.pk, **arguments,
+            )
+        if not self.can_authorize_direct:
+            raise DjangoPermissionDenied("You do not have permission to authorize this transfer.")
+
+        destination = values["destination_bed"]
+        day = values["requested_move_date"]
+        year = values.get("placement_academic_year")
+        payload = [
+            str(self.request.user.pk), str(self.assignment.pk), str(destination.pk),
+            day.isoformat(), values["reason"], bool(values.get("authorize_placement")),
+            year.pk if year else None,
+        ]
+        if action == "review":
+            def show_review(result):
+                plan, reviewed_year = result
+                return self.render_to_response(self.get_context_data(
+                    form=form, selected_destination=destination, placement_plan=plan,
+                    placement_year=reviewed_year,
+                    direct_review=signing.dumps([payload, plan], salt=self.review_salt),
+                ))
+
+            return self.run_service(TransferService.review_authorized_transfer, form,
+                                    on_success=show_review, **arguments)
+
+        try:
+            reviewed, plan = signing.loads(
+                self.request.POST.get("direct_review", ""), salt=self.review_salt, max_age=3600,
+            )
+        except signing.BadSignature:
+            reviewed, plan = None, None
+        if payload != reviewed:
+            form.add_error(None, "The transfer details changed or the review expired. Review the transfer again.")
+            return self.form_invalid(form)
+
+        self.success_message = "Transfer authorized. The exact destination bed is reserved."
+        return self.save_assignment(
+            TransferService.authorize_transfer, form,
+            redirect_assignment_id=self.assignment.pk, reviewed_plan=plan, **arguments,
         )
 
 

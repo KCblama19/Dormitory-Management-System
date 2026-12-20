@@ -27,6 +27,12 @@
                                     {{ row.institutional_id|default:"Unavailable" }}
                                 {% endif %}
                             </p>
+                            {% if row.resolved_campus %}
+                                <p class="mb-1">{{ row.resolved_campus }}{% if row.resolved_building %} · {{ row.resolved_building }}{% endif %}</p>
+                            {% endif %}
+                            {% if row.admission_label and row.eligibility_label %}
+                                <p class="mb-1 small text-muted">Admission {{ row.admission_label }} · Housing eligibility {{ row.eligibility_label }}</p>
+                            {% endif %}
                             {% if row.result_message %}
                                 <p class="mb-1">{{ row.result_message }}</p>
                             {% endif %}
@@ -38,7 +44,7 @@
                                 {% endfor %}
                             {% endfor %}
                             {% if row.display_values or row.plan_data or row.warnings %}
-                                <details>
+                                <details class="dms-disclosure">
                                     <summary>Review details</summary>
                                     {% for warning in row.warnings %}
                                         <p class="text-muted mt-2 mb-1">{{ warning }}</p>
@@ -48,6 +54,16 @@
                                             <dt>{{ field }}</dt>
                                             <dd>{{ change.before|default_if_none:"-" }} &rarr; {{ change.after|default_if_none:"-" }}</dd>
                                         {% endfor %}
+                                        {% with references=row.plan_data.academic_reference_plan.targets %}
+                                            {% if references.reference_program %}
+                                                <dt>Resolved basic program</dt>
+                                                <dd>{{ references.reference_program.name }}</dd>
+                                            {% endif %}
+                                            {% if references.admission_cohort %}
+                                                <dt>Resolved admission cohort</dt>
+                                                <dd>{{ references.admission_cohort.name }}</dd>
+                                            {% endif %}
+                                        {% endwith %}
                                         {% if row.plan_data.academic_plan %}
                                             {% if row.plan_data.academic_plan.enrollment_action %}
                                                 <dt>Enrollment</dt>

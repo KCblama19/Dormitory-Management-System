@@ -1,0 +1,16 @@
+{% load housing_labels %}
+<p>Approving reserves the beds below after checking that they are still available.</p>
+<div class="table-responsive mb-3">
+    <table class="table dms-table mb-0">
+        <caption class="visually-hidden">Proposed beds awaiting approval</caption>
+        <thead><tr><th scope="col">Student</th><th scope="col">Proposed bed</th></tr></thead>
+        <tbody>
+            {% for member in reviewed_members %}
+                <tr>
+                    <th scope="row">{{ member.student.full_name }}<br><small>{{ member.student.student_id }}</small></th>
+                    <td>Floor {{ member.assigned_bed.room.floor.floor_number }} · Room {{ member.assigned_bed.room.room_number }}<br>Bed {{ member.assigned_bed.position }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

@@ -1,0 +1,26 @@
+{% load i18n %}
+{% if rows %}
+<div class="table-responsive" role="region" tabindex="0" aria-label="{{ report.title }}">
+    <table class="table table-sm align-middle mb-0 report-table">
+        <thead class="table-light">
+            <tr>
+                {% for column in report.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+                {% if details %}<th scope="col" class="d-print-none">{% translate "Details" %}</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for cells, href in rows %}
+            <tr>
+                {% for cell in cells %}
+                    {% if forloop.first %}<th scope="row" class="fw-medium">{{ cell|default_if_none:"—" }}</th>
+                    {% else %}<td>{% if cell == "" %}—{% else %}{{ cell|default_if_none:"—" }}{% endif %}</td>{% endif %}
+                {% endfor %}
+                {% if href %}<td class="d-print-none"><a href="{{ href }}" class="btn btn-sm btn-outline-secondary" aria-label="{% translate 'View details' %} · {{ cells.0 }}">{% translate "View" %}</a></td>{% endif %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="p-3 text-body-secondary mb-0">{% translate "No records match these filters." %}</p>
+{% endif %}

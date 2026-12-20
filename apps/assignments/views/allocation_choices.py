@@ -34,8 +34,20 @@ def allocation_candidates(building, day):
     """Return students eligible for an advisory roster at the planned arrival."""
     if building is None or day is None:
         return Student.objects.none()
-    placements = StudentBuildingPlacement.objects.effective_on(day).filter(
-        building=building, campus_placement__student_id=OuterRef("pk"),
+    # The exclusion constraints allow at most one authoritative campus interval
+    # per student and one building interval per campus placement on this date.
+    # Filter both intervals on the joined row so PostgreSQL does not have to
+    # plan nested competing-placement checks for every roster candidate.
+    placements = StudentBuildingPlacement.objects.filter(
+        building=building,
+        building__campus_id=F("campus_placement__campus_id"),
+        campus_placement__student_id=OuterRef("pk"),
+        campus_placement__history_decision__isnull=True,
+        campus_placement__start_date__lte=day,
+        start_date__lte=day,
+    ).filter(
+        Q(campus_placement__end_date__isnull=True) | Q(campus_placement__end_date__gt=day),
+        Q(end_date__isnull=True) | Q(end_date__gt=day),
     )
     gender_codes = {
         Building.GenderPolicy.MALE_ONLY: ("M",),
@@ -91,6 +103,7 @@ def compatible_allocation_rooms(building, students_by_gender, allow_partial):
                 Q(floor__gender_configuration=Floor.GenderConfiguration.MIXED) |
                 Q(floor__gender_configuration__isnull=True) | Q(floor__gender_configuration="")
             )
+        rooms = rooms.annotate(**{f"compatible_{gender}": condition})
         matches.append(When(condition, then=Value(gender)))
     return rooms.annotate(
         matching_gender=Case(*matches),
@@ -169,8 +182,11 @@ class AllocationChoicesMixin:
 
     @cached_property
     def candidate_page(self):
-        search = self.request.GET.get("q", "")[:550].strip()
-        students = self.candidates
+        students = self.match_roster_search(self.candidates)
+        return Paginator(students, 50).get_page(self.candidate_page_number)
+
+    def match_roster_search(self, students):
+        search = self.candidate_search
         if "," in search:
             identifiers = [value.strip().upper() for value in search.split(",") if value.strip()]
             students = students.filter(student_id__in=identifiers)
@@ -182,7 +198,15 @@ class AllocationChoicesMixin:
                     | Q(last_name__icontains=word)
                 )
             students = students.filter(match | Q(student_id__iexact=search))
-        return Paginator(students, 50).get_page(self.request.GET.get("candidate_page"))
+        return students
+
+    @property
+    def candidate_search(self):
+        return self.request.GET.get("q", "")[:550].strip()
+
+    @property
+    def candidate_page_number(self):
+        return self.request.GET.get("candidate_page")
 
     @cached_property
     def student_choices(self):

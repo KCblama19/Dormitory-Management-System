@@ -21,6 +21,9 @@
         {% if booking.allocation_request %}
             <p>Saved strategy {{ booking.allocation_request.get_allocation_strategy_display }}</p>
             <p>Check-in deadline {{ booking.allocation_request.check_in_deadline }} · {{ booking.allocation_request.grace_period_days }} grace days</p>
+            {% if booking.allocation_request.last_check_in_date %}
+                <p>Last permitted check-in day {{ booking.allocation_request.last_check_in_date|date:"M j, Y" }}</p>
+            {% endif %}
             {% if booking.allocation_request.expected_check_out %}
                 <p>Expected checkout {{ booking.allocation_request.expected_check_out }}</p>
             {% endif %}
@@ -46,6 +49,12 @@
     </section>
     {% include "bookings/includes/booking_holds.html" %}
     </div>
-    {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label=heading %}
+    {% if form.review_token %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Approve and reserve" %}
+    {% elif heading == "Reject booking" %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label="Confirm rejection" button_style="danger" %}
+    {% else %}
+        {% include "bookings/includes/operation_form.html" with back_url=detail_url submit_label=heading %}
+    {% endif %}
     </div>
 {% endblock %}

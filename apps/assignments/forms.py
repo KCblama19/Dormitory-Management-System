@@ -7,7 +7,10 @@ from django.forms import BaseFormSet, formset_factory
 from django.core import signing
 
 # MODELS
-from apps.accommodations.models import Bed, Building
+from apps.accommodations.models import Bed, Building, Campus
+from apps.accommodations.location_forms import (
+    ScopedCampusChoiceField, bind_campus_building, campus_choices_for, validate_campus_building,
+)
 from apps.assignments.models import AllocationRequest
 from apps.core.forms import OperationForm, StyledFormMixin
 from apps.profiles.student.models.student_models import Student
@@ -30,7 +33,10 @@ class AllocationScheduleForm(StyledFormMixin, forms.Form):
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}),
     )
-    grace_period_days = forms.IntegerField(min_value=0, required=False)
+    grace_period_days = forms.IntegerField(
+        min_value=0, required=False,
+        help_text="Leave blank to use the campus default. Enter 0 to allow no extra days.",
+    )
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
     def __init__(self, *args, buildings, students=None, **kwargs):
@@ -39,11 +45,6 @@ class AllocationScheduleForm(StyledFormMixin, forms.Form):
         for key in ("student_id", "students"):
             if key in self.fields and students is not None:
                 self.fields[key].queryset = students
-
-    def clean_grace_period_days(self):
-        days = self.cleaned_data["grace_period_days"]
-        return 0 if days is None else days
-
 
 class AutomaticAllocationForm(AllocationScheduleForm):
     """Collect the student for an individual automatic allocation."""
@@ -71,10 +72,11 @@ class AllocationStudentsForm(GroupAllocationOptionsForm):
 class AdministrativeAllocationForm(AllocationStudentsForm):
     """Collect the schedule, roster and method for an administrative operation."""
 
+    campus = ScopedCampusChoiceField(queryset=Campus.objects.none(), empty_label="Select a campus")
+
     students = StudentMultipleChoiceField(
         queryset=Student.objects.none(),
-        help_text="Select one student or all members of the group.",
-        widget=forms.SelectMultiple(attrs={"size": 8}),
+        widget=forms.MultipleHiddenInput,
     )
     method = forms.ChoiceField(choices=AllocationRequest.AllocationStrategy.choices)
     floor_preference = forms.ChoiceField(required=False, choices=[
@@ -84,6 +86,17 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
     preferred_floor = forms.IntegerField(required=False, min_value=0, max_value=32767)
     preferred_capacity = forms.IntegerField(required=False, min_value=1, max_value=32767)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["campus"].queryset = campus_choices_for(
+            self.fields["building_id"].queryset, include=self.initial.get("campus") if not self.is_bound else None,
+        )
+        bind_campus_building(self, "building_id")
+        self.fields["expected_check_in"].label = "Expected arrival"
+        self.fields["check_in_deadline"].label = "Check in by"
+        self.fields["expected_check_out"].label = "Expected departure"
+        self.fields["grace_period_days"].label = "Grace days"
+
     def clean_students(self):
         students = self.cleaned_data["students"]
         if len(students) > 50:
@@ -92,6 +105,7 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 
     def clean(self):
         data = super().clean()
+        validate_campus_building(self, data, "building_id")
         students = data.get("students")
         if students is not None and len(students) == 1 and data.get("allow_partial"):
             self.add_error("allow_partial", "Partial allocation is available only for groups.")
@@ -106,13 +120,33 @@ class AdministrativeAllocationForm(AllocationStudentsForm):
 class AllocationBedMappingForm(StyledFormMixin, forms.Form):
     """Bind an exact room mapping to the reviewed roster."""
 
-    def __init__(self, *args, students, beds, allow_partial, **kwargs):
+    def __init__(self, *args, students, beds, allow_partial, compatible_students, **kwargs):
         super().__init__(*args, **kwargs)
+        self.allow_partial = allow_partial
+        empty_label = "Leave unassigned" if allow_partial else "Select a bed"
+        empty_choices = [("", empty_label)]
+        choices = [*empty_choices, *((pk, f"Bed {position}") for pk, position in beds.values_list("pk", "position"))]
         for student in students:
-            self.fields[f"bed_{student.pk}"] = BedChoiceField(
-                label=student_label(student), queryset=beds, required=not allow_partial,
-                empty_label="Leave unassigned" if allow_partial else "Select a bed",
+            compatible = student.pk in compatible_students
+            field = self.fields[f"bed_{student.pk}"] = BedChoiceField(
+                label=student_label(student), queryset=beds if compatible else beds.none(), required=not allow_partial,
+                empty_label=empty_label,
+                widget=forms.Select(attrs={"class": "form-select"}),
             )
+            field.choices = choices if compatible else empty_choices
+            field.student = student
+
+    def clean(self):
+        data = super().clean()
+        beds = [bed.pk for bed in data.values() if bed is not None]
+        if len(beds) != len(set(beds)):
+            raise forms.ValidationError("Select a distinct bed for each student.")
+        if not beds and self.allow_partial and not self.errors:
+            raise forms.ValidationError("Select at least one bed.")
+        genders = {self.fields[name].student.gender_id for name, bed in data.items() if bed is not None}
+        if len(genders) > 1:
+            raise forms.ValidationError("Students sharing this room must have compatible genders.")
+        return data
 
     def selection(self, students):
         return {
@@ -190,14 +224,21 @@ ManualAllocationFormSet = formset_factory(
 )
 
 
-class AssignmentCheckInForm(OperationForm):
-    """Record whether staff approve an early arrival."""
+class EarlyArrivalForm(OperationForm):
+    """Record explicit approval when arrival precedes the planned date."""
 
     approve_early = forms.TypedChoiceField(
         choices=(("", "Select if approving early arrival"), ("true", "Approve early arrival"), ("false", "Normal check-in")),
         coerce=lambda value: value == "true",
         empty_value=False,
         required=False,
+    )
+
+
+class AssignmentCheckInForm(EarlyArrivalForm):
+    arrival_confirmed = forms.BooleanField(
+        label="The student has physically arrived at this bed",
+        error_messages={"required": "Confirm the student’s physical arrival before checking in."},
     )
 
 
@@ -289,7 +330,7 @@ class TransferRequestForm(OperationForm):
         label="Destination campus academic year",
         queryset=AcademicYear.objects.filter(is_active=True).order_by("-start_date", "pk"),
         required=False,
-        help_text="Required when the move creates a new campus placement.",
+        help_text="Optional classification when the move creates a new campus placement.",
     )
 
     def __init__(self, *args, destination_beds, require_move_date=False, can_authorize=False, **kwargs):
@@ -324,7 +365,7 @@ class TransferDecisionForm(OperationForm):
         return cleaned_data
 
 
-class TransferCompletionForm(AssignmentCheckInForm):
+class TransferCompletionForm(EarlyArrivalForm):
     """Record that the student has physically completed the move."""
 
     move_confirmed = forms.TypedChoiceField(

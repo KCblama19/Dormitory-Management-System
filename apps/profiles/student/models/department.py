@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
@@ -40,6 +41,7 @@ class Department(TimeStampModel):
         ordering = ["code"]
         verbose_name = _("Department")
         verbose_name_plural = _("Departments")
+        constraints = [models.UniqueConstraint(Lower("code"), name="profiles_department_code_ci")]
 
     def __str__(self):
         return f"{self.code}: {self.name}"

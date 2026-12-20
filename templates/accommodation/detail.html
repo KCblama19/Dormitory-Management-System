@@ -1,12 +1,26 @@
 {% extends "layouts/workspace.html" %}
+{% load static %}
+
+{% block layout_css %}
+    {{ block.super }}
+    {% if detail %}<link rel="stylesheet" href="{% static 'css/contextual-detail.css' %}">{% endif %}
+{% endblock %}
 
 {% block title %}{{ title }}{% endblock %}
+
+{% block extra_js %}
+    {{ block.super }}
+    {% if children.extra %}<script src="{% static 'js/building-setup.js' %}" defer></script>{% endif %}
+{% endblock %}
 
 {% block workspace_breadcrumbs %}
     {% include "includes/breadcrumbs.html" with parent_label=directory_label parent_url=directory_url ancestors=parents current_label=title only %}
 {% endblock %}
 
 {% block content %}
+    {% if detail %}
+        {% include "accommodation/detail_workspace.html" %}
+    {% else %}
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{{ title }}</h1>
@@ -16,6 +30,9 @@
             {% endif %}
         </div>
         <div class="dms-page-actions flex-wrap">
+            {% if continuation %}
+                <a href="{{ continuation }}" class="btn btn-outline-secondary">Add another building</a>
+            {% endif %}
             {% for url, label, confirmation, dialog in actions %}
                 {% if confirmation %}
                     <a
@@ -35,6 +52,8 @@
             {% endfor %}
         </div>
     </header>
+    {% include "accommodation/record_facts.html" %}
+    {% endif %}
 
     {% for url, label, confirmation, dialog in actions %}
         {% if confirmation %}
@@ -72,43 +91,5 @@
         {% endif %}
     {% endfor %}
 
-    {% if not children.view %}
-        {% include "accommodation/record_facts.html" %}
-    {% endif %}
-
-    {% if children %}
-        <section class="dms-panel{% if children.view %} mb-4{% endif %}" aria-labelledby="child-records">
-            <div class="dms-panel-header flex-wrap gap-2">
-                <h2 class="dms-panel-title" id="child-records">{% if children.view %}Room inventory{% else %}{{ children.label }}{% endif %} <span class="text-muted small">({{ children.page.paginator.count }})</span></h2>
-                <div class="d-flex flex-wrap gap-2">
-                    <a href="{{ children.directory }}" class="btn btn-outline-secondary">Browse {{ children.label|lower }}</a>
-                    {% if children.extra %}
-                        <a href="{{ children.extra }}" class="btn btn-outline-primary">Generate rooms</a>
-                    {% endif %}
-                    {% if children.create %}
-                        <a href="{{ children.create }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog"
-                           aria-label="{{ children.create_label }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</a>
-                    {% endif %}
-                </div>
-            </div>
-            {% if children.view %}
-                <nav class="dms-inventory-switch" aria-label="Room inventory view">
-                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='grid' %}"
-                       {% if children.view == 'grid' %}aria-current="page"{% endif %}>Room and bed overview</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="{% querystring view='table' %}"
-                       {% if children.view == 'table' %}aria-current="page"{% endif %}>Room table</a>
-                </nav>
-            {% endif %}
-            {% if children.view == "grid" %}
-                {% include "accommodation/floor_inventory.html" with page=children.page %}
-            {% else %}
-                {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route %}
-            {% endif %}
-            {% include "includes/pagination.html" with page_obj=children.page %}
-        </section>
-    {% endif %}
-    {% if children.view %}
-        {% include "accommodation/record_facts.html" %}
-    {% endif %}
     {% include "includes/workspace_form_host.html" %}
 {% endblock %}

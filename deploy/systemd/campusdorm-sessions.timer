@@ -1,0 +1,10 @@
+[Unit]
+Description=CampusDorm sessions maintenance timer
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=campusdorm-maintenance@sessions.service
+
+[Install]
+WantedBy=timers.target

@@ -1,15 +1,19 @@
-<ul class="list-group list-group-flush" aria-label="Accommodation history">
+{% load i18n %}
+<ul class="list-group list-group-flush" aria-label="{% translate 'Accommodation history' %}">
     {% for assignment in assignments %}
         <li class="list-group-item v8-history-entry">
             <div>
                 {% include "assignments/includes/location.html" with bed=assignment.bed only %}
-                {% if assignment.status == 'RESERVED' and assignment.transfer_request_id %}<div class="text-muted small">Transfer destination reservation</div>{% endif %}
             </div>
             <div class="small">
                 {% include "assignments/includes/recorded_dates.html" with assignment=assignment campus=assignment.bed.room.floor.building.campus only %}
             </div>
             <div class="v8-history-action">
-                {% include "assignments/includes/status.html" with record=assignment only %}
+                {% if assignment.completed_transfer %}
+                    <span class="dms-status" data-tone="info">{% translate "Transfer completed" %}</span>
+                {% else %}
+                    {% include "assignments/includes/status.html" with record=assignment only %}
+                {% endif %}
                 <a href="{% url 'assignments:assignment-detail' assignment.pk %}">View details <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
             </div>
         </li>

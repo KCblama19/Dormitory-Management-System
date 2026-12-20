@@ -1,0 +1,24 @@
+{% load i18n %}
+{% if children.page.object_list %}
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="child-records">
+        <table class="table dms-table table-hover mb-0">
+            <thead><tr>
+                <th scope="col">{% if detail.section == "allocations" %}{% translate "Request" %}{% else %}{% translate "Student" %}{% endif %}</th>
+                <th scope="col">{% if detail.section == "allocations" %}{% translate "Building" %}{% else %}{% translate "Bed" %}{% endif %}</th>
+                <th scope="col">{% translate "Status" %}</th>
+            </tr></thead>
+            <tbody>
+                {% for item in children.page %}
+                    <tr>
+                        <th scope="row"><a class="dms-table-primary" href="{% url children.detail_route item.pk %}">{% if detail.section == "allocations" %}{{ item.get_request_type_display }}{% else %}{{ item.student }}{% endif %}</a></th>
+                        <td>{% if detail.section == "allocations" %}{{ item.building.name }}{% else %}{{ item.bed.building.name }} · {{ item.bed.code }}{% endif %}</td>
+                        <td>{{ item.get_status_display }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    {% translate "No records in this section" as empty_title %}
+    {% include "includes/empty_state.html" with title=empty_title only %}
+{% endif %}

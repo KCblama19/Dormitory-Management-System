@@ -7,6 +7,7 @@ The domain models remain organized in their respective packages.
 """
 
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
+from apps.profiles.student.models.academic_reference import StudentAcademicReference
 from apps.profiles.student.models.history_review import AcademicHistoryReview
 from apps.profiles.student.models import (
     AcademicYear,
@@ -43,6 +44,7 @@ __all__ = [
     "Program",
     "Staff",
     "Student",
+    "StudentAcademicReference",
     "StudentAssignCampus",
     "StudentBuildingPlacement",
     "StudentEnrollment",

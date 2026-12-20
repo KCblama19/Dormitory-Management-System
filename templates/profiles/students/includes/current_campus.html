@@ -25,14 +25,10 @@
 
             </h2>
 
-            <p class="dms-panel-description">
-                Effective institutional campus placement.
-            </p>
-
         </div>
 
 
-        {% if can_create_campus_assignment %}
+        {% if can_create_campus_assignment and not current_campus_assignment %}
 
             <a
                 href="{% url 'profiles:student-campus-assignment-create' student.pk %}"
@@ -53,14 +49,6 @@
     </div>
 
     <div class="dms-panel-body p-3 p-lg-4">
-        {% if can_create_campus_assignment %}
-            <a href="{% url 'profiles:student-building-placements' student.pk %}">Manage building placements</a>
-        {% endif %}
-        <p>
-            Authorized building ·
-            {{ current_building_placement.building.name|default:"Awaiting placement" }}
-        </p>
-
         {% if current_campus_assignment %}
 
             {% with placement=current_campus_assignment %}
@@ -100,6 +88,11 @@
                 {% format_campus_arrival placement.campus_arrival_date placement.campus as arrival_display %}
 
                 <dl class="row g-3 mb-0">
+
+                    {% include "includes/detail_field.html" with label="Designated building" value=current_building_placement.building.name|default:"No designated building" only %}
+                    {% if scheduled_designation %}
+                        {% include "includes/detail_field.html" with label="Scheduled building designation" value=scheduled_designation only %}
+                    {% endif %}
 
                     {% include "includes/detail_field.html" with label="Academic year" value=placement.academic_year.name only %}
 
@@ -144,17 +137,27 @@
                 <i class="bi bi-info-circle" aria-hidden="true"></i>
 
                 <p class="mb-0">
-                    Campus placement identifies the student's
-                    academic location. It does not establish
-                    a dormitory room or bed assignment.
+                    Campus placement identifies the student's institutional location.
+                    See Accommodation for room and bed records.
                 </p>
 
             </div>
 
         {% else %}
 
-        {% include "includes/empty_state.html" with title="No current campus placement" description="The student does not have an effective campus placement. Previous placement records may still exist below." icon="bi-buildings" only %}
+            <p class="mb-1">No current campus placement.</p>
+            <p class="small text-muted mb-0">No designated building.</p>
 
+        {% endif %}
+
+        {% if can_create_campus_assignment %}
+            {% if current_campus_assignment and not current_building_placement and not scheduled_designation %}
+                <a href="{% url 'profiles:student-building-placements' student.pk %}" class="btn btn-sm btn-outline-primary mt-3">Designate building</a>
+            {% elif current_campus_assignment %}
+                <a href="{% url 'profiles:student-building-placements' student.pk %}" class="small d-inline-block mt-3">Manage building designation</a>
+            {% else %}
+                <a href="{% url 'profiles:student-building-placements' student.pk %}#designation-history" class="small d-inline-block mt-3">Building designation history</a>
+            {% endif %}
         {% endif %}
 
     </div>

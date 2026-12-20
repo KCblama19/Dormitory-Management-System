@@ -208,7 +208,7 @@
                                 <td>
 
                                     <span class="dms-table-primary">
-                                        {{ placement.academic_year.name }}
+                                        {{ placement.academic_year.name|default:"Unclassified" }}
                                     </span>
 
                                     {% if placement.academic_year.is_current %}
@@ -217,7 +217,7 @@
                                             Current academic year
                                         </span>
 
-                                    {% elif not placement.academic_year.is_active %}
+                                    {% elif placement.academic_year and not placement.academic_year.is_active %}
 
                                         <span class="dms-table-secondary">
                                             Inactive academic year
@@ -266,13 +266,6 @@
 
                                     {% include "profiles/students/includes/campus_status.html" with placement=placement only %}
 
-                                    {% if placement.status == "ACTIVE" and placement.academic_year.is_current %}
-
-                                        <span class="dms-table-secondary fw-medium text-success">
-                                            Current campus placement
-                                        </span>
-
-                                    {% endif %}
 
                                 </td>
 

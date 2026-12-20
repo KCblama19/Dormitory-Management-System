@@ -48,7 +48,7 @@ class SoloBookingForm(OperationForm):
             label = f"Bed for {student.full_name}" if len(roster) > 1 else "Your bed"
             self.fields[name] = BedChoiceField(
                 queryset=beds, label=label, empty_label="Choose a bed",
-                widget=forms.Select(attrs={"class": "form-select"}),
+                widget=forms.Select(attrs={"class": "form-select", "data-native-select": ""}),
             )
             self.bed_fields[student.pk] = name
 
@@ -84,6 +84,9 @@ class SoloBookingForm(OperationForm):
 class BookingApprovalForm(OperationForm):
     """Collect the reservation schedule during booking approval."""
 
+    review_token = forms.CharField(widget=forms.HiddenInput)
+    schedule_review = forms.CharField(required=False, widget=forms.HiddenInput)
+
     check_in_deadline = forms.DateField(
         label="Check-in deadline",
         widget=forms.DateInput(attrs={"type": "date"}),
@@ -97,17 +100,12 @@ class BookingApprovalForm(OperationForm):
         label="Grace period in days",
         min_value=0,
         required=False,
-        initial=0,
+        help_text="Leave blank to use the campus default. Enter 0 to allow no extra days.",
     )
     decision_notes = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
-
-    def clean_grace_period_days(self):
-        days = self.cleaned_data["grace_period_days"]
-        return 0 if days is None else days
-
 
 class BookingReasonForm(OperationForm):
     """Collect an optional reason for rejection or withdrawal."""
@@ -272,7 +270,6 @@ class BookingInvitationResponseForm(OperationForm):
 
     response = forms.ChoiceField(
         choices=(("accept", "Accept"), ("decline", "Decline")),
-        widget=forms.RadioSelect(attrs={"class": "booking-invitation-choices"}),
     )
     
 class RoommateGroupForm(OperationForm):

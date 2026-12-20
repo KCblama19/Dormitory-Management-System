@@ -1,9 +1,11 @@
 from datetime import date, datetime
 
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+
+from apps.core.audit.services import record
+from apps.notifications.services import Audience, notify_operations
 
 # DJANGO EXCEPTIONS
 from django.core.exceptions import (
@@ -14,9 +16,12 @@ from django.core.exceptions import (
 # MODELS AND hELPERS
 from apps.accommodations.models import Bed
 from apps.assignments.models import Assignment, TransferRequest
+from apps.profiles.models import Student
 from apps.assignments.services.assignment_service import (
     AssignmentService,
     _campus_local_date,
+    notify_arrival,
+    notify_resident,
     _last_check_in_date,
 )
 
@@ -41,6 +46,7 @@ from apps.core.exceptions import (
 )
 
 # APPLICATION POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.transfer_policy import TransferPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
 
@@ -54,50 +60,54 @@ def _bed_path(bed):
 
 
 def _lock_transfer_context(*, source_id, destination_bed_id):
-    """Lock both accommodation paths in the same order for every transfer."""
+    return _lock_transfer_contexts({source_id: destination_bed_id})[0]
+
+
+def _lock_transfer_contexts(selection):
+    """Lock every transfer resource by tier before processing any participant."""
     sources = Assignment.objects.select_related(
-        "student",
+        "student__user", "student__gender",
         "bed__room__floor__building__campus__university",
     )
     beds = Bed.objects.select_related("room__floor__building__campus__university")
 
-    try:
-        source = sources.get(pk=source_id)
-        destination = beds.get(pk=destination_bed_id)
-        student_id = source.student_id
-        source_path = _bed_path(source.bed)
-        destination_path = _bed_path(destination)
+    def load_pairs():
+        source_rows = sources.in_bulk(selection)
+        bed_rows = beds.in_bulk(selection.values())
+        return [(source_rows[source_id], bed_rows[bed_id]) for source_id, bed_id in selection.items()]
 
-        lock_rows(type(source.student), [student_id], mode="exclusive")
+    def paths(pairs):
+        return [path for source, bed in pairs for path in (_bed_path(source.bed), _bed_path(bed))]
+
+    try:
+        pairs = load_pairs()
+        student_ids = [source.student_id for source, _ in pairs]
+        accommodation_paths = paths(pairs)
+        lock_rows(Student, student_ids, mode="exclusive")
 
         # Room locks serialize destination checks across beds in the
         # same room, including checks against current room occupants.
-        for level, (left, right) in enumerate(
-            zip(source_path, destination_path, strict=True)
-        ):
+        for level, resources in enumerate(zip(*accommodation_paths, strict=True)):
             lock_rows(
-                type(left),
-                [left.pk, right.pk],
+                type(resources[0]),
+                [resource.pk for resource in resources],
                 mode="exclusive" if level == 4 else "shared",
             )
 
-        lock_rows(Assignment, [source_id], mode="exclusive")
-
-        source = sources.get(pk=source_id)
-        destination = beds.get(pk=destination_bed_id)
-    except ObjectDoesNotExist as exc:
+        lock_rows(Assignment, selection, mode="exclusive")
+        pairs = load_pairs()
+    except (ObjectDoesNotExist, KeyError) as exc:
         raise NotFoundError(
             "The source assignment or destination bed could not be found."
         ) from exc
 
     if (
-        source.student_id != student_id
-        or _bed_path(source.bed) != source_path
-        or _bed_path(destination) != destination_path
+        [source.student_id for source, _ in pairs] != student_ids
+        or paths(pairs) != accommodation_paths
     ):
         raise ConflictError("The transfer's accommodation changed. Please retry.")
 
-    return source, destination
+    return pairs
 
 def _get_locked_transfer(transfer_id):
     """Lock the source, both accommodation paths, and the transfer."""
@@ -162,19 +172,19 @@ def _validate_destination(source, destination, *, destination_reservation=None):
     validate_housing_bed(source.student, destination, reservation=destination_reservation)
 
 
-def _fresh_actor(actor):
-    actor = get_user_model().objects.filter(pk=actor.pk).first()
-    if actor is None:
-        raise PermissionDenied("The transfer operator's account is unavailable.")
-    return actor
-
-
 def _validate_move_date(move_date, *, local_date):
     if not isinstance(move_date, date) or isinstance(move_date, datetime):
         raise ValidationError("Supply a calendar date for the move.")
 
     if move_date < local_date:
         raise ValidationError("The move date cannot be in the past.")
+
+
+def _notify_transfer_review(transfer, source, destination, actor):
+    building = source.bed.room.floor.building
+    audience = Audience.MANAGERS if destination.building.pk == building.pk else Audience.ADMIN
+    notify_operations("transfer_review", target=source.pk, building=building, audience=audience,
+                      occurrence=transfer.pk, exclude=actor.pk)
 
 
 class TransferService:
@@ -194,9 +204,47 @@ class TransferService:
             source_id=source_assignment.pk,
             destination_bed_id=destination_bed.pk,
         )
+        actor = current_actor(actor, lock=True)
+        transfer = TransferService._request_locked(
+            actor=actor, source=source, destination=destination,
+            reason=reason, requested_move_date=requested_move_date,
+            authorize_placement=authorize_placement, placement_academic_year=placement_academic_year,
+        )
+        record("transfer.requested", transfer, actor=actor, building=source.bed.room.floor.building, context={
+            "assignment_id": source.pk, "destination_bed_id": destination.pk, "reason_recorded": True,
+        })
+        notify_resident("transfer_requested", source, occurrence=transfer.pk)
+        _notify_transfer_review(transfer, source, destination, actor)
+        return transfer
+
+    @staticmethod
+    def _request_locked(*, actor, source, destination, reason, requested_move_date,
+                        authorize_placement, placement_academic_year, reviewed_plan=None, batch=None):
+        plan, year = TransferService._validate_new_locked(
+            actor=actor, source=source, destination=destination, reason=reason,
+            requested_move_date=requested_move_date, authorize_placement=authorize_placement,
+            placement_academic_year=placement_academic_year,
+        )
+        if reviewed_plan is not None and reviewed_plan != plan:
+            raise ConflictError("The institutional placement changed. Review the transfer again.")
+        return AssignmentService._save_workflow_request(
+            TransferRequest(
+                source_assignment=source,
+                destination_bed=destination,
+                initiated_by=actor,
+                transfer_reason=reason.strip(),
+                requested_move_date=requested_move_date,
+                placement_plan=plan,
+                placement_academic_year=year,
+                batch=batch,
+            )
+        )
+
+    @staticmethod
+    def _validate_new_locked(*, actor, source, destination, reason, requested_move_date,
+                             authorize_placement, placement_academic_year):
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = _fresh_actor(actor)
         if not TransferPolicy.can_request_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -235,30 +283,72 @@ class TransferService:
         else:
             require_building_authorization(source.student, building, requested_move_date or local_today)
 
-        return AssignmentService._save_workflow_request(
-            TransferRequest(
-                source_assignment=source,
-                destination_bed=destination,
-                initiated_by=actor,
-                transfer_reason=reason.strip(),
-                requested_move_date=requested_move_date,
-                placement_plan=plan,
-                placement_academic_year=year,
-            )
+        return plan, year
+
+    @staticmethod
+    def _require_approval_access(actor, source, destination):
+        _, _, building, _, _, _ = _bed_path(destination)
+        if not TransferPolicy.can_approve_transfer(actor, source=source, destination_building=building):
+            raise PermissionDenied("You do not have permission to authorize this transfer.")
+
+    @staticmethod
+    @transaction.atomic
+    def review_authorized_transfer(*, actor, source_assignment, destination_bed, reason, requested_move_date,
+                                   authorize_placement=False, placement_academic_year=None):
+        """Validate a direct transfer for review without saving a request or reservation."""
+        source, destination = _lock_transfer_context(
+            source_id=source_assignment.pk, destination_bed_id=destination_bed.pk,
+        )
+        actor = current_actor(actor)
+        TransferService._require_approval_access(actor, source, destination)
+        TransferService._validate_approval_date(source, destination, requested_move_date, timezone.now())
+        return TransferService._validate_new_locked(
+            actor=actor, source=source, destination=destination, reason=reason,
+            requested_move_date=requested_move_date, authorize_placement=authorize_placement,
+            placement_academic_year=placement_academic_year,
         )
 
     @staticmethod
     @transaction.atomic
     def approve_transfer(*, actor, transfer_request, approved_move_date):
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
-        _, campus, building, _, _, _ = _bed_path(destination)
+        TransferService._require_individual_decision(transfer)
+        return TransferService._approve_locked(
+            actor=current_actor(actor, lock=True), transfer=transfer, source=source,
+            destination=destination, approved_move_date=approved_move_date,
+        )
 
-        actor = _fresh_actor(actor)
-        if not TransferPolicy.can_approve_transfer(
-            actor, source=source, destination_building=building,
-        ):
-            raise PermissionDenied("You do not have permission to approve this transfer.")
+    @staticmethod
+    @transaction.atomic
+    def authorize_transfer(*, actor, source_assignment, destination_bed, reason, requested_move_date,
+                           authorize_placement=False, placement_academic_year=None, reviewed_plan=None):
+        """Initiate and approve one exact transfer under the same resource locks."""
+        source, destination = _lock_transfer_context(
+            source_id=source_assignment.pk, destination_bed_id=destination_bed.pk,
+        )
+        actor = current_actor(actor, lock=True)
+        TransferService._require_approval_access(actor, source, destination)
+        transfer = TransferService._request_locked(
+            actor=actor, source=source, destination=destination, reason=reason,
+            requested_move_date=requested_move_date, authorize_placement=authorize_placement,
+            placement_academic_year=placement_academic_year, reviewed_plan=reviewed_plan,
+        )
+        return TransferService._approve_locked(
+            actor=actor, transfer=transfer, source=source, destination=destination,
+            approved_move_date=requested_move_date,
+        )
 
+    @staticmethod
+    def _validate_approval_date(source, destination, day, now):
+        _, campus, _, _, _, _ = _bed_path(destination)
+        _validate_move_date(day, local_date=_campus_local_date(campus, now))
+        if source.expected_check_out and day >= source.expected_check_out:
+            raise ValidationError("The move date must be before the planned checkout date.")
+
+    @staticmethod
+    def _approve_locked(*, actor, transfer, source, destination, approved_move_date):
+        _, _, building, _, _, _ = _bed_path(destination)
+        TransferService._require_approval_access(actor, source, destination)
         if transfer.status != TransferRequest.Status.PENDING:
             raise ConflictError("Only a pending transfer can be approved.")
         
@@ -266,13 +356,7 @@ class TransferService:
             raise ConflictError("Process the pending transfer cancellation first.")
 
         now = timezone.now()
-        _validate_move_date(
-            approved_move_date,
-            local_date=_campus_local_date(campus, now),
-        )
-
-        if source.expected_check_out and approved_move_date >= source.expected_check_out:
-            raise ValidationError("The move date must be before the planned checkout date.")
+        TransferService._validate_approval_date(source, destination, approved_move_date, now)
 
         _validate_destination(source, destination)
         if transfer.placement_plan:
@@ -311,8 +395,10 @@ class TransferService:
         except IntegrityError as exc:
             raise ConflictError("The destination bed could not be reserved.") from exc
 
+        record("transfer.approved", transfer, actor=actor, building=source.bed.room.floor.building)
+        notify_resident("transfer_approved", source, occurrence=transfer.pk)
         return transfer
-    
+
     @staticmethod
     @transaction.atomic
     def complete_transfer(
@@ -326,7 +412,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         _, campus, building, _, _, _ = _bed_path(destination)
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_complete_transfer(
             actor,
             source=source,
@@ -412,6 +498,8 @@ class TransferService:
         transfer.status = TransferRequest.Status.COMPLETED
         transfer.completed_by = actor
         transfer.completed_at = now
+        record("transfer.completed", transfer, actor=actor, building=source.bed.room.floor.building, context={"destination_assignment_id": destination_assignment.pk})
+        notify_resident("transfer_completed", destination_assignment, occurrence=transfer.pk)
         return AssignmentService._save_workflow_request(
             transfer,
             update_fields=["status", "completed_by", "completed_at"],
@@ -422,14 +510,13 @@ class TransferService:
     def reject_transfer(*, actor, transfer_request):
         """Reject a pending transfer before a destination is reserved."""
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
-        building = destination.room.floor.building
+        TransferService._require_individual_decision(transfer)
+        return TransferService._reject_locked(actor=current_actor(actor, lock=True), transfer=transfer,
+                                              source=source, destination=destination)
 
-        actor = _fresh_actor(actor)
-        if not TransferPolicy.can_approve_transfer(
-            actor, source=source, destination_building=building,
-        ):
-            raise PermissionDenied("You do not have permission to reject this transfer.")
-
+    @staticmethod
+    def _reject_locked(*, actor, transfer, source, destination):
+        TransferService._require_approval_access(actor, source, destination)
         if transfer.status != TransferRequest.Status.PENDING:
             raise ConflictError("Only a pending transfer can be rejected.")
 
@@ -439,11 +526,18 @@ class TransferService:
         transfer.status = TransferRequest.Status.REJECTED
         transfer.decided_by = actor
         transfer.decided_at = timezone.now()
+        record("transfer.rejected", transfer, actor=actor, building=source.bed.room.floor.building)
+        notify_resident("transfer_rejected", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
             transfer,
             update_fields=["status", "decided_by", "decided_at"],
         )
+
+    @staticmethod
+    def _require_individual_decision(transfer):
+        if transfer.batch_id and transfer.status == TransferRequest.Status.PENDING:
+            raise ConflictError("Review pending transfers from their batch.")
 
     @staticmethod
     @transaction.atomic
@@ -452,7 +546,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_request_transfer_cancellation(
             actor, source=source, destination_building=building,
         ):
@@ -462,6 +556,7 @@ class TransferService:
 
         if transfer.status not in TransferRequest.OPEN_STATUSES:
             raise ConflictError("Only an open transfer can be cancelled.")
+        TransferService._require_individual_decision(transfer)
 
         if transfer.cancellation_requested_at is not None:
             raise ConflictError("A cancellation has already been requested.")
@@ -472,6 +567,8 @@ class TransferService:
         transfer.cancellation_requested_by = actor
         transfer.cancellation_requested_at = timezone.now()
         transfer.cancellation_reason = reason.strip()
+        record("transfer.cancellation_requested", transfer, actor=actor, building=building,
+               context={"reason_recorded": True})
 
         return AssignmentService._save_workflow_request(
             transfer,
@@ -489,7 +586,7 @@ class TransferService:
         transfer, source, destination = _get_locked_transfer(transfer_request.pk)
         building = destination.room.floor.building
 
-        actor = _fresh_actor(actor)
+        actor = current_actor(actor, lock=True)
         if not TransferPolicy.can_cancel_transfer(
             actor, source=source, destination_building=building,
         ):
@@ -497,7 +594,13 @@ class TransferService:
 
         if transfer.status not in TransferRequest.OPEN_STATUSES:
             raise ConflictError("Only an open transfer can be cancelled.")
+        TransferService._require_individual_decision(transfer)
+        return TransferService._cancel_locked(
+            actor=actor, transfer=transfer, source=source, destination=destination, reason=reason,
+        )
 
+    @staticmethod
+    def _cancel_locked(*, actor, transfer, source, destination, reason):
         # Preserve the student's reason when staff processes their request.
         if transfer.cancellation_requested_at is not None:
             reason = transfer.cancellation_reason
@@ -526,6 +629,8 @@ class TransferService:
         transfer.cancelled_by = actor
         transfer.cancelled_at = now
         transfer.cancellation_reason = reason
+        record("transfer.cancelled", transfer, actor=actor, building=source.bed.room.floor.building)
+        notify_resident("transfer_cancelled", source, occurrence=transfer.pk)
 
         return AssignmentService._save_workflow_request(
             transfer,
@@ -561,6 +666,8 @@ class TransferService:
                 transfer,
                 update_fields=["status"],
             )
+            record("transfer.reservation_expired", transfer, actor=None, building=reservation.bed.room.floor.building, context={"assignment_id": reservation.pk})
+            notify_resident("reservation_expired", reservation)
             return "expired"
 
         if (
@@ -572,6 +679,9 @@ class TransferService:
                 reservation,
                 fields=["overdue_at"],
             )
+            notify_arrival("arrival_overdue", reservation)
             return "overdue"
 
+        if 0 <= (reservation.check_in_deadline - local_date).days <= 2:
+            notify_arrival("arrival_due", reservation)
         return None

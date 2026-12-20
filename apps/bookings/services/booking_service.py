@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 # MODELS
+from apps.core.audit.services import record
 from apps.accommodations.models import Bed, Floor, Room
 from apps.bookings.models.booking_models import (
     BookingHold,
@@ -39,8 +40,10 @@ from apps.core.exceptions import (
 from apps.core.db.locking import get_locked_instance
 
 # POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.booking_policy import BookingPolicy
 from apps.core.policies.allocation_policy import AllocationPolicy
+from apps.notifications.services import notify_operations, publish
 
 
 
@@ -52,6 +55,7 @@ class BookingService:
     @transaction.atomic
     def submit_solo(*, actor, room_id, period_id, planned_check_in, bed_id):
         """Submit a one-student booking and hold one bed in the chosen room."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
 
@@ -80,7 +84,8 @@ class BookingService:
             [student_id], building_id
         )
         student = students[0]
-        if student.user_id != actor.pk:
+        actor = current_actor(actor, lock=True)
+        if not BookingPolicy.is_student_account(actor) or student.user_id != actor.pk:
             raise PermissionDenied("You can only book for your own student profile.")
 
         _require_operational_building(university, campus, building)
@@ -125,6 +130,9 @@ class BookingService:
             bed=bed,
             acquired_at=submitted_at,
         )
+        record("booking.submitted", booking, actor=actor, building=building)
+        publish("booking_submitted", target=booking.pk, recipients=[student.user_id])
+        notify_operations("booking_review", target=booking.pk, building=building)
         return booking
     
     @staticmethod
@@ -135,12 +143,15 @@ class BookingService:
         booking_id,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         decision_notes="",
+        reviewed_beds=None,
     ):
         """Approve a solo booking and convert its hold into a reservation."""
         booking, student, building = _lock_solo_booking(booking_id)
     
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -184,6 +195,7 @@ class BookingService:
         if booking.planned_check_in < _campus_local_date(campus, now):
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason="The planned check-in date has passed.",
                 now=now,
@@ -202,6 +214,7 @@ class BookingService:
             # For a solo application this validation error is an eligibility failure.
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason=exc.message,
                 now=now,
@@ -212,7 +225,7 @@ class BookingService:
         except BookingHold.DoesNotExist as exc:
             raise ConflictError("This booking no longer has an open hold.") from exc
     
-        _require_reviewed_holds(booking, {student.pk: hold.bed_id})
+        _require_reviewed_holds(booking, {student.pk: hold.bed_id}, reviewed_beds)
         gender = next(iter(students_by_gender))
         AllocationService._fulfill_locked_booking(
             actor=actor,
@@ -226,6 +239,7 @@ class BookingService:
             check_in_deadline=check_in_deadline,
             expected_check_out=expected_check_out,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
     
         booking.status = BookingRequest.Status.APPROVED
@@ -243,6 +257,8 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
     
         booking.save(update_fields=fields)
+        record("booking.approved", booking, actor=actor, building=building)
+        _notify_booking(booking, "booking_approved")
         return booking    
     
     @staticmethod
@@ -251,11 +267,13 @@ class BookingService:
         """Withdraw a pending solo application and release its hold."""
         booking, applicant, _ = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_withdraw_booking(actor, applicant):
             raise PermissionDenied("You can only withdraw your own booking.")
 
         return _close_reviewable_booking(
             booking,
+            actor=actor,
             status=BookingRequest.Status.CANCELLED,
             reason=reason,
         )
@@ -266,6 +284,7 @@ class BookingService:
         """Record a reviewer rejection and release the hold."""
         booking, _, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -273,6 +292,7 @@ class BookingService:
 
         return _close_reviewable_booking(
             booking,
+            actor=actor,
             status=BookingRequest.Status.REJECTED,
             reason=reason,
             reviewer=actor,
@@ -308,6 +328,7 @@ class BookingService:
     @transaction.atomic
     def cancel_legacy_booking(*, actor, booking_id, reason):
         booking, _, building = _lock_booking_context(booking_id)
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied("You cannot reconcile bookings for this building.")
         if booking.participants.filter(selected_bed__isnull=False).exists():
@@ -316,7 +337,8 @@ class BookingService:
             raise ValidationError("Enter a reason for cancelling the legacy booking.")
         # Preserve the earlier approval and record the resolution separately.
         return _close_reviewable_booking(
-            booking, status=BookingRequest.Status.CANCELLED, reason=reason,
+            booking,
+            actor=actor, status=BookingRequest.Status.CANCELLED, reason=reason,
         )
 
     @staticmethod
@@ -325,6 +347,7 @@ class BookingService:
         """Prepare the held bed for a Recommended or Manual allocation."""
         booking, student, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to prepare allocations for this building."
@@ -383,6 +406,7 @@ class BookingService:
         """Confirm a reviewed proposal and close the fulfilled booking."""
         booking, student, building = _lock_solo_booking(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to confirm bookings for this building."
@@ -441,6 +465,7 @@ class BookingService:
         if booking.planned_check_in < _campus_local_date(campus, now):
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason="The planned check-in date has passed.",
                 now=now,
@@ -459,6 +484,7 @@ class BookingService:
         except ValidationError as exc:
             return _release_booking(
                 booking,
+                actor=actor,
                 status=BookingRequest.Status.INVALIDATED,
                 reason=exc.message,
                 now=now,
@@ -488,6 +514,8 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Reservation created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        record("booking.approved", booking, actor=actor, building=building)
+        _notify_booking(booking, "booking_approved")
         return booking
     
     @staticmethod
@@ -496,6 +524,7 @@ class BookingService:
         *, actor, group_id, room_id, period_id, planned_check_in, expected_student_ids, beds_by_student,
     ):
         """Submit a roommate application and snapshot the students who must consent."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active student accounts can submit bookings.")
 
@@ -523,7 +552,8 @@ class BookingService:
             reviewed_ids, reference.floor.building_id,
         )
         applicant = next(student for student in students if student.pk == applicant_id)
-        if applicant.user_id != actor.pk:
+        actor = current_actor(actor, lock=True)
+        if not BookingPolicy.is_student_account(actor) or applicant.user_id != actor.pk:
             raise PermissionDenied("You can only submit as your own student profile.")
 
         _require_operational_building(university, campus, building)
@@ -593,12 +623,18 @@ class BookingService:
                 for student_id in student_ids
             ]
         )
+        publish("booking_invited", target=booking.pk, recipients=[
+            student.user_id for student in students if student.pk != applicant.pk
+        ])
+        record("booking.submitted", booking, actor=actor, building=building)
+        publish("booking_submitted", target=booking.pk, recipients=[applicant.user_id])
         return booking
-    
+
     @staticmethod
     @transaction.atomic
     def respond_to_group_invitation(*, actor, booking_id, accept):
         """Record a roommate's response and hold every bed on final acceptance."""
+        actor = current_actor(actor)
         if not BookingPolicy.is_student_account(actor):
             raise PermissionDenied("Only active students can respond to invitations.")
 
@@ -638,7 +674,8 @@ class BookingService:
         )
         student_by_id = {student.pk: student for student in students}
         student = student_by_id[invited_student_id]
-        if student.user_id != actor.pk:
+        actor = current_actor(actor, lock=True)
+        if not BookingPolicy.is_student_account(actor) or student.user_id != actor.pk:
             raise NotFoundError("Roommate invitation not found.")
 
         booking = BookingRequest.objects.get(pk=reference.pk)
@@ -731,6 +768,9 @@ class BookingService:
         participant.consent_status = response
         participant.responded_at = responded_at
         participant.save(update_fields=["consent_status", "responded_at"])
+        record("booking.consent_recorded", booking, actor=actor, building=building, new={"accepted": accept})
+        publish("booking_accepted" if accept else "booking_declined", target=booking.pk,
+                recipients=[booking.applicant.user_id], occurrence=participant.pk)
 
         if not accept:
             return _release_booking(
@@ -754,6 +794,7 @@ class BookingService:
             booking.status = status.PENDING_ADMIN_REVIEW
             booking.expires_at = _hold_expires_at(responded_at)
             booking.save(update_fields=["status", "expires_at"])
+            notify_operations("booking_review", target=booking.pk, building=building)
 
         return booking
 
@@ -765,12 +806,15 @@ class BookingService:
         booking_id,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         decision_notes="",
+        reviewed_beds=None,
     ):
         """Approve a roommate application and reserve the group's held beds."""
         booking, students, building = _lock_booking_context(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to review bookings for this building."
@@ -858,7 +902,7 @@ class BookingService:
             raise ConflictError("The group no longer has one open hold per roommate.")
 
         _require_reviewed_holds(
-            booking, {student_id: bed.pk for student_id, bed in beds_by_student.items()},
+            booking, {student_id: bed.pk for student_id, bed in beds_by_student.items()}, reviewed_beds,
         )
         AllocationService._fulfill_locked_booking(
             actor=actor,
@@ -872,6 +916,7 @@ class BookingService:
             check_in_deadline=check_in_deadline,
             expected_check_out=expected_check_out,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
         booking.status = status.APPROVED
@@ -889,6 +934,8 @@ class BookingService:
         fields.extend(["closed_at", "closure_reason"])
 
         booking.save(update_fields=fields)
+        record("booking.approved", booking, actor=actor, building=building)
+        _notify_booking(booking, "booking_approved")
         return booking
     
     
@@ -898,6 +945,7 @@ class BookingService:
         """Confirm every reservation in a reviewed roommate allocation."""
         booking, students, building = _lock_booking_context(booking_id)
 
+        actor = current_actor(actor, lock=True)
         if not BookingPolicy.can_review_booking(actor, building):
             raise PermissionDenied(
                 "You do not have permission to confirm bookings for this building."
@@ -1026,6 +1074,8 @@ class BookingService:
         booking.closed_at = now
         booking.closure_reason = "Group reservations created."
         booking.save(update_fields=["closed_at", "closure_reason"])
+        record("booking.approved", booking, actor=actor, building=building)
+        _notify_booking(booking, "booking_approved")
         return booking   
     
 def _lock_exact_beds(building, room_id, selection, genders):
@@ -1037,7 +1087,7 @@ def _lock_exact_beds(building, room_id, selection, genders):
         return beds
 
 
-def _require_reviewed_holds(booking, held_ids):
+def _require_reviewed_holds(booking, held_ids, reviewed_beds=None):
     participants = booking.participants.all()
     reviewed = dict(participants.values_list("student_id", "selected_bed_id"))
     if not reviewed or None in reviewed.values():
@@ -1046,6 +1096,10 @@ def _require_reviewed_holds(booking, held_ids):
         raise ConflictError("Every participant must accept the selected bed before approval.")
     if reviewed != held_ids:
         raise ConflictError("The open holds do not match the reviewed bed selection.")
+    if reviewed_beds is not None and reviewed_beds != {
+        str(student_id): str(bed_id) for student_id, bed_id in held_ids.items()
+    }:
+        raise ConflictError("The held beds changed. Reload booking details and review the current selection.")
 
 
 def _lock_booking_context(booking_id):
@@ -1112,7 +1166,7 @@ def _lock_solo_booking(booking_id):
     )
     return booking, applicant, building
 
-def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
+def _close_reviewable_booking(booking, *, status, reason, actor, reviewer=None):
     """Apply a withdrawal or rejection, giving a due expiry precedence."""
     if booking.closed_at is not None and booking.status == status:
         return booking
@@ -1144,9 +1198,10 @@ def _close_reviewable_booking(booking, *, status, reason, reviewer=None):
         reason=reason.strip(),
         now=now,
         reviewer=reviewer,
+        actor=actor,
     )
 
-def _release_booking(booking, *, status, reason, now, reviewer=None):
+def _release_booking(booking, *, status, reason, now, reviewer=None, actor=None):
     """Close the request and release its open holds under the caller's locks."""
     if booking.status == BookingRequest.Status.APPROVED:
         # The caller already holds the student, inventory, and booking locks.
@@ -1184,7 +1239,28 @@ def _release_booking(booking, *, status, reason, now, reviewer=None):
         fields.extend(["decided_by", "decided_at", "decision_notes"])
 
     booking.save(update_fields=fields)
+    event = {
+        BookingRequest.Status.CANCELLED: "booking_cancelled",
+        BookingRequest.Status.REJECTED: "booking_rejected",
+        BookingRequest.Status.EXPIRED: "booking_expired",
+        BookingRequest.Status.INVALIDATED: "booking_invalidated",
+    }[status]
+    record(
+        event.replace("booking_", "booking.", 1),
+        booking,
+        actor=actor or reviewer,
+        building=booking.room.floor.building,
+        context={"reason_recorded": bool(reason)},
+    )
+    _notify_booking(booking, event)
     return booking
+
+
+def _notify_booking(booking, event):
+    recipients = {booking.applicant.user_id}
+    recipients.update(BookingParticipant.objects.filter(booking=booking).values_list("student__user_id", flat=True))
+    publish(event, target=booking.pk, recipients=recipients)
+
 
 def _lock_booking_allocation(booking, building):
     """Lock the linked allocation after the booking and its inventory."""

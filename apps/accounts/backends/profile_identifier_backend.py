@@ -6,6 +6,7 @@ from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
+from django.views.decorators.debug import sensitive_variables
 
 
 class AccountLoginRestricted(DjangoValidationError):
@@ -21,6 +22,7 @@ class ProfileIdentifierBackend(ModelBackend):
     authenticated sessions.
     """
 
+    @sensitive_variables()
     def authenticate(
         self,
         request,
@@ -59,7 +61,7 @@ class ProfileIdentifierBackend(ModelBackend):
         # Verify the password before revealing any information about
         # account restrictions. An incorrect password always receives
         # the same generic authentication failure.
-                # Temporary credentials must not modify password state,
+        # Temporary credentials must not modify password state,
         # including during an unsuccessful ordinary login attempt.
         if user.is_claimed:
             password_matches = user.check_password(password)

@@ -1,0 +1,32 @@
+.reservation-print {
+    max-width: 50rem;
+}
+
+.reservation-sheet + .reservation-sheet {
+    margin-top: 1.5rem;
+}
+
+@page {
+    size: A4;
+    margin: 14mm;
+}
+
+@media print {
+    .skip-link {
+        display: none;
+    }
+
+    .reservation-print {
+        max-width: none;
+        padding: 0 !important;
+    }
+
+    .reservation-sheet {
+        break-inside: avoid;
+    }
+
+    .reservation-sheet + .reservation-sheet {
+        break-before: page;
+        margin-top: 0;
+    }
+}

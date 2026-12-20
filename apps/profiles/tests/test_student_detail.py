@@ -286,7 +286,7 @@ class StudentDetailTests(TestCase):
 
         self.assertContains(
             response,
-            "No current primary enrollment",
+            "No academic information recorded",
         )
 
         self.assertContains(
@@ -387,6 +387,7 @@ class StudentDetailTests(TestCase):
             "contact-information",
             "account-information",
             "profile-readiness",
+            "accommodation-information",
             "academic-information",
             "enrollment-history",
             "campus-information",
@@ -1611,14 +1612,10 @@ class StudentDetailTests(TestCase):
             placement.building.name,
         )
 
-        self.assertContains(response, "Checks satisfied")
-
-        # Readiness does not replace authoritative validation
-        # when an actual accommodation operation is attempted.
-        self.assertContains(
-            response,
-            "They do not authorize accommodation",
-        )
+        self.assertNotContains(response, 'id="profile-readiness"')
+        self.assertNotContains(response, 'href="#profile-readiness"')
+        assign_url = reverse("profiles:student-campus-assignment-create", args=[self.student.pk])
+        self.assertNotContains(response, f'href="{assign_url}"')
 
 
     def test_profile_readiness_keeps_admission_and_eligibility_independent(self):
@@ -1716,10 +1713,7 @@ class StudentDetailTests(TestCase):
             "Account activation required",
         )
 
-        self.assertContains(
-            response,
-            "They do not authorize accommodation",
-        )
+        self.assertNotContains(response, 'id="profile-readiness"')
 
     def test_continuous_records_from_previous_year_satisfy_readiness(self):
         """

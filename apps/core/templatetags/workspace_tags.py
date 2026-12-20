@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from apps.core.policies.base import BasePolicy
 from apps.core.policies.booking_policy import BookingPolicy
+from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.core.timezones import compact_utc_offset
 from apps.core.policies import (
     AccommodationPolicy,
@@ -119,6 +120,14 @@ def get_workspace_navigation(context: Context) -> dict:
             "icon": "bi-journal-check",
             "active": current_view.startswith("assignments:assignment-"),
             "current": current_view == "assignments:assignment-list",
+        })
+    if AssignmentPolicy.can_access_reception(actor):
+        accommodation.append({
+            "label": "Reception",
+            "url": reverse("assignments:reception"),
+            "icon": "bi-door-open",
+            "active": current_view == "assignments:reception",
+            "current": current_view == "assignments:reception",
         })
 
     if admin:

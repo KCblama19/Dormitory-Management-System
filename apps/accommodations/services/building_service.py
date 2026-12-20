@@ -4,6 +4,7 @@ from django.db.models import Max, Q
 from django.utils import timezone
 from zoneinfo import ZoneInfo
 
+from apps.core.audit.services import record
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
     building_has_unresolved_commitments,
@@ -507,7 +508,9 @@ class BuildingService:
             default_bed_configuration=default_bed_configuration,
         )
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_create", building, actor=actor, building=building)
+        return building
 
     # =========================================================
     # BUILDING UPDATE
@@ -606,7 +609,9 @@ class BuildingService:
                     configuration,
                 )
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_update", building, actor=actor, building=building)
+        return building
 
     # =========================================================
     # ACTIVATION AND DEACTIVATION
@@ -664,7 +669,9 @@ class BuildingService:
 
         building.is_active = True
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_activate", building, actor=actor, building=building)
+        return building
 
     @staticmethod
     @transaction.atomic
@@ -696,7 +703,9 @@ class BuildingService:
 
         building.is_active = False
         
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_deactivate", building, actor=actor, building=building)
+        return building
 
     # =========================================================
     # INDIVIDUAL CONFIGURATION CHANGES
@@ -717,7 +726,9 @@ class BuildingService:
             gender_policy,
         )
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_reconfigured", building, actor=actor, building=building)
+        return building
 
     @staticmethod
     @transaction.atomic
@@ -734,7 +745,9 @@ class BuildingService:
             student_population,
         )
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_reconfigured", building, actor=actor, building=building)
+        return building
 
     @staticmethod
     @transaction.atomic
@@ -751,4 +764,6 @@ class BuildingService:
             configuration,
         )
 
-        return BuildingService._save_building(building)
+        building = BuildingService._save_building(building)
+        record("inventory.building_reconfigured", building, actor=actor, building=building)
+        return building

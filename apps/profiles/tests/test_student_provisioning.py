@@ -12,6 +12,9 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.accounts.services.claim_service import ClaimService
+from apps.accommodations.models import Building
+from apps.accommodations.tests import make_hierarchy
+from apps.assignments.models import Assignment
 from apps.core.exceptions import ValidationError
 from apps.core.models.gender_model import Gender
 from apps.profiles.student.forms.student_profile_forms import (
@@ -107,11 +110,73 @@ class StudentProvisioningViewTests(OnboardingJourneyMixin, TestCase):
                 "admission_status",
                 "eligibility_status",
                 "bio",
+                "campus",
+                "building",
+                "placement_start_date",
+                "placement_reason",
             },
         )
+        self.assertEqual(form["admission_status"].value(), Student.AdmissionStatus.ACCEPTED)
+        self.assertEqual(form["eligibility_status"].value(), Student.EligibilityStatus.ELIGIBLE)
 
         # Loading the form must not provision an account.
         self.assertEqual(User.objects.count(), before)
+
+    def test_provisioning_can_prepare_accommodation_without_academic_records(self):
+        building = make_hierarchy().building
+        response = self.client.post(self.url, self.provisioning_data(
+            admission_status=Student.AdmissionStatus.ACCEPTED,
+            eligibility_status=Student.EligibilityStatus.ELIGIBLE,
+            campus=building.campus_id,
+            building=building.pk,
+            placement_start_date="2025-10-01",
+            placement_reason="Initial housing authorization",
+        ))
+        self.assertTemplateUsed(response, "profiles/provisioning/receipt.html")
+        student = Student.objects.get(student_id="0000000001")
+        self.assertFalse(student.user.is_claimed)
+        self.assertIsNone(student.current_enrollment)
+        campus = student.campus_assignments.get()
+        self.assertIsNone(campus.academic_year_id)
+        self.assertEqual(campus.building_placements.get().building, building)
+        self.assertFalse(Assignment.objects.filter(student=student).exists())
+
+    def test_campus_building_mismatch_and_valid_selection_redisplay(self):
+        from apps.accommodations.models import Campus
+
+        building = make_hierarchy().building
+        other = Campus.objects.create(
+            university=building.campus.university, name="Fictional West", code="D11W",
+            country="LR", timezone="Africa/Monrovia",
+        )
+        payload = self.provisioning_data(
+            campus=other.pk, building=building.pk, placement_start_date="2025-10-01",
+            placement_reason="Initial housing authorization",
+        )
+        rejected = self.client.post(self.url, payload)
+        self.assertContains(rejected, "Select a building on the chosen campus.")
+        correction = self.client.post(self.url, {**payload, "campus": building.campus_id, "first_name": ""})
+        form = correction.context["form"]
+        self.assertTrue(form.has_error("first_name"))
+        self.assertFalse(form.has_error("building"))
+        self.assertEqual(form["campus"].value(), str(building.campus_id))
+        self.assertEqual(form["building"].value(), str(building.pk))
+        self.assertFalse(Student.objects.filter(student_id="0000000001").exists())
+
+    def test_rejected_building_authorization_rolls_back_the_identity_and_campus(self):
+        building = make_hierarchy().building
+        Building.objects.filter(pk=building.pk).update(student_population=Building.StudentPopulation.CHINESE)
+        before = User.objects.count()
+        response = self.client.post(self.url, self.provisioning_data(
+            campus=building.campus_id,
+            building=building.pk,
+            placement_start_date="2025-10-01",
+            placement_reason="Initial housing authorization",
+        ))
+        self.assertTemplateUsed(response, "profiles/students/provision.html")
+        self.assertTrue(response.context["form"].non_field_errors())
+        self.assertEqual(User.objects.count(), before)
+        self.assertFalse(Student.objects.filter(student_id="0000000001").exists())
 
     def test_student_directory_links_to_provisioning(self):
 

@@ -1,6 +1,16 @@
 {% with room=bed.room floor=bed.room.floor building=bed.room.floor.building %}
     <div class="v8-bed-location">
-        <div class="{{ title_class|default:'fw-semibold' }}">Room {{ room.full_code }} · Bed {{ bed.code }}</div>
-        <div class="text-muted small">{{ building.name }} ({{ building.code }}) · {{ building.campus.name }} · Floor {{ floor.floor_number }}</div>
+        {% if structured %}
+            <dl class="dms-form-grid v8-ticket-facts mb-0">
+                {% include "includes/detail_field.html" with label="Campus" value=building.campus.name only %}
+                {% include "includes/detail_field.html" with label="Building" value=building.name only %}
+                {% include "includes/detail_field.html" with label="Floor" value=floor.floor_number only %}
+                {% include "includes/detail_field.html" with label="Room" value=room.full_code only %}
+                {% include "includes/detail_field.html" with label="Bed" value=bed.code only %}
+            </dl>
+        {% else %}
+            <div class="{{ title_class|default:'fw-semibold' }}">Room {{ room.full_code }} · Bed {{ bed.code }}</div>
+            <div class="text-muted small">{{ building.name }} ({{ building.code }}) · {{ building.campus.name }} · Floor {{ floor.floor_number }}</div>
+        {% endif %}
     </div>
 {% endwith %}

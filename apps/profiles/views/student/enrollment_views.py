@@ -27,6 +27,7 @@ from apps.profiles.student.forms.enrollment_forms import (
 )
 from apps.profiles.student.models.enrollment import StudentEnrollment
 from apps.profiles.student.services.enrollment_service import EnrollmentService
+from apps.profiles.student.services.academic_reference_service import academic_reference
 
 
 ENROLLMENT_LIFECYCLE_ACTIONS = {
@@ -407,6 +408,17 @@ class EnrollmentCreateView(EnrollmentFormView):
     extra_context = {
         "title": "Add enrollment",
     }
+
+    def get_initial(self):
+        initial = super().get_initial()
+        if self.student is not None and self.student.current_enrollment is None:
+            reference = academic_reference(self.student)
+            if reference:
+                if reference.program_id and Program.objects.available_for_enrollment().filter(pk=reference.program_id).exists():
+                    initial["program"] = reference.program_id
+                initial["year_of_study"] = reference.year_of_study
+                initial["expected_graduation_date"] = reference.expected_graduation_date
+        return initial
 
     def test_func(self) -> bool:
         return AcademicPolicy.can_create_enrollment(
@@ -831,5 +843,3 @@ class EnrollmentEndView(EnrollmentStatusView):
             "Enrollment withdrawn successfully.",
         ),
     }
-    
-    

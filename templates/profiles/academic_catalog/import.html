@@ -1,0 +1,59 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}Import {{ catalog.label|lower }}{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">Import {{ catalog.label|lower }}</h1>
+        <p class="dms-page-description">Upload up to {{ max_rows }} rows. Create any referenced catalog records first.</p>
+    </div>
+    <div class="dms-page-actions">
+        <a class="btn btn-outline-secondary" href="{% url 'profiles:catalog-import-template' kind 'csv' %}">CSV template</a>
+        <a class="btn btn-outline-secondary" href="{% url 'profiles:catalog-import-template' kind 'xlsx' %}">XLSX template</a>
+    </div>
+</header>
+{% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="dms-panel mb-3">
+    {% csrf_token %}
+    <div class="dms-form-section">
+        <label for="catalog-file" class="form-label">Catalog file</label>
+        <input id="catalog-file" name="catalog_file" type="file" class="form-control" accept=".csv,.xlsx" required>
+    </div>
+    <div class="dms-form-actions">
+        <a class="btn btn-outline-secondary" href="{{ back_url }}">Back to catalog</a>
+        <button type="submit" class="btn btn-primary">Preview import</button>
+    </div>
+</form>
+{% if rows %}
+    <section class="dms-panel" aria-labelledby="catalog-preview">
+        <div class="dms-panel-header"><h2 id="catalog-preview" class="dms-panel-title">Import preview</h2></div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Row</th><th scope="col">Key</th><th scope="col">Action</th><th scope="col">Details</th></tr></thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr>
+                            <td>{{ row.number }}</td><td class="text-break">{{ row.key }}</td>
+                            <td>{{ row.action }}</td>
+                            <td>
+                                {% if row.values %}
+                                    {% for field, value in row.values.items %}
+                                        <div>{{ field }} · {{ value|default_if_none:"—" }}</div>
+                                    {% endfor %}
+                                {% endif %}
+                                {{ row.detail }}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if review %}
+            <form method="post" class="dms-form-actions">
+                {% csrf_token %}
+                <input type="hidden" name="review" value="{{ review }}">
+                <button type="submit" name="action" value="confirm" class="btn btn-primary">Confirm catalog import</button>
+            </form>
+        {% endif %}
+    </section>
+{% endif %}
+{% endblock %}

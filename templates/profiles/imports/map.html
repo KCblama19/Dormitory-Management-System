@@ -2,7 +2,7 @@
 
 {% block title %}Map roster columns{% endblock %}
 {% block import_title %}Map roster columns{% endblock %}
-{% block import_description %}Review system suggestions and select the columns to import.{% endblock %}
+{% block import_description %}{{ operation_label }}. Review the source columns before previewing the import.{% endblock %}
 
 {% block import_content %}
     {% if has_sheets %}
@@ -17,13 +17,18 @@
         <p class="alert alert-danger" role="alert">{{ file_error }}</p>
     {% endif %}
     {% if form %}
-        <form method="post" class="dms-form-shell">
+        <form method="post" class="dms-form-shell" data-prevent-repeat-submit>
             {% csrf_token %}
             {% if sheet %}
                 <input type="hidden" name="sheet" value="{{ sheet }}">
             {% endif %}
-            <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            {% if all_columns_recognized %}
+                <details class="dms-disclosure dms-panel dms-form-section p-3 p-md-4 mb-3">
+                <summary class="dms-panel-title mb-2">All columns recognized. Review column mapping</summary>
+            {% else %}
+                <section class="dms-panel dms-form-section p-3 p-md-4 mb-3">
                 <h2 class="dms-panel-title mb-2">Source columns</h2>
+            {% endif %}
                 <p class="text-muted">Map the institutional ID and any fields needed for your operation.</p>
                 {% include "includes/form_errors.html" with form=form only %}
                 <div class="row g-3">
@@ -33,11 +38,17 @@
                         </div>
                     {% endfor %}
                 </div>
-            </section>
+            {% if all_columns_recognized %}</details>{% else %}</section>{% endif %}
             <button type="submit" class="btn btn-primary">Validate and preview</button>
+            {% if has_previous_matches %}
+                <button type="submit" name="reset_matches" value="1" class="btn btn-outline-secondary">Start location matching again</button>
+            {% endif %}
         </form>
     {% endif %}
     <a class="btn btn-outline-secondary mt-3" href="{% url 'profiles:import-upload' draft.pk %}">
         Replace roster
+    </a>
+    <a class="btn btn-outline-secondary mt-3" href="{% url 'profiles:import-draft-options' draft.pk %}">
+        Edit import options
     </a>
 {% endblock %}

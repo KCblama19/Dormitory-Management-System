@@ -8,10 +8,14 @@
                     {% if route == "campus" %}
                         <th scope="col">University</th><th scope="col">Location</th><th scope="col">Timezone</th>
                     {% elif route == "building" %}
-                        <th scope="col">Campus</th><th scope="col">Policy</th><th scope="col" class="text-end">Physical beds</th>
+                        {% if not contextual %}<th scope="col">Campus</th>{% endif %}<th scope="col">Policy</th><th scope="col" class="text-end">Physical beds</th>
+                    {% elif contextual and route == "floor" %}
+                        <th scope="col" class="text-end">Rooms</th><th scope="col" class="text-end">Physical beds</th>
                     {% elif route == "floor" or route == "room" %}
                         <th scope="col">{% if route == "floor" %}Building{% else %}Floor{% endif %}</th>
                         <th scope="col">Bed configuration</th><th scope="col" class="text-end">{% if route == "floor" %}Room limit{% else %}Physical beds{% endif %}</th>
+                    {% elif contextual and route == "bed" %}
+                        {% if children.show_room %}<th scope="col">Room</th>{% endif %}<th scope="col">Inventory state</th><th scope="col">Commitment</th>
                     {% elif route == "bed" %}
                         <th scope="col">Room</th><th scope="col">Condition</th>
                         <th scope="col">Reservation</th><th scope="col">Occupancy</th><th scope="col">Booking hold</th>
@@ -19,15 +23,15 @@
                         <th scope="col">Bed limit</th>
                     {% endif %}
                     {% if route != "room" and route != "bed" %}<th scope="col">Status</th>{% endif %}
-                    <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
+                    <th scope="col" class="text-end"><span{% if not contextual %} class="visually-hidden"{% endif %}>Actions</span></th>
                 </tr>
             </thead>
             <tbody>
                 {% for record in page %}
                     {% url detail_route record.pk as detail_url %}
-                    <tr>
+                    <tr data-record-row>
                         <th scope="row">
-                            <a href="{{ detail_url }}" class="dms-table-primary">{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% else %}{{ record }}{% endif %}</a>
+                            <a href="{{ detail_url }}" class="dms-table-primary" data-record-link{% if route == "bed" %} data-record-drawer="bed"{% endif %}>{% if route == "floor" %}Floor {{ record.floor_number }}{% elif route == "campus" or route == "building" %}{{ record.name }}{% elif route == "bed" %}{% if contextual %}{{ record.position }}{% else %}{{ record.code }}{% endif %}{% elif route == "room" %}{{ record.full_code }}{% else %}{{ record }}{% endif %}</a>
                             {% if route == "campus" or route == "building" %}
                                 <div class="small text-muted fw-normal">{{ record.code }}{% if route == "building" %} · No. {{ record.building_number }}{% endif %}</div>
                             {% endif %}
@@ -37,8 +41,11 @@
                             <td>{{ record.city|default:record.province }}{% if record.city or record.province %}, {% endif %}{{ record.get_country_display }}</td>
                             <td>{{ record.timezone|timezone_offset }}</td>
                         {% elif route == "building" %}
-                            <td>{% if can_view_campuses %}<a href="{% url 'accommodation:campus-detail' record.campus_id %}">{{ record.campus.name }}</a>{% else %}{{ record.campus.name }}{% endif %}</td>
+                            {% if not contextual %}<td>{% if can_view_campuses %}<a href="{% url 'accommodation:campus-detail' record.campus_id %}">{{ record.campus.name }}</a>{% else %}{{ record.campus.name }}{% endif %}</td>{% endif %}
                             <td>{{ record.get_gender_policy_display }}<div class="small text-muted">{{ record.get_student_population_display }}</div></td>
+                            <td class="text-end">{{ record.physical_bed_count }}</td>
+                        {% elif contextual and route == "floor" %}
+                            <td class="text-end">{{ record.room_count }}</td>
                             <td class="text-end">{{ record.physical_bed_count }}</td>
                         {% elif route == "floor" %}
                             <td><a href="{% url 'accommodation:building-detail' record.building_id %}">{{ record.building.name }}</a><div class="small text-muted">{{ record.building.campus.name }} · {{ record.building.code }}</div></td>
@@ -46,6 +53,10 @@
                         {% elif route == "room" %}
                             <td><a href="{% url 'accommodation:floor-detail' record.floor_id %}">Floor {{ record.floor.floor_number }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · {{ record.building.code }}</div></td>
                             <td>{{ record.effective_bed_configuration }}</td><td class="text-end">{{ record.physical_bed_count }}</td>
+                        {% elif contextual and route == "bed" %}
+                            {% if children.show_room %}<td><a href="{% url 'accommodation:room-detail' record.room_id %}">{{ record.room.full_code }}</a></td>{% endif %}
+                            <td>{% include "includes/status.html" with label=record.state_label tone=record.state_tone only %}</td>
+                            <td>{% if record.occupied %}Checked in{% elif record.reserved %}Reserved{% elif record.held %}Booking hold{% else %}—{% endif %}</td>
                         {% elif route == "bed" %}
                             <td><a href="{% url 'accommodation:room-detail' record.room_id %}">{{ record.room.full_code }}</a><div class="small text-muted">{{ record.building.name }} · {{ record.building.campus.name }} · Floor {{ record.floor.floor_number }} · {{ record.building.code }}</div></td>
                             <td>{% include "accommodation/status.html" %}</td>
@@ -64,7 +75,7 @@
                         <td class="text-end text-nowrap">
                             {% with identity=record|stringformat:"s" %}
                                 {% include "includes/record_action.html" with action_url=record.edit_url workspace_dialog=True icon="bi-pencil" label="Edit "|add:identity only %}
-                                {% include "includes/record_action.html" with action_url=detail_url icon="bi-chevron-right" label="View "|add:identity only %}
+                                {% include "includes/record_action.html" with action_url=detail_url icon="bi-chevron-right" label="View "|add:identity drawer=route only %}
                             {% endwith %}
                         </td>
                     </tr>
@@ -73,7 +84,7 @@
         </table>
     </div>
 {% elif filtered %}
-    {% include "includes/empty_state.html" with title="No matching records" description="Change or reset the filters to broaden the results." icon="bi-search" only %}
+    {% include "includes/empty_state.html" with title="No matching records" description="Change the filters to broaden the results." icon="bi-search" action_url=request.path action_label="Clear filters" only %}
 {% else %}
     {% include "includes/empty_state.html" with title="No records yet" icon="bi-buildings" only %}
 {% endif %}

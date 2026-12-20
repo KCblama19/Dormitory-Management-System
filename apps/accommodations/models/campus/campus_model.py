@@ -71,6 +71,12 @@ class Campus(TimeStampModel):
             "such as Asia/Shanghai."
         ),
     )
+    default_check_in_grace_period_days = models.PositiveIntegerField(
+        _("Default check-in grace period in days"),
+        default=0,
+        blank=True,
+        help_text=_("Used for new housing reservations unless an authorized reviewer overrides it."),
+    )
     description = models.TextField(
         blank=True,
         help_text=_(

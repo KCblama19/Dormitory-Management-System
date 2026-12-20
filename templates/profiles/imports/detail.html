@@ -3,7 +3,7 @@
 {% block title %}{{ batch.get_kind_display }} import{% endblock %}
 {% block import_title %}{{ batch.get_kind_display }} import{% endblock %}
 {% block import_description %}
-    {{ batch.get_operation_mode_display }} &middot; {{ batch.get_status_display }}
+    {{ batch.get_operation_mode_display }} &middot; {% if attention %}Needs attention{% elif stalled %}No recent progress{% elif batch.status == "PROCESSING" %}Importing{% else %}{{ batch.get_status_display }}{% endif %}
 {% endblock %}
 
 {% block import_actions %}
@@ -17,8 +17,16 @@
     {% if in_progress %}
         <section class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2">
             <div>
-                <h2 class="dms-panel-title">{{ batch.get_status_display }}</h2>
-                <p class="mb-0">A profile import worker must be running to process this batch.</p>
+                {% if batch.status == "QUEUED" %}
+                    <h2 class="dms-panel-title">Queued</h2>
+                    <p class="mb-0">The import will start when the processing service is available. If it stays queued, contact your support team.</p>
+                {% elif stalled %}
+                    <h2 class="dms-panel-title">No recent progress</h2>
+                    <p class="mb-0">{{ batch.processed_rows }} of {{ batch.valid_rows }} rows recorded. Contact your support team if progress does not resume.</p>
+                {% else %}
+                    <h2 class="dms-panel-title">Importing {{ batch.processed_rows }} of {{ batch.valid_rows }}</h2>
+                    <p class="mb-0">Refresh to see the latest recorded progress.</p>
+                {% endif %}
             </div>
             <a class="btn btn-outline-secondary" href="{% url 'profiles:import-detail' batch.pk %}">
                 <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Refresh progress
@@ -39,6 +47,10 @@
             <dt class="col-6 col-md-3">Source rows</dt>
             <dd class="col-6 col-md-9">{{ batch.total_rows }} total &middot; {{ batch.valid_rows }} valid &middot; {{ batch.invalid_rows }} invalid</dd>
             {% if private %}
+                {% if duplicate_count %}
+                    <dt class="col-6 col-md-3">Duplicate IDs or emails</dt>
+                    <dd class="col-6 col-md-9">{{ duplicate_count }} of the invalid rows</dd>
+                {% endif %}
                 <dt class="col-6 col-md-3">Roster</dt>
                 <dd class="col-6 col-md-9 text-break">
                     {{ batch.source_filename }}
@@ -52,7 +64,7 @@
                 </dd>
                 {% if batch.kind == "STUDENTS" %}
                     <dt class="col-6 col-md-3">Readiness</dt>
-                    <dd class="col-6 col-md-9">{{ ready_count }} rows meet academic accommodation prerequisites</dd>
+                    <dd class="col-6 col-md-9">{{ ready_count }} rows meet accommodation readiness requirements</dd>
                 {% endif %}
             {% endif %}
             <dt class="col-6 col-md-3">Processed</dt>
@@ -80,7 +92,8 @@
         </div>
         {% if batch.invalid_rows or batch.failed_rows %}
             <p class="text-muted">
-                Use the row summary to correct the roster, then start a new import.
+                {% if edit_draft %}Correct column or location matching to review again. For spreadsheet errors, use the row summary and replace the roster.
+                {% else %}Use the row summary to correct the roster, then start a new import.{% endif %}
                 Import institutional IDs as text when opening the CSV in a spreadsheet.
             </p>
         {% endif %}
@@ -92,8 +105,8 @@
         <section class="dms-panel p-3 p-md-4 mb-3" aria-labelledby="confirm-heading">
             <h2 class="h5" id="confirm-heading">Review and process</h2>
             {% if is_preview %}
-                <p>Confirm revision {{ batch.preview_revision }} to queue the reviewed rows.</p>
-                <form method="post" action="{% url 'profiles:import-action' batch.pk 'confirm' %}" class="mb-3">
+                <p>Confirm this review to queue the planned changes shown above.</p>
+                <form method="post" data-prevent-repeat-submit action="{% url 'profiles:import-action' batch.pk 'confirm' %}" class="mb-3">
                     {% csrf_token %}
                     <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
                     {% if batch.invalid_rows %}
@@ -108,34 +121,25 @@
                 </form>
             {% endif %}
             <div class="d-flex flex-wrap gap-2">
-                <form method="post" action="{% url 'profiles:import-action' batch.pk 'validate' %}">
+                {% if edit_draft %}
+                    <a class="btn btn-outline-secondary" href="{% url 'profiles:import-map' edit_draft.pk %}">Edit columns or locations</a>
+                {% endif %}
+                <form method="post" data-prevent-repeat-submit action="{% url 'profiles:import-action' batch.pk 'validate' %}">
                     {% csrf_token %}
                     <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
                     <button class="btn btn-outline-secondary" type="submit">Validate again</button>
                 </form>
-                <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#cancel-import">
-                    Cancel import
-                </button>
             </div>
-        </section>
-        <div class="modal fade" id="cancel-import" tabindex="-1" aria-labelledby="cancel-import-title" aria-hidden="true">
-            <div class="modal-dialog">
-                <form class="modal-content" method="post" action="{% url 'profiles:import-action' batch.pk 'cancel' %}">
+            <details class="dms-disclosure mt-3">
+                <summary class="text-danger">Cancel import</summary>
+                <p class="my-2">Cancelling clears the uploaded row data and preview.</p>
+                <form method="post" data-prevent-repeat-submit action="{% url 'profiles:import-action' batch.pk 'cancel' %}">
                     {% csrf_token %}
                     <input type="hidden" name="expected_revision" value="{{ batch.preview_revision }}">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="cancel-import-title">Cancel this import?</h2>
-                    </div>
-                    <div class="modal-body">
-                        The uploaded row data and preview will be cleared. You can upload the corrected roster in a new import.
-                    </div>
-                    <div class="modal-footer">
-                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Keep import</button>
-                        <button class="btn btn-danger" type="submit">Cancel import</button>
-                    </div>
+                    <button class="btn btn-danger" type="submit">Confirm cancellation</button>
                 </form>
-            </div>
-        </div>
+            </details>
+        </section>
     {% endif %}
 
     {% if credential_count %}
@@ -146,7 +150,7 @@
                 <i class="bi bi-shield-lock" aria-hidden="true"></i>
                 <p class="mb-0">Deliver each password privately. If a credential is unavailable, use the reissue action on the holder’s profile.</p>
             </div>
-            <form method="post" action="{% url 'profiles:import-credentials' batch.pk %}" class="dms-form-shell">
+            <form method="post" data-prevent-repeat-submit action="{% url 'profiles:import-credentials' batch.pk %}" class="dms-form-shell">
                 {% csrf_token %}
                 {% include "includes/form_field.html" with field=reauth_form.password only %}
                 <button class="btn btn-primary mt-3" type="submit">Download credentials</button>

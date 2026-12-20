@@ -22,7 +22,7 @@
         <a class="nav-link{% if show_history %} active{% endif %}" href="{% querystring scope='all' page=None %}" {% if show_history %}aria-current="page"{% endif %}>History</a>
     </nav>
     <section class="dms-panel dms-directory-panel">
-    <form method="get" class="dms-filter-bar" data-enhanced-select>
+    <form method="get" class="dms-filter-bar" data-enhanced-select data-directory-filters aria-label="Filter allocation requests">
         {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
         {% for field in filters %}
             {% if field.name == "q" %}
@@ -31,7 +31,7 @@
                 {% include "includes/form_field.html" with field=field only %}
             {% endif %}
         {% endfor %}
-        {% include "assignments/includes/filter_actions.html" %}
+        {% include "assignments/includes/filter_actions.html" with show_building_filter=True %}
     </form>
         <div class="table-responsive">
             <table class="table dms-table mb-0">
@@ -49,9 +49,9 @@
                 </thead>
                 <tbody>
                     {% for allocation in allocation_requests %}
-                        <tr>
+                        <tr data-record-row>
                             <th scope="row">
-                                <a href="{% url 'assignments:allocation-request-detail' allocation.pk %}">{{ allocation.get_request_type_display }} · {{ allocation.get_allocation_strategy_display }}</a>
+                                <a href="{% url 'assignments:allocation-request-detail' allocation.pk %}" data-record-link>{{ allocation.get_request_type_display }} · {{ allocation.get_allocation_strategy_display }}</a>
                                 <div class="text-muted fw-normal">{{ allocation.get_source_display }} · {{ allocation.pk|stringformat:"s"|slice:":8" }}</div>
                             </th>
                             <td>{{ allocation.building.name }}<div class="text-muted">{{ allocation.building.campus.name }} · {{ allocation.building.code }}</div></td>
@@ -70,7 +70,18 @@
                                 {% if allocation.rejected_count %}<span><strong>{{ allocation.rejected_count }}</strong> rejected</span>{% endif %}
                                 {% if allocation.withdrawn_count %}<span><strong>{{ allocation.withdrawn_count }}</strong> withdrawn</span>{% endif %}
                             </div></td>
-                            <td class="dms-record-actions"><a href="{% url 'assignments:allocation-request-detail' allocation.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> allocation {{ allocation.pk|stringformat:"s"|slice:":8" }}</span></a></td>
+                            <td class="dms-record-actions">
+                                <a href="{% url 'assignments:allocation-request-detail' allocation.pk %}">View <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden"> allocation {{ allocation.pk|stringformat:"s"|slice:":8" }}</span></a>
+                                {% if can_review_proposals and allocation.source == "ADMINISTRATIVE" and allocation.awaiting_confirmation_count %}
+                                    {% if allocation.status == "PENDING" or allocation.status == "AWAITING_CONFIRMATION" %}
+                                        {% if allocation.allocation_strategy == "RECOMMENDED" %}
+                                            <a class="d-block" href="{% url 'assignments:recommended-allocation-confirm' allocation.pk %}" data-record-drawer="allocation-proposal">Review proposal</a>
+                                        {% elif allocation.allocation_strategy == "MANUAL" %}
+                                            <a class="d-block" href="{% url 'assignments:manual-allocation-approve' allocation.pk %}" data-record-drawer="allocation-proposal">Review proposal</a>
+                                        {% endif %}
+                                    {% endif %}
+                                {% endif %}
+                            </td>
                         </tr>
                     {% empty %}
                         <tr><td colspan="7" class="dms-empty-state">{% if request.GET.q or request.GET.building or request.GET.status or request.GET.request_type or request.GET.source or request.GET.allocation_strategy %}No allocation requests match these filters.{% elif show_history %}No allocation requests in your scope.{% else %}No unfinished allocation requests.{% endif %}</td></tr>

@@ -2,6 +2,7 @@ from django.utils import timezone
 
 from apps.assignments.models import Assignment, TransferRequest
 from apps.assignments.services.assignment_service import _campus_local_date, _last_check_in_date
+from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.core.policies.transfer_policy import TransferPolicy
 
 
@@ -32,8 +33,39 @@ def eligible_for_arrival(assignment):
     )
 
 
+def accommodation_entry_actions(actor, assignment, *, has_open_transfer, pending_checkout):
+    """Expose only the lifecycle entry points available from the current state."""
+    occupied = assignment.status == Assignment.Status.CHECKED_IN
+    return {
+        "check_in": (
+            is_ordinary_reservation(assignment) and within_grace(assignment)
+            and eligible_for_arrival(assignment) and AssignmentPolicy.can_check_in(actor, assignment)
+        ),
+        "request_checkout": (
+            occupied and pending_checkout is None and AssignmentPolicy.can_request_checkout(actor, assignment)
+        ),
+        "decide_checkout": (
+            pending_checkout is not None and AssignmentPolicy.can_resolve_checkout_request(actor, pending_checkout)
+        ),
+        "request_transfer": (
+            occupied and not has_open_transfer and eligible_for_arrival(assignment)
+            and TransferPolicy.can_request_transfer(
+                actor, source=assignment, destination_building=assignment.bed.building,
+            )
+        ),
+        "authorize_transfer": (
+            occupied and not has_open_transfer and eligible_for_arrival(assignment)
+            and TransferPolicy.can_approve_transfer(
+                actor, source=assignment, destination_building=assignment.bed.building,
+            )
+        ),
+    }
+
+
 def transfer_action_state(transfer, action):
     pending = transfer.status == TransferRequest.Status.PENDING
+    if pending and transfer.batch_id:
+        return False
     approved = transfer.status == TransferRequest.Status.APPROVED
     cancellation_requested = transfer.cancellation_requested_at is not None
     if action == "cancel":

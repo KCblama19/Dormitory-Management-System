@@ -1,0 +1,13 @@
+bind = "127.0.0.1:8000"
+workers = 2
+worker_class = "sync"
+timeout = 60
+graceful_timeout = 45
+accesslog = None
+errorlog = "-"
+control_socket_disable = True
+forwarded_allow_ips = "127.0.0.1"
+secure_scheme_headers = {"X-FORWARDED-PROTO": "https"}
+limit_request_line = 4094
+limit_request_fields = 64
+limit_request_field_size = 8190

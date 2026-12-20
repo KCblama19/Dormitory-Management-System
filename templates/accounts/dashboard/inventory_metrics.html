@@ -1,5 +1,6 @@
+{% url "accommodation:bed-list" as bed_list_url %}
 {% include "includes/metric.html" with label="Uncommitted availability" value=bed_metrics.uncommitted tone="success" only %}
-{% include "includes/metric.html" with label="Open booking holds" value=bed_metrics.held tone="warning" only %}
-{% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" only %}
-{% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" only %}
+{% include "includes/metric.html" with label="Open booking holds" value=bed_metrics.held tone="warning" url=bed_list_url|add:"?commitment=held" only %}
+{% include "includes/metric.html" with label="Reserved" value=bed_metrics.reserved tone="info" url=bed_list_url|add:"?commitment=reserved" only %}
+{% include "includes/metric.html" with label="Occupied" value=bed_metrics.occupied tone="danger" url=bed_list_url|add:"?commitment=occupied" only %}
 {% include "includes/metric.html" with label="Maintenance" value=bed_metrics.maintenance tone="neutral" only %}

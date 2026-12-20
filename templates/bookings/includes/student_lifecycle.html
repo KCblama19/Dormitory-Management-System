@@ -1,0 +1,52 @@
+{% load i18n workspace_tags housing_labels %}
+<section class="dms-panel dms-form-section mb-3" aria-labelledby="booking-progress">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 id="booking-progress" class="h5 mb-0">{% translate "Booking progress" %}</h2>
+        {% include "bookings/includes/status.html" %}
+    </div>
+    <dl class="dms-form-grid mb-0">
+        <div>
+            <dt>{% translate "Booking type" %}</dt>
+            <dd>{% if booking.roommate_group_id %}{% translate "Group booking" %} · {{ booking.roommate_group.name }}{% else %}{% translate "Individual booking" %}{% endif %}</dd>
+        </div>
+        <div><dt>{% translate "Reference" %}</dt><dd class="text-break">{{ booking.pk }}</dd></div>
+    </dl>
+    {% with campus=booking.room.floor.building.campus %}
+    <ol class="list-group list-group-flush">
+        <li class="list-group-item px-0">
+            <i class="bi bi-send me-2" aria-hidden="true"></i><strong>{% translate "Submitted" %}</strong>
+            <span class="text-muted">{% format_campus_arrival booking.submitted_at campus %}</span>
+        </li>
+        <li class="list-group-item px-0"{% if not own_assignment %} aria-current="step"{% endif %}>
+            <i class="bi bi-clipboard-check me-2" aria-hidden="true"></i><strong>{{ booking.get_status_display }}</strong>
+            {% if booking.decided_at %}
+                <span class="text-muted">{% format_campus_arrival booking.decided_at campus %}</span>
+            {% elif booking.closed_at %}
+                <span class="text-muted">{% format_campus_arrival booking.closed_at campus %}</span>
+            {% endif %}
+            {% if booking.decision_notes %}<p class="mb-0 mt-1">{{ booking.decision_notes }}</p>{% endif %}
+            {% if booking.closure_reason %}<p class="mb-0 mt-1">{{ booking.closure_reason }}</p>{% endif %}
+            {% if can_respond_to_invitation %}
+                <p class="mb-0 mt-1">{% translate "Your response is required before the group booking can proceed." %}</p>
+            {% elif booking.status == "PENDING_ADMIN_REVIEW" %}
+                <p class="mb-0 mt-1">{% translate "A booking reviewer will decide this request." %}</p>
+            {% elif booking.status == "APPROVED" and not booking.closed_at and not own_assignment %}
+                <p class="mb-0 mt-1">{% translate "The reservation is created after allocation is confirmed." %}</p>
+            {% endif %}
+        </li>
+        {% if own_assignment %}
+            <li class="list-group-item px-0" aria-current="step">
+                <i class="bi bi-house-door me-2" aria-hidden="true"></i><strong>{% translate "My accommodation" %}</strong>
+                {% include "assignments/includes/status.html" with record=own_assignment only %}
+                <p class="mb-0">{{ own_assignment.bed|housing_bed }}</p>
+                {% if own_assignment.status == "RESERVED" %}
+                    <p class="mb-0">{% translate "Check-in deadline" %} {{ own_assignment.check_in_deadline }}</p>
+                    <p class="mb-0">{% translate "Awaiting physical check-in." %}</p>
+                {% elif own_assignment.actual_check_in %}
+                    <p class="mb-0">{% translate "Physical check-in recorded" %} {% format_campus_arrival own_assignment.actual_check_in campus %}</p>
+                {% endif %}
+            </li>
+        {% endif %}
+    </ol>
+    {% endwith %}
+</section>

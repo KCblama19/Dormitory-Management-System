@@ -1,0 +1,18 @@
+<section class="dms-form-section" aria-label="Review transfer">
+    <input type="hidden" name="direct_review" value="{{ direct_review }}">
+    {% for field in form %}{{ field.as_hidden }}{% endfor %}
+    <dl class="dms-form-grid v8-ticket-facts">
+        {% include "includes/detail_field.html" with label="Planned move (destination campus)" value=form.cleaned_data.requested_move_date only %}
+        {% include "includes/detail_field.html" with label="Reason" value=form.cleaned_data.reason only %}
+    </dl>
+    {% if placement_plan.change %}
+        <p>The institutional placement changes to the destination at physical completion.{% if placement_year %} Destination campus year {{ placement_year }}.{% endif %}</p>
+    {% else %}
+        <p>The student already has institutional authorization for the destination building on the planned move date.</p>
+    {% endif %}
+    <p class="v8-consequence mb-0">{{ description }}</p>
+</section>
+<div class="dms-form-actions">
+    <button type="submit" name="transfer_action" value="edit" class="btn btn-outline-secondary">Edit transfer</button>
+    <button type="submit" name="transfer_action" value="authorize" class="btn btn-primary">Authorize transfer</button>
+</div>

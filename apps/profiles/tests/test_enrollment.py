@@ -176,7 +176,9 @@ class EnrollmentViewTests(SimpleTestCase):
 
 class EnrollmentServiceTests(TestCase):
     def setUp(self) -> None:
-        self.admin = account(User.AccountType.ADMIN)
+        self.admin = User.objects.create_superuser(
+            email="enrollment-service@example.test", password="FictionalEnrollmentFixture!",
+        )
         self.enrollment = StudentEnrollment(
             pk=1,
             student_id=1,

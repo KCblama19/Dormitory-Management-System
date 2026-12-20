@@ -75,7 +75,8 @@ class CreateEnrollmentForm(EnrollmentForm):
         )
 
         self.fields["student"].empty_label = "Select student"
-        self.fields["academic_year"].empty_label = "Select academic year"
+        self.fields["academic_year"].label = "Program enrollment cohort"
+        self.fields["academic_year"].empty_label = "Select program enrollment cohort"
         self.fields["program"].empty_label = "Select academic program"
 
         self.fields["year_of_study"].help_text = (
@@ -93,23 +94,8 @@ class CreateEnrollmentForm(EnrollmentForm):
         )
 
         self.fields["is_primary"].help_text = (
-            "A student may have only one active primary enrollment "
-            "in an academic year."
+            "A student may have only one active primary enrollment."
         )
-
-        if not self.is_bound:
-            current_year_id = (
-                AcademicYear.objects.active()
-                .current()
-                .values_list("pk", flat=True)
-                .first()
-            )
-
-            if current_year_id is not None:
-                self.initial.setdefault(
-                    "academic_year",
-                    current_year_id,
-                )
 
         if student is not None:
             self._bind_student(student)
@@ -375,7 +361,7 @@ class EnrollmentDirectoryFilterForm(OperationForm):
     )
 
     academic_year = forms.ModelChoiceField(
-        label="Academic year",
+        label="Program enrollment cohort",
         queryset=AcademicYear.objects.none(),
         required=False,
         empty_label="All academic years",

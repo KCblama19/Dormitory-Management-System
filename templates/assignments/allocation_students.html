@@ -1,0 +1,114 @@
+<section class="dms-form-section">
+    <h2 class="h5">Students and schedule</h2>
+    {% if not roster_navigation %}
+        {% for error in form.non_field_errors %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endfor %}
+        {% if not has_invalid_students %}{% for error in form.students.errors %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endfor %}{% endif %}
+        {% for error in form.method.errors %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endfor %}
+    {% endif %}
+    {{ form.method.as_hidden }}
+    <input type="hidden" name="roster_page_current" value="{{ candidate_page.number }}">
+    {% if visible_roster %}<input type="hidden" name="visible_roster" value="{{ visible_roster }}">{% endif %}
+    <input type="hidden" name="inventory_floor" value="{{ inventory_floor }}">
+    <input type="hidden" name="inventory_position" value="{{ inventory_position }}">
+    <div class="dms-form-grid">
+        {% if global_allocator or not selected_building %}
+            {% include "includes/form_field.html" with field=form.campus only %}
+            {% include "includes/form_field.html" with field=form.building_id only %}
+        {% else %}
+            {{ form.campus.as_hidden }}
+            {{ form.building_id.as_hidden }}
+            <div><strong>Building</strong><div>{{ selected_building.name }} · {{ selected_building.campus.name }} · {{ selected_building.code }}</div></div>
+        {% endif %}
+        {% include "includes/form_field.html" with field=form.expected_check_in only %}
+        {% include "includes/form_field.html" with field=form.check_in_deadline only %}
+        {% include "includes/form_field.html" with field=form.expected_check_out only %}
+    </div>
+
+    <div class="dms-allocation-rosters mt-3">
+        <fieldset class="dms-allocation-roster">
+            <legend class="h6">Find students</legend>
+            <label for="allocation-search">Student name or ID</label>
+            <div class="dms-allocation-search">
+                <input class="form-control" id="allocation-search" name="q" type="search" maxlength="550" value="{{ candidate_query }}">
+                <button class="btn btn-outline-secondary" type="submit" name="action" value="find" formnovalidate>Find students</button>
+            </div>
+            {% for student, checked in visible_candidates %}
+                {% if forloop.first %}
+                    <button type="submit" class="btn btn-outline-secondary btn-sm my-2" name="action" value="select_visible" formnovalidate>Select all on this page</button>
+                {% endif %}
+                <label class="dms-allocation-student">
+                    <input class="form-check-input" name="students" type="checkbox" value="{{ student.pk }}" {% if checked %}checked{% endif %} data-roster-checkbox data-name="{{ student.full_name }}" data-student-id="{{ student.student_id }}">
+                    <span><strong>{{ student.full_name }}</strong><br><small>{{ student.student_id }}</small></span>
+                </label>
+            {% empty %}
+                <p class="text-muted mt-2 mb-0">
+                    {% if selected_building and form.expected_check_in.value %}No eligible students match this search and arrival date.
+                    {% else %}Choose a building and expected arrival, then find eligible students.{% endif %}
+                </p>
+            {% endfor %}
+            {% if candidate_page.paginator.count %}
+                <nav aria-label="Student pages" class="d-flex gap-2 flex-wrap align-items-center mt-2">
+                    <span>{{ candidate_page.start_index }}–{{ candidate_page.end_index }} of {{ candidate_page.paginator.count }}</span>
+                    {% if candidate_page.has_previous %}<button type="submit" class="btn btn-outline-secondary btn-sm" name="candidate_page" value="{{ candidate_page.previous_page_number }}" formnovalidate>Previous students</button>{% endif %}
+                    {% if candidate_page.has_next %}<button type="submit" class="btn btn-outline-secondary btn-sm" name="candidate_page" value="{{ candidate_page.next_page_number }}" formnovalidate>Next students</button>{% endif %}
+                </nav>
+            {% endif %}
+            {% if eligibility_issues %}
+                <section class="mt-3" aria-labelledby="allocation-eligibility-title">
+                    <h3 class="h6" id="allocation-eligibility-title">Eligibility and next steps</h3>
+                    <ul class="list-group list-group-flush">
+                        {% for issue in eligibility_issues %}
+                            <li class="list-group-item px-0">
+                                <strong>{{ issue.student.full_name }}</strong> <small>{{ issue.student.student_id }}</small>
+                                <p class="mb-1">{{ issue.explanation }}</p>
+                                {% if issue.operation and can_authorize_on_arrival %}
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm" name="review_authorization" value="{{ issue.student.pk }}" formnovalidate>
+                                        Review authorization<span class="visually-hidden"> for {{ issue.student.full_name }}</span>
+                                    </button>
+                                {% elif issue.operation and global_allocator %}
+                                    <p class="small text-muted mb-0">Choose an expected arrival on or after today to review authorization here.</p>
+                                {% elif global_allocator and not issue.operation %}
+                                    <a href="{% url 'profiles:student-building-placements' issue.student.pk %}">Review placement and housing records<span class="visually-hidden"> for {{ issue.student.full_name }}</span></a>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
+            {% if not global_allocator and selected_building and candidate_query %}
+                <p class="small text-muted mt-2">If a student is missing from the roster, ask a global administrator to verify campus placement, building designation and housing eligibility for this arrival date.</p>
+            {% endif %}
+        </fieldset>
+        <section aria-labelledby="selected-roster-title">
+            <h3 id="selected-roster-title" class="h6">Selected students <span class="dms-status" aria-live="polite" data-selected-count>{{ roster|length }}</span></h3>
+            <p class="small text-muted mb-2">Up to 50 students.</p>
+            {% if roster_notice %}<p class="alert alert-danger" role="alert">{{ roster_notice }}</p>{% endif %}
+            {% if has_invalid_students %}<p class="alert alert-danger" role="alert">Some selections are no longer eligible for this building and arrival date. Remove them or correct the building and arrival.</p>{% endif %}
+            {% for id in off_page_students %}<input type="hidden" name="students" value="{{ id }}" data-off-page-student>{% endfor %}
+            <ul class="list-unstyled mb-2" data-selected-list>
+                {% for id, student in roster %}
+                    <li class="dms-allocation-summary-row py-1" data-selected-id="{{ id }}">
+                        <span>{% if student %}{{ student.full_name }} <small>{{ student.student_id }}</small>{% else %}Unavailable selection <small>#{{ id }}</small>{% endif %}</span>
+                        <button type="submit" class="btn btn-outline-secondary btn-sm" name="remove_student" value="{{ id }}" formnovalidate>Remove<span class="visually-hidden"> {{ student.full_name|default:id }}</span></button>
+                    </li>
+                {% endfor %}
+            </ul>
+            <button type="submit" class="btn btn-outline-secondary btn-sm" name="action" value="clear_students" formnovalidate data-clear-roster {% if not roster %}hidden{% endif %}>Clear selection</button>
+        </section>
+    </div>
+    <div class="mt-3">{% include "includes/form_field.html" with field=form.allow_partial only %}</div>
+    <details class="dms-disclosure mt-3" {% if form.notes.errors or form.grace_period_days.errors or form.preferred_floor.errors or form.floor_preference.errors or form.preferred_capacity.errors %}open{% endif %}>
+        <summary>Notes, grace days and recommendation preferences</summary>
+        <div class="dms-form-grid mt-2">
+            {% include "includes/form_field.html" with field=form.grace_period_days only %}
+            {% include "includes/form_field.html" with field=form.notes only %}
+            {% include "includes/form_field.html" with field=form.floor_preference only %}
+            {% include "includes/form_field.html" with field=form.preferred_floor only %}
+            {% include "includes/form_field.html" with field=form.preferred_capacity only %}
+        </div>
+    </details>
+</section>
+<div class="dms-form-actions">
+    <a href="{% url 'assignments:allocation-request-list' %}" class="btn btn-outline-secondary">Cancel</a>
+    <button type="submit" name="action" value="accommodation" class="btn btn-dark">Choose accommodation</button>
+</div>

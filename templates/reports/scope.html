@@ -1,0 +1,15 @@
+{% load i18n %}
+<dl class="small mb-3">
+    <dt>{% translate "Reporting scope" %}</dt>
+    <dd>{% if scope %}{{ scope.campus }} · {{ scope }}{% else %}{% translate "System-wide within applied filters" %}{% endif %}</dd>
+    {% for label, value in applied %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value }}</dd>
+    {% endfor %}
+    <dt>{% translate "Generated" %}</dt>
+    <dd>{{ generated }}</dd>
+    {% if page_obj %}
+    <dt>{% translate "Page" %}</dt>
+    <dd>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</dd>
+    {% endif %}
+</dl>

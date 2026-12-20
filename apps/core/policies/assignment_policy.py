@@ -29,6 +29,10 @@ class AssignmentPolicy(BasePolicy):
     validations remain the responsibility of services.
     """
 
+    @classmethod
+    def can_access_reception(cls, actor):
+        return cls.is_global_admin(actor) or cls.works_in_building(actor, cls.managed_building(actor))
+
     # =========================================================
     # PRIVATE HELPERS
     # =========================================================

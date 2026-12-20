@@ -1,0 +1,138 @@
+{% load i18n %}
+<div class="dms-contextual">
+    <header class="dms-contextual-header">
+        <div class="dms-contextual-identity">
+            <span class="dms-contextual-icon"><i class="bi {{ detail.icon }}" aria-hidden="true"></i></span>
+            <div>
+                <div class="dms-contextual-title">
+                    <h1 class="dms-page-title">{{ title }}</h1>
+                    {% if detail.status %}
+                        {% include "includes/status.html" with label=detail.status.0 tone=detail.status.1 only %}
+                    {% else %}
+                        {% include "accommodation/status.html" %}
+                    {% endif %}
+                </div>
+                <p class="dms-contextual-context">
+                    {% for value in detail.context %}{% if value %}<span>{{ value }}</span>{% endif %}{% endfor %}
+                </p>
+            </div>
+        </div>
+        {% if actions or continuation %}
+            <div class="dms-contextual-actions">
+                {% for url, label, confirmation, dialog in actions %}
+                    {% if url == primary %}
+                        {% include "accommodation/detail_action.html" with button="btn-dark" %}
+                    {% elif url == secondary %}
+                        {% include "accommodation/detail_action.html" with button="btn-outline-secondary" %}
+                    {% endif %}
+                {% endfor %}
+                {% if detail.more_actions %}
+                    <details class="dms-disclosure dms-contextual-menu">
+                        <summary class="btn btn-outline-secondary">{% translate "More actions" %}</summary>
+                        <div class="dms-contextual-menu-items">
+                            {% for url, label, confirmation, dialog in actions %}
+                                {% if url != primary and url != secondary %}
+                                    {% include "accommodation/detail_action.html" with button="btn-outline-secondary" %}
+                                {% endif %}
+                            {% endfor %}
+                            {% if continuation %}
+                                <a href="{{ continuation }}" class="btn btn-outline-secondary">{% translate "Add another building" %}</a>
+                            {% endif %}
+                        </div>
+                    </details>
+                {% endif %}
+            </div>
+        {% endif %}
+    </header>
+
+    {% if detail.metrics %}
+        <dl class="dms-contextual-metrics dms-panel">
+            {% for label, value, icon in detail.metrics %}
+                <div>
+                    <i class="bi {{ icon }}" aria-hidden="true"></i>
+                    <dt>{{ label }}</dt>
+                    <dd>{{ value|default_if_none:"—" }}</dd>
+                </div>
+            {% endfor %}
+        </dl>
+    {% endif %}
+
+    {% if detail.configuration %}
+        <details class="dms-panel dms-disclosure dms-contextual-configuration">
+            <summary>
+                <i class="bi bi-gear" aria-hidden="true"></i>
+                <span>
+                    <strong>{{ route|capfirst }} {% translate "configuration" %}</strong>
+                    <small>{% for value in detail.summary %}{% if value %}{{ value }}{% if not forloop.last %} · {% endif %}{% endif %}{% endfor %}</small>
+                </span>
+                <span class="dms-contextual-disclosure-label">{% translate "View details" %}</span>
+            </summary>
+            {% include "accommodation/detail_facts.html" with facts=detail.configuration only %}
+        </details>
+    {% endif %}
+
+    {% if detail.sections %}
+        <nav class="dms-contextual-nav" aria-label="{% translate 'Record sections' %}">
+            {% for key, label, count, icon, url in detail.sections %}
+                <a href="{{ url }}"{% if key == detail.section %} aria-current="page"{% endif %}>
+                    <i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}{% if count is not None %} ({{ count }}){% endif %}
+                </a>
+            {% endfor %}
+        </nav>
+    {% endif %}
+
+    <div class="dms-contextual-body{% if not detail.sections %} dms-contextual-compact{% endif %}">
+        {% if detail.sections %}
+            <section class="dms-panel dms-contextual-main" aria-labelledby="child-records">
+                <div class="dms-panel-header">
+                    <h2 class="dms-panel-title" id="child-records">{{ detail.section_label }}{% if detail.section == "inventory" or detail.section == "positions" or children.related %} ({{ children.page.paginator.count }}){% endif %}</h2>
+                    {% if children %}
+                        <div class="dms-contextual-actions">
+                            {% if children.directory %}<a href="{{ children.directory }}" class="btn btn-outline-secondary"><i class="bi bi-list-ul" aria-hidden="true"></i> {% translate "Browse" %} {{ children.label|default:detail.section_label|lower }}</a>{% endif %}
+                            {% if children.bed_directory %}<a href="{{ children.bed_directory }}" class="btn btn-outline-secondary">{% translate "Browse beds" %}</a>{% endif %}
+                            {% if children.extra %}<a href="{{ children.extra }}" class="btn btn-outline-secondary" data-workspace-dialog aria-haspopup="dialog">{% translate "Generate rooms" %}</a>{% endif %}
+                            {% if children.create and children.page.object_list or children.create and children.view %}
+                                <a href="{{ children.create }}" class="btn btn-dark" data-workspace-dialog aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ children.create_label }}</a>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </div>
+                {% if detail.section == "settings" %}
+                    {% include "accommodation/detail_facts.html" with facts=detail.configuration only %}
+                    {% if actions %}
+                        <div class="dms-contextual-actions dms-contextual-settings">
+                            {% for url, label, confirmation, dialog in actions %}
+                                {% if url != secondary %}
+                                    {% if url == primary %}
+                                        {% include "accommodation/detail_action.html" with button="btn-dark" %}
+                                    {% else %}
+                                        {% include "accommodation/detail_action.html" with button="btn-outline-secondary" %}
+                                    {% endif %}
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% elif children.view %}
+                    {% include "accommodation/floor_inventory.html" with page=children.page %}
+                {% elif children.related %}
+                    {% include "accommodation/detail_related.html" %}
+                {% elif children.page.object_list %}
+                    {% include "accommodation/records_table.html" with page=children.page detail_route=children.detail_route route=children.route contextual=True can_view_campuses=children.can_view_campuses %}
+                {% else %}
+                    <div class="dms-empty-state">
+                        <span class="dms-empty-icon"><i class="bi {{ detail.icon }}" aria-hidden="true"></i></span>
+                        <h3>{% blocktranslate with records=children.label|lower %}No {{ records }} yet{% endblocktranslate %}</h3>
+                        {% if children.create %}<a href="{{ children.create }}" class="btn btn-dark" data-workspace-dialog aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ children.create_label }}</a>{% endif %}
+                    </div>
+                {% endif %}
+                {% include "includes/pagination.html" with page_obj=children.page %}
+            </section>
+        {% endif %}
+        <aside class="dms-panel dms-contextual-glance" aria-labelledby="record-glance">
+            <div class="dms-panel-header">
+                <h2 class="dms-panel-title" id="record-glance"><i class="bi bi-info-circle" aria-hidden="true"></i> {% blocktranslate with entity=route|capfirst %}{{ entity }} at a glance{% endblocktranslate %}</h2>
+            </div>
+            {% include "accommodation/detail_facts.html" with facts=detail.glance only %}
+        </aside>
+    </div>
+</div>

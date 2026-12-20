@@ -103,8 +103,7 @@
                     </h2>
 
                     <p>
-                        Select the new campus within the same
-                        academic year.
+                        Select the destination campus and the effective transfer date.
                     </p>
 
                 </div>
@@ -132,6 +131,7 @@
                 <div class="dms-form-grid">
 
                     {% include "includes/form_field.html" with field=form.new_campus full_width=True only %}
+                    {% include "includes/form_field.html" with field=form.academic_year only %}
 
                     {% include "includes/form_field.html" with field=form.start_date only %}
 

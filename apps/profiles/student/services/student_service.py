@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.admin.models import LogEntry
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
+from apps.core.audit.services import record
 from apps.core.db.identity_locks import lock_institutional_identifier
 
 # MODELS
@@ -13,6 +14,7 @@ from apps.profiles.student.models.student_models import Student
 
 # Database & locking
 from apps.core.db.locking import get_locked_instance
+from apps.core.policies.actor import current_actor
 from apps.core.db.identity_references import get_identity_references
 
 # POLICIES
@@ -194,6 +196,7 @@ class StudentService:
 
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_create_student(actor):
             raise PermissionDenied(
                 "You do not have permission to create students."
@@ -251,6 +254,7 @@ class StudentService:
                 raise ConflictError(f"Student ID '{student_id}' already exists.") from exc
             raise
 
+        record("student.provisioned", student, actor=actor)
         return student
 
 
@@ -287,6 +291,7 @@ class StudentService:
 
         student = StudentService._get_locked_student(student)
 
+        actor = current_actor(actor, lock=True)
         # Recheck ownership against the freshly loaded record.
         if not (
             StudentPolicy.can_update_own_profile(actor, student)
@@ -378,6 +383,7 @@ class StudentService:
                 student=student,
             )
 
+        record("student.profile_updated", student, actor=actor)
         return student
 
 
@@ -390,6 +396,7 @@ class StudentService:
     ) -> Student:
         """Accept a student whose admission decision is pending."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_accept_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to accept this student."
@@ -405,11 +412,13 @@ class StudentService:
                 "Only a pending student can be accepted."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.ACCEPTED,
         )
+        record("student.accept_student", student, actor=actor)
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -420,6 +429,7 @@ class StudentService:
     ) -> Student:
         """Reject a student whose admission decision is pending."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_reject_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to reject this student."
@@ -435,11 +445,13 @@ class StudentService:
                 "Only a pending student can be rejected."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.REJECTED,
         )
+        record("student.reject_student", student, actor=actor)
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -456,6 +468,7 @@ class StudentService:
         the withdrawal removes the student's housing eligibility.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_withdraw_student(actor, student):
             raise PermissionDenied(
                 "You do not have permission to withdraw this student."
@@ -471,11 +484,13 @@ class StudentService:
                 "Only pending or accepted students can be withdrawn."
             )
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="admission_status",
             value=Student.AdmissionStatus.WITHDRAWN,
         )
+        record("student.withdraw_student", student, actor=actor)
+        return student
       
     @staticmethod
     @transaction.atomic
@@ -498,6 +513,7 @@ class StudentService:
         review, but does not automatically terminate accommodation.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_set_eligibility(actor, student):
             raise PermissionDenied(
                 "You do not have permission to change this "
@@ -523,11 +539,13 @@ class StudentService:
         if student.eligibility_status == eligibility_status:
             return student
 
-        return StudentService._save_housing_status(
+        student = StudentService._save_housing_status(
             student,
             field="eligibility_status",
             value=eligibility_status,
         )
+        record("student.set_eligibility", student, actor=actor)
+        return student
               
 
     @staticmethod
@@ -540,16 +558,19 @@ class StudentService:
     ) -> Student:
         """Unlock a student account without bypassing suspension."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_activate_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to activate this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="activate-account",
             expected_account_status=expected_account_status,
         )
+        record("user.activate_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -561,16 +582,19 @@ class StudentService:
     ) -> Student:
         """Lock an active student account and restrict authentication."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_deactivate_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to lock this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="deactivate-account",
             expected_account_status=expected_account_status,
         )
+        record("user.deactivate_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -582,16 +606,19 @@ class StudentService:
     ) -> Student:
         """Suspend an active or locked student account."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_suspend_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to suspend this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="suspend-account",
             expected_account_status=expected_account_status,
         )
+        record("user.suspend_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     @transaction.atomic
@@ -603,16 +630,19 @@ class StudentService:
     ) -> Student:
         """Restore a suspended student account to active status."""
 
+        actor = current_actor(actor, lock=True)
         if not StudentPolicy.can_restore_student_account(actor, student):
             raise PermissionDenied(
                 "You do not have permission to restore this account."
             )
 
-        return StudentService._set_account_status(
+        student = StudentService._set_account_status(
             student,
             action="restore-account",
             expected_account_status=expected_account_status,
         )
+        record("user.restore_account", student, actor=actor, new={"account_status": student.user.accountStatus})
+        return student
 
     @staticmethod
     def _set_account_status(
@@ -670,12 +700,15 @@ class StudentService:
 
         user.accountStatus = target_status
         user.is_active = target_status == User.AccountStatus.ACTIVE
+        if not user.is_active:
+            user.session_version += 1
 
         try:
             user.save(
                 update_fields=[
                     "accountStatus",
                     "is_active",
+                    "session_version",
                 ],
             )
         except DjangoValidationError as exc:
@@ -860,6 +893,7 @@ class StudentService:
                         "The associated student account no longer exists."
                     ) from exc
 
+                actor = current_actor(actor, lock=True)
                 if not StudentPolicy.can_delete_student(actor, student):
                     raise PermissionDenied(
                         "You do not have permission to delete this student."

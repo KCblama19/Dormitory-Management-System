@@ -5,27 +5,38 @@
         <h2 class="h5" id="booking-summary">Booking summary</h2>
         <dl class="dms-form-grid">
             {% include "includes/detail_field.html" with label="Campus" value=booking.room.floor.building.campus.name only %}
-            {% include "includes/detail_field.html" with label="Building" value=booking.room.floor.building only %}
+            {% include "includes/detail_field.html" with label="Building" value=booking.room.floor.building.name only %}
             {% include "includes/detail_field.html" with label="Room" value=booking.room.full_code only %}
             {% include "includes/detail_field.html" with label="Period" value=booking.period.name only %}
             {% include "includes/detail_field.html" with label="Campus timezone" value=zone|timezone_offset only %}
             {% include "includes/detail_field.html" with label="Planned check-in" value=booking.planned_check_in only %}
-            {% include "includes/detail_field.html" with label="Submitted" value=booking.submitted_at|timezone:zone only %}
             {% include "includes/detail_field.html" with label="Booking deadline" value=booking.expires_at|timezone:zone only %}
-            {% if booking.decided_at %}
-                {% include "includes/detail_field.html" with label="Reviewed" value=booking.decided_at|timezone:zone only %}
-            {% endif %}
-            {% if booking.closed_at %}
-                {% include "includes/detail_field.html" with label="Closed" value=booking.closed_at|timezone:zone only %}
+            {% if not booking.roommate_group_id %}
+                {% with participant=participants|first %}
+                    {% if participant.selected_bed %}
+                        {% include "includes/detail_field.html" with label="Requested bed" value=participant.selected_bed.position only %}
+                    {% endif %}
+                    {% if participant.holds.all %}
+                        <div>
+                            <dt class="small text-muted fw-normal mb-1">{% if participant.selected_bed %}Bed hold{% else %}Legacy bed hold{% endif %}</dt>
+                            <dd class="fw-medium text-break mb-0">
+                                {% for hold in participant.holds.all %}
+                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% include "bookings/includes/hold_status_label.html" with hold=hold only %}{% if not forloop.last %}<br>{% endif %}
+                                {% endfor %}
+                            </dd>
+                        </div>
+                    {% endif %}
+                {% endwith %}
             {% endif %}
         </dl>
         {% if booking.status == "AWAITING_STUDENT_CONFIRMATION" %}
             <p class="mb-0">No beds are held until every roommate accepts. Availability and eligibility may change before the final response.</p>
         {% endif %}
     </section>
+    {% if booking.roommate_group_id %}
     <section class="dms-panel mb-3" aria-labelledby="booking-participants">
         <div class="dms-panel-header">
-            <h2 class="dms-panel-title" id="booking-participants">Participants</h2>
+            <h2 class="dms-panel-title" id="booking-participants">Participants · {{ consent_accepted }} of {{ participants|length }} accepted</h2>
         </div>
         <div class="table-responsive">
             <table class="table dms-table" aria-labelledby="booking-participants">
@@ -51,7 +62,7 @@
                             <td>{% if participant.selected_bed %}Bed {{ participant.selected_bed.position }}{% else %}Legacy · No selection{% endif %}</td>
                             <td>
                                 {% for hold in participant.holds.all %}
-                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% if hold.closed_at %}{{ hold.get_closure_reason_display }}{% else %}Held{% endif %}
+                                    {% if not participant.selected_bed %}{{ hold.bed|housing_bed }} · {% endif %}{% include "bookings/includes/hold_status_label.html" with hold=hold only %}
                                     {% if not forloop.last %}<br>{% endif %}
                                 {% empty %}
                                     No hold
@@ -63,4 +74,5 @@
             </table>
         </div>
     </section>
+    {% endif %}
 {% endwith %}

@@ -147,7 +147,9 @@ class StaffViewTests(SimpleTestCase):
 class StaffServiceTests(TestCase):
     
     def setUp(self) -> None:
-        self.admin = account(User.AccountType.ADMIN)
+        self.admin = User.objects.create_superuser(
+            email="staff-service@example.test", password="FictionalStaffFixture!",
+        )
         self.source = Building(pk=1)
         self.destination = Building(pk=2)
         self.staff_user = account(User.AccountType.STAFF)
@@ -217,8 +219,9 @@ class StaffServiceTests(TestCase):
         self.assertEqual(result.status, Staff.Status.INACTIVE)
         self.assertEqual(result.user.accountStatus, User.AccountStatus.LOCKED)
         self.assertFalse(result.user.is_active)
+        self.assertEqual(result.user.session_version, 1)
         save_staff.assert_called_once_with(self.staff, ("status",))
-        save_user.assert_called_once_with(update_fields=("accountStatus", "is_active"))
+        save_user.assert_called_once_with(update_fields=("accountStatus", "is_active", "session_version"))
 
     def test_creation_stores_identifier_on_staff_profile(self) -> None:
         """Institutional staff identifiers belong to the Staff profile."""
@@ -387,4 +390,3 @@ class StaffServiceTests(TestCase):
         )
 
         set_status.assert_not_called()
-        

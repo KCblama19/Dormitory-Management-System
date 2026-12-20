@@ -61,6 +61,7 @@ urlpatterns = [
         RecordFormView.as_view(
             **campus_views,
             title="Add campus",
+            create_detail=True,
             dialog_enabled=True,
             form_class=CampusForm,
             service=CampusService.create_campus,
@@ -327,7 +328,6 @@ urlpatterns = [
         GenerateRoomsView.as_view(
             **room_views,
             title="Generate rooms",
-            submit_label="Confirm room generation",
         ),
         name="room-generate",
     ),

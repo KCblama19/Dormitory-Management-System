@@ -1,0 +1,36 @@
+<details class="dms-disclosure dms-panel dms-form-section mb-2" {% if approval or form.is_bound %}open{% endif %}>
+    <summary>{% if approval %}Reservation schedule{% else %}Reject booking{% endif %}</summary>
+    {% if approval and participants %}
+        <ul class="booking-roster mt-2 mb-2" aria-label="Current holds">
+            {% for participant in participants %}
+                <li>{{ participant.student.full_name }} ·
+                    {% for hold in participant.holds.all %}
+                        {% if not hold.closed_at %}<strong>Bed {{ hold.bed.position }}</strong> held{% endif %}
+                    {% empty %}No hold{% endfor %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="mt-2" data-booking-decision>
+        {% csrf_token %}
+        <input type="hidden" name="queue_return" value="{{ request.POST.queue_return }}">
+        {% include "includes/form_errors.html" with form=form only %}
+        {% if approval %}
+            {% include "bookings/includes/approval_schedule.html" %}
+            {% if schedule_review %}
+                <button class="btn btn-outline-secondary mt-2" type="submit" name="edit_schedule" value="1">Edit schedule</button>
+            {% endif %}
+            <button class="btn btn-primary mt-2" type="submit">{% if schedule_review %}Approve and reserve{% else %}Review schedule{% endif %}</button>
+        {% else %}
+            {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+            <div class="dms-form-grid">
+                {% for field in form.visible_fields %}
+                    {% include "includes/form_field.html" with field=field only %}
+                {% endfor %}
+            </div>
+            <p class="small mt-2 mb-0">Confirm rejection to close this booking and release its holds.</p>
+            <button class="btn btn-danger mt-2" type="submit">Confirm rejection</button>
+        {% endif %}
+        <p class="small text-danger mt-2 mb-0" role="alert" data-decision-error hidden></p>
+    </form>
+</details>

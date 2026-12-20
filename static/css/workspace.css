@@ -95,6 +95,10 @@
     color: var(--dms-neutral);
 }
 .dms-icon-button:hover { background: var(--dms-neutral-soft); }
+.dms-icon-button:focus-visible {
+    outline: 2px solid var(--dms-primary);
+    outline-offset: 3px;
+}
 .dms-breadcrumb-list, .dms-breadcrumb-item {
     display: flex;
     flex-wrap: wrap;
@@ -156,7 +160,6 @@
 }
 .dms-language span { padding: 3px 5px; }
 .dms-language span:first-child { background: var(--dms-primary); color: #fff; border-radius: 4px; font-weight: 600; }
-.dms-notifications { color: var(--dms-text-muted); font-size: 18px; }
 .dms-account-menu { position: relative; }
 .dms-account-menu summary {
     display: flex;
@@ -274,14 +277,6 @@
     background-color: var(--dms-surface-subtle);
     text-decoration: underline;
 }
-.dms-dashboard-account > summary {
-    display: list-item;
-    cursor: pointer;
-    border-bottom: 0;
-}
-.dms-dashboard-account > summary h2 {
-    display: inline;
-}
 .dms-dashboard-utilization meter {
     display: block;
     width: 100%;
@@ -357,7 +352,6 @@
     .dms-topbar-leading, .dms-topbar-actions { gap: 7px; }
     .dms-account-details,
     .dms-topbar-actions > .dms-language,
-    .dms-topbar-actions > .dms-notifications { display: none; }
     .dms-workspace-date > .visually-hidden {
         position: absolute;
         width: 1px;
@@ -367,4 +361,94 @@
     }
     .dms-university-fields { grid-template-columns: 1fr; }
     .dms-university-timezone { grid-column: auto; }
+}
+
+.dms-notification-menu { position: relative; }
+.dms-notification-menu summary { cursor: pointer; list-style: none; }
+.dms-notification-menu summary::-webkit-details-marker { display: none; }
+.dms-notification-menu .dms-notification-count {
+    position: absolute;
+    inset-block-start: -3px;
+    inset-inline-end: -5px;
+    background: var(--dms-text);
+    color: var(--dms-surface);
+    pointer-events: none;
+}
+.dms-notification-count {
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.4rem;
+    background: var(--dms-neutral-soft);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+.dms-notification-preview, .dms-notification-surface {
+    background: var(--dms-surface);
+    border: 1px solid var(--dms-border);
+    border-radius: 0.5rem;
+}
+.dms-notification-preview {
+    position: absolute;
+    inset-block-start: calc(100% + 8px);
+    inset-inline-end: 0;
+    z-index: 2;
+    width: min(23rem, calc(100vw - 2rem));
+    max-height: min(70vh, 32rem);
+    overflow: auto;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
+}
+.dms-notification-preview h2 {
+    font-size: 1rem;
+    margin: 0;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--dms-border);
+}
+.dms-notification-all { display: block; padding: 0.8rem 1rem; }
+.dms-notification-feed { max-width: 60rem; }
+.dms-notification-filters { padding-inline: 1rem; border-bottom: 1px solid var(--dms-border); }
+.dms-notification-row {
+    padding: 0.8rem 1rem;
+    display: flex;
+    gap: 0.5rem 1rem;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--dms-border);
+    overflow-wrap: anywhere;
+}
+.dms-notification-row > div { flex: 1 1 20rem; min-width: 0; }
+.dms-notification-unread { background: var(--dms-neutral-soft); }
+.dms-notification-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    color: var(--dms-text-muted);
+    font-size: 0.8rem;
+}
+.dms-notification-state { color: var(--dms-text); }
+.dms-notification-title { display: inline-block; font-weight: 650; }
+.dms-notification-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+}
+@media (max-width: 575.98px) {
+    .dms-notification-menu { position: static; }
+    .dms-notification-preview { inset-block-start: 100%; inset-inline-end: 0.75rem; }
+    .dms-notification-menu summary { position: relative; }
+    .dms-notification-feed .btn { min-height: 2.75rem; align-content: center; }
+}
+
+.dms-notification-primary {
+    --bs-btn-bg: var(--dms-text);
+    --bs-btn-border-color: var(--dms-text);
+    --bs-btn-color: var(--dms-surface);
+    --bs-btn-hover-bg: var(--dms-text-muted);
+    --bs-btn-hover-border-color: var(--dms-text-muted);
+    --bs-btn-hover-color: var(--dms-surface);
+    --bs-btn-active-bg: var(--dms-text);
+    --bs-btn-active-color: var(--dms-surface);
 }

@@ -11,7 +11,7 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">Booking periods</h1>
-            <p class="dms-page-description">{{ building.name }} · {{ building.campus.timezone|timezone_offset }}</p>
+            <p class="dms-page-description">{{ building.name }} · {{ building.campus.timezone }} ({{ building.campus.timezone|timezone_offset }})</p>
         </div>
         {% if can_manage_periods %}
             <div class="dms-page-actions">
@@ -29,6 +29,7 @@
                         <th scope="col">Status</th>
                         <th scope="col">Opens</th>
                         <th scope="col">Closes</th>
+                        {% if can_manage_periods %}<th scope="col">Actions</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -49,6 +50,9 @@
                             </td>
                             <td>{% format_campus_arrival period.opens_at building.campus %}</td>
                             <td>{% format_campus_arrival period.closes_at building.campus %}</td>
+                            {% if can_manage_periods %}
+                                <td><a class="btn btn-sm btn-outline-secondary" href="{% url 'bookings:staff_booking_period_update' building.pk period.pk %}">Edit<span class="visually-hidden"> {{ period.name }}</span></a></td>
+                            {% endif %}
                         </tr>
                     {% endfor %}
                 </tbody>

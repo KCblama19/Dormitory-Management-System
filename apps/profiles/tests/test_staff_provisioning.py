@@ -148,6 +148,7 @@ class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
             "gender": self.gender.pk,
             "date_of_birth": "1995-01-01",
             "email": "",
+            "campus": self.building.campus_id,
             "building": self.building.pk,
             "role": Staff.Role.BUILDING_STAFF,
             **overrides,
@@ -166,6 +167,28 @@ class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
                 staff_id="NEWSTF001",
             ).exists()
         )
+
+    def test_provisioning_rejects_building_from_another_campus(self):
+        campus = type(self.building.campus).objects.create(
+            university=self.building.campus.university, name="Fictional South",
+            code="D11S", country="LR", timezone="Africa/Monrovia",
+        )
+        same_name = self.building.name
+        destination = type(self.building).objects.create(
+            campus=campus, name=same_name, code=self.building.code, building_number=self.building.building_number,
+            student_population=self.building.student_population, gender_policy=self.building.gender_policy,
+            max_floors=self.building.max_floors, default_bed_configuration=self.building.default_bed_configuration,
+        )
+        form = self.client.get(self.url).context["form"]
+        self.assertIn(campus, form.fields["campus"].queryset)
+        self.assertContains(self.client.post(self.url, self.provisioning_data(building=destination.pk)),
+                            "Select a building on the chosen campus.")
+        self.assertFalse(Staff.objects.filter(staff_id="NEWSTF001").exists())
+        response = self.client.post(self.url, self.provisioning_data(
+            campus=campus.pk, building=destination.pk,
+        ))
+        self.assertTemplateUsed(response, "profiles/provisioning/receipt.html")
+        self.assertEqual(Staff.objects.get(staff_id="NEWSTF001").building, destination)
 
     def test_admin_receives_complete_staff_provisioning_form(self):
 
@@ -194,6 +217,7 @@ class StaffProvisioningViewTests(OnboardingJourneyMixin, TestCase):
                 "gender",
                 "date_of_birth",
                 "email",
+                "campus",
                 "building",
                 "role",
             },

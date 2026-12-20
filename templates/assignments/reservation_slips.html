@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load i18n static workspace_tags %}
+{% block title %}{% translate "Accommodation Reservation Slip" %}{% endblock %}
+{% block layout_css %}<link rel="stylesheet" href="{% static 'css/reservation_slip.css' %}">{% endblock %}
+{% block body %}
+<main id="main-content" class="reservation-print mx-auto p-3">
+    <div class="d-print-none mb-3">
+        <p class="mb-1">{% translate "Use your browser’s Print command to print on A4 or save as PDF." %}</p>
+        {% if rows|length == 1 %}<a href="{% url 'assignments:assignment-detail' rows.0.pk %}">{% translate "Back to assignment" %}</a>{% endif %}
+    </div>
+    {% for row in rows %}
+    {% with campus=row.bed.room.floor.building.campus %}
+    <article class="reservation-sheet border rounded p-3 p-sm-4" aria-labelledby="slip-{{ row.pk }}">
+        <header class="border-bottom pb-3 mb-3">
+            <p class="fw-semibold mb-1">{{ campus.university.name }}</p>
+            <h1 class="h3" id="slip-{{ row.pk }}">{% translate "Accommodation Reservation Slip" %}</h1>
+            <p class="mb-0 text-break">{% translate "Reservation reference" %} {{ row.pk }}</p>
+        </header>
+        <div class="bg-body-tertiary rounded p-3 mb-3">
+            <p class="fs-5 fw-semibold mb-1">{% translate "Room" %} {{ row.bed.room.full_code }} · {% translate "Bed" %} {{ row.bed.code }}</p>
+            <p class="mb-0">{{ campus.name }} · {{ row.bed.room.floor.building.name }} · {% translate "Floor" %} {{ row.bed.room.floor.floor_number }}</p>
+        </div>
+        <dl class="row g-3 mb-3">
+            {% translate "Student" as label %}{% include "includes/detail_field.html" with label=label value=row.student.full_name only %}
+            {% translate "Student ID" as label %}{% include "includes/detail_field.html" with label=label value=row.student.student_id only %}
+            {% translate "Planned arrival" as label %}{% include "includes/detail_field.html" with label=label value=row.expected_check_in only %}
+            {% translate "Check-in deadline" as label %}{% include "includes/detail_field.html" with label=label value=row.check_in_deadline only %}
+            {% translate "Last eligible check-in day" as label %}{% include "includes/detail_field.html" with label=label value=row.last_arrival only %}
+            {% translate "Campus timezone" as label %}{% include "includes/detail_field.html" with label=label value=campus.timezone|timezone_offset only %}
+        </dl>
+        <p class="fw-semibold mb-1">{% translate "Status" %} · {{ row.get_status_display }}{% if row.status == "RESERVED" and row.window_closed %} · {% translate "Check-in window closed" %}{% endif %}</p>
+        {% if row.status == "RESERVED" and not row.window_closed %}
+            {% if row.transfer_request_id %}
+                <p>{% translate "Contact accommodation staff to arrange transfer completion. Keep using your current accommodation until the move is confirmed." %}</p>
+            {% else %}
+                <p>{% translate "Report to reception in the assigned building on your planned arrival date. Bring your university identification and this reference. Contact reception in advance if your arrival plans change." %}</p>
+            {% endif %}
+        {% elif row.status == "CHECKED_IN" %}
+            <p>{% translate "This assignment records a current occupied stay." %}</p>
+        {% else %}
+            <p>{% translate "This record is retained for reference. Contact accommodation staff for your current housing options." %}</p>
+        {% endif %}
+        <p class="small mb-1">{% translate "Reception verifies current reservation and eligibility in CampusDorm before confirming arrival." %}</p>
+        {% format_campus_arrival generated campus as generated_at %}
+        <p class="small mb-0">{% translate "Generated" %} {{ generated_at }}</p>
+    </article>
+    {% endwith %}
+    {% endfor %}
+</main>
+{% endblock %}

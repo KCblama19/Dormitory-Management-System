@@ -1,5 +1,6 @@
 
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
@@ -187,6 +188,7 @@ class AllocationRequest(TimeStampModel):
         default=0,
     )
 
+
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -316,6 +318,11 @@ class AllocationRequest(TimeStampModel):
             ),
         ]
 
+
+    @property
+    def last_check_in_date(self):
+        if self.check_in_deadline is not None:
+            return self.check_in_deadline + timedelta(days=self.grace_period_days)
 
     def __str__(self):
         return (

@@ -3,7 +3,7 @@ from django.db.models import DateField, Exists, ExpressionWrapper, F, Func, Oute
 from django.db.models.functions import Cast, Coalesce, Now
 
 from apps.accommodations.models import Bed, Building, Floor
-from apps.assignments.models import Assignment, AssignmentExtension, CheckoutRequest, TransferRequest
+from apps.assignments.models import Assignment, AssignmentExtension, CheckoutRequest, TransferBatch, TransferConsent, TransferRequest
 from apps.assignments.services.commitment_queries import (
     active_housing_assignments,
     exclude_committed_beds,
@@ -13,22 +13,31 @@ from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.core.policies.transfer_policy import TransferPolicy
 
 
-def operational_bed_positions(beds):
-    """Filter physically available beds to usable hierarchy and configured positions."""
-    return beds.filter(
+def operational_bed_conditions():
+    return Q(
         status=Bed.Status.AVAILABLE,
         room__floor__status=Floor.FloorStatus.ACTIVE,
         room__floor__is_restricted=False,
         room__floor__building__is_active=True,
         room__floor__building__campus__is_active=True,
         room__floor__building__campus__university__is_active=True,
-    ).alias(
+        position__lte=F("configured_capacity"),
+    )
+
+
+def with_configured_bed_capacity(beds):
+    return beds.alias(
         configured_capacity=Coalesce(
             "room__bed_configuration_override__bed_count",
             "room__floor__bed_configuration_override__bed_count",
             "room__floor__building__default_bed_configuration__bed_count",
         ),
-    ).filter(position__lte=F("configured_capacity"))
+    )
+
+
+def operational_bed_positions(beds):
+    """Filter physically available beds to usable hierarchy and configured positions."""
+    return with_configured_bed_capacity(beds).filter(operational_bed_conditions())
 
 
 def transfer_destination_beds(actor, source, day=None):
@@ -88,13 +97,17 @@ def transfer_destination_beds(actor, source, day=None):
     )
 
 
-def assignments_visible_to(actor):
-    """Return the Assignments this actor may find through the web views."""
-    assignments = Assignment.objects.select_related(
+def assignments_with_hierarchy():
+    return Assignment.objects.select_related(
         "student",
         "bed__room__floor__building__campus__university",
         "allocation_member__allocation_request",
     )
+
+
+def assignments_visible_to(actor):
+    """Return the Assignments this actor may find through the web views."""
+    assignments = assignments_with_hierarchy()
 
     if AssignmentPolicy.is_global_admin(actor):
         return assignments
@@ -136,15 +149,19 @@ def visible_source_transfers(transfers, actor):
     )
 
 
-def filter_assignment_work(assignments, item, actor):
+def assignment_deadlines(assignments):
     campus_date = Cast(
         Func(F("bed__room__floor__building__campus__timezone"), Now(), function="timezone"),
         DateField(),
     )
-    assignments = assignments.alias(
+    return assignments.alias(
         campus_date=campus_date,
         last_day=ExpressionWrapper(F("check_in_deadline") + F("grace_period_days"), DateField()),
     )
+
+
+def filter_assignment_work(assignments, item, actor):
+    assignments = assignment_deadlines(assignments)
     reserved = Q(status=Assignment.Status.RESERVED)
     ordinary = reserved & Q(transfer_request__isnull=True)
     checked_in = Q(status=Assignment.Status.CHECKED_IN)
@@ -172,3 +189,26 @@ def filter_assignment_work(assignments, item, actor):
         assignment_id=OuterRef("pk"), status=CheckoutRequest.Status.PENDING,
     )
     return assignments.filter(checked_in, Exists(pending), ~Exists(open_transfers))
+
+
+def student_transfer_batches(actor):
+    invitations = TransferConsent.objects.filter(batch_id=OuterRef("pk"), source__student__user=actor)
+    return TransferBatch.objects.filter(roommate_group__isnull=False).filter(Exists(invitations)).select_related("roommate_group")
+
+
+def transfer_batches_visible_to(actor):
+    transfers = TransferRequest.objects.filter(batch_id=OuterRef("pk"))
+    batches = TransferBatch.objects.filter(
+        Q(status__in=[TransferBatch.Status.PENDING, TransferBatch.Status.APPROVED, TransferBatch.Status.REJECTED])
+        | Q(Exists(transfers), status=TransferBatch.Status.CONSENT_CLOSED),
+    )
+    if TransferPolicy.is_global_admin(actor):
+        return batches
+    if not TransferPolicy.can_start_bulk_transfer(actor):
+        return batches.none()
+    building = TransferPolicy.managed_building(actor)
+    outside = transfers.exclude(
+        source_assignment__bed__room__floor__building=building,
+        destination_bed__room__floor__building=building,
+    )
+    return batches.filter(Exists(transfers), ~Exists(outside))

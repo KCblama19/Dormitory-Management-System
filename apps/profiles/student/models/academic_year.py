@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from apps.core.abstract_models.timestamp_models import TimeStampModel
@@ -30,6 +31,7 @@ class AcademicYear(TimeStampModel):
         verbose_name = _("Academic Year")
         verbose_name_plural = _("Academic Years")
         constraints = [
+            models.UniqueConstraint(Lower("name"), name="profiles_academic_year_name_ci"),
             models.UniqueConstraint(
                 fields=["is_current"],
                 condition=models.Q(is_current=True),

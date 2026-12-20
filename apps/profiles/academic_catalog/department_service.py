@@ -7,6 +7,7 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -14,6 +15,7 @@ from apps.core.exceptions import (
     ValidationError,
 )
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.department import Department
 
 
@@ -24,7 +26,7 @@ class DepartmentService:
     def _require_permission(actor) -> None:
         """Enforce catalog authorization for every service operation."""
 
-        if not AcademicPolicy.can_manage_academic_catalog(actor):
+        if not AcademicPolicy.can_manage_academic_catalog(current_actor(actor, lock=True)):
             raise PermissionDenied(
                 "You do not have permission to manage departments."
             )
@@ -86,7 +88,9 @@ class DepartmentService:
             is_active=True,
         )
 
-        return DepartmentService._save(department)
+        department = DepartmentService._save(department)
+        record("academic.catalog_created", department, actor=actor)
+        return department
 
     # ---------------------------------------------------------
     # UPDATE
@@ -110,7 +114,9 @@ class DepartmentService:
         department.code = code.strip()
         department.name = name.strip()
 
-        return DepartmentService._save(department)
+        department = DepartmentService._save(department)
+        record("academic.catalog_updated", department, actor=actor)
+        return department
 
     # ---------------------------------------------------------
     # STATUS OPERATIONS
@@ -141,6 +147,8 @@ class DepartmentService:
             department.save(
                 update_fields=["is_active", "updated_at"],
             )
+            record("academic.catalog_status", department, actor=actor,
+                   previous={"is_active": not is_active}, new={"is_active": is_active})
 
         return department
 
@@ -190,6 +198,7 @@ class DepartmentService:
             raise ConflictError(blocked_reason)
 
         try:
+            record("academic.catalog_deleted", department, actor=actor)
             department.delete()
 
         except (ProtectedError, RestrictedError) as exc:

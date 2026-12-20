@@ -1,6 +1,7 @@
 
 """Plan and execute academic record additions for existing students."""
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from datetime import timezone as datetime_timezone
@@ -79,7 +80,7 @@ class AcademicUpdatePlan:
     row_number: int
     identifier: str
     student_pk: int
-    academic_year_pk: int
+    academic_year_pk: int | None
 
     enrollment_action: str
     campus_action: str
@@ -91,6 +92,7 @@ class AcademicUpdatePlan:
 
     source_values: dict = field(repr=False)
     expected_state: dict = field(repr=False)
+    reference_config: dict = field(default_factory=dict, repr=False)
 
     @property
     def has_changes(self) -> bool:
@@ -182,7 +184,7 @@ def _placement_snapshot(placement):
     )
 
 
-def _clean_academic_row(row: ImportRow) -> dict:
+def _clean_academic_row(row: ImportRow, *, reference_config=None) -> dict:
     """Validate explicit academic inputs without writing records."""
     if row.error:
         raise ValidationError({
@@ -254,6 +256,7 @@ def _clean_academic_row(row: ImportRow) -> dict:
             number=row.number,
             values=values,
         ),
+        reference_config=reference_config,
     )
 
     if resolved.error:
@@ -592,7 +595,7 @@ def _plan_campus(student, data):
 
 
 @sensitive_variables()
-def _build_academic_plan(row, student, account, *, profile_changes=None):
+def _build_academic_plan(row, student, account, *, profile_changes=None, reference_config=None):
     """
     Prepare both academic operations and their reviewed state.
 
@@ -607,7 +610,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
         row.values,
     )
 
-    data = _clean_academic_row(row)
+    data = _clean_academic_row(row, reference_config=reference_config)
 
     year = data["academic_year"]
     program = data["program_code"]
@@ -665,7 +668,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
             student,
             account,
         ),
-        "building": _snapshot(building, ("pk", "campus_id", "is_active", "student_population", "gender_policy", "updated_at")),
+        "building": _snapshot(building, ("pk", "name", "code", "campus_id", "is_active", "student_population", "gender_policy", "updated_at")),
         "academic_year": _academic_year_snapshot(year),
         "program": _snapshot(
             program,
@@ -695,7 +698,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
         "university": (
             _snapshot(
                 campus.university,
-                ("pk", "code", "is_active"),
+                ("pk", "code", "name", "is_active", "updated_at"),
             )
             if campus is not None
             else None
@@ -714,7 +717,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
         row_number=row.number,
         identifier=identifier,
         student_pk=student.pk,
-        academic_year_pk=year.pk,
+        academic_year_pk=year.pk if year is not None else None,
         enrollment_action=enrollment_action,
         campus_action=campus_action,
         progression_source_pk=(
@@ -724,6 +727,7 @@ def _build_academic_plan(row, student, account, *, profile_changes=None):
         campus_values=campus_values,
         source_values=dict(row.values),
         expected_state=state,
+        reference_config=deepcopy(reference_config) if reference_config else {},
     )
 
     return plan, data, source
@@ -734,6 +738,7 @@ def plan_academic_update(
     *,
     actor,
     row: ImportRow,
+    reference_config: dict | None = None,
 ) -> AcademicUpdatePlan:
     """Prepare an existing student's academic additions."""
     _require_admin(actor)
@@ -752,6 +757,7 @@ def plan_academic_update(
         row,
         student,
         student.user,
+        reference_config=reference_config,
     )
 
     return plan
@@ -766,7 +772,8 @@ def _lock_academic_references(data, source):
     """
     year = data["academic_year"]
 
-    years = {year.pk: year}
+    active_year_pk = year.pk if year is not None else None
+    years = {year.pk: year} if year is not None else {}
 
     if source is not None:
         source_year = source.academic_year
@@ -775,7 +782,7 @@ def _lock_academic_references(data, source):
     for pk in sorted(years):
         AcademicYearService.lock_for_reference(
             years[pk],
-            require_active=(pk == year.pk),
+            require_active=(pk == active_year_pk),
         )
 
     program = data["program_code"]
@@ -864,6 +871,7 @@ def apply_academic_update(
             row,
             student,
             account,
+            reference_config=plan.reference_config,
         )
 
         if preliminary != plan:
@@ -883,6 +891,7 @@ def apply_academic_update(
             row,
             student,
             account,
+            reference_config=plan.reference_config,
         )
 
     except (

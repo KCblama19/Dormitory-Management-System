@@ -1,0 +1,7 @@
+<template data-booking-decision-result>
+    {% if form.check_in_deadline %}
+        {% include "bookings/includes/inline_decision.html" with action=request.path approval=True %}
+    {% else %}
+        {% include "bookings/includes/inline_decision.html" with action=request.path %}
+    {% endif %}
+</template>

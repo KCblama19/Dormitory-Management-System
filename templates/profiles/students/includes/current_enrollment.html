@@ -1,203 +1,72 @@
-
-<section
-    class="dms-panel h-100"
-    id="academic-information"
-    aria-labelledby="academic-information-heading"
->
-
-    <div class="dms-panel-header">
-
-        <div>
-
-            <h2
-                class="dms-panel-title"
-                id="academic-information-heading"
-            >
-                <i
-                    class="bi bi-mortarboard me-2"
-                    aria-hidden="true"
-                ></i>
-
-                Current enrollment
-            </h2>
-
-            <p class="dms-panel-description">
-                Effective primary academic enrollment.
-            </p>
-
-        </div>
-
-
+<section class="dms-panel h-100" id="academic-information" aria-labelledby="academic-information-heading">
+    <div class="dms-panel-header flex-wrap gap-2">
+        <h2 class="dms-panel-title" id="academic-information-heading">Academic information</h2>
         {% if can_create_enrollment %}
-
-            <a
-                href="{% url 'profiles:student-enrollment-create' student.pk %}"
-                class="btn btn-sm btn-outline-primary flex-shrink-0"
-            >
-
-                <i
-                    class="bi bi-plus-lg me-1"
-                    aria-hidden="true"
-                ></i>
-
-                Add enrollment
-
-            </a>
-
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'profiles:student-academic-reference' student.pk %}" class="btn btn-sm btn-outline-primary">Edit academic information</a>
+                <a href="{% url 'profiles:student-enrollment-create' student.pk %}" class="btn btn-sm btn-outline-primary">Add enrollment</a>
+            </div>
         {% endif %}
-
     </div>
-
-
     <div class="dms-panel-body p-3 p-lg-4">
-
-        {% if current_enrollment %}
-
-            {% with program=current_enrollment.program %}
-
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-
-                    <div>
-
-                        <p class="small text-muted mb-1">
-                            Primary academic program
-                        </p>
-
-                        <h3 class="fs-5 fw-semibold text-break mb-1">
-                            {{ program.name }}
-                        </h3>
-
-                        <p class="small text-muted mb-0">
-                            {{ program.code }}
-                        </p>
-
-                    </div>
-
-                    <div class="d-flex align-items-center flex-wrap gap-2">
-
-                        <div>
-                            {% include "profiles/students/includes/enrollment_status.html" with enrollment=current_enrollment only %}
-
-                            <span class="dms-table-secondary mt-1">
-                                Primary enrollment
-                            </span>
+        {% with source=current_enrollment|default:academic_reference %}
+            {% if current_enrollment %}
+                <p class="small text-muted">Formal enrollment</p>
+            {% elif source.program or source.year_of_study or source.expected_graduation_date or academic_reference.admission_cohort %}
+                <p class="small text-muted">Basic academic information</p>
+            {% else %}
+                {% include "includes/empty_state.html" with title="No academic information recorded" icon="bi-mortarboard" only %}
+            {% endif %}
+            <dl class="row g-3 mb-0">
+                {% with program=source.program %}
+                    {% if program %}
+                        <div class="col-12 col-sm-6">
+                            <dt class="small text-muted fw-normal mb-1">Program</dt>
+                            <dd class="fw-medium text-break mb-0">
+                                {{ program.name }} <span class="small text-muted">({{ program.code }})</span>
+                            </dd>
                         </div>
-
-                        {% url "profiles:enrollment-detail" current_enrollment.pk as detail_url %}
-                        {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label="View current enrollment" only %}
-
-                    </div>
-
-                </div>
-
-
-                <!-- Academic catalog relationships -->
-
-                <dl class="row g-3 mb-0">
-
-                    {% include "includes/detail_field.html" with label="Program type" value=program.get_program_type_display only %}
-
-                    {% include "includes/detail_field.html" with label="Instruction language" value=program.get_instruction_language_display only %}
-
-
-                    {% if program.degree_id %}
-
+                    {% endif %}
+                    {% if program.degree %}
                         {% include "includes/detail_field.html" with label="Degree" value=program.degree.name only %}
-
                         {% include "includes/detail_field.html" with label="Academic level" value=program.degree.get_academic_level_display only %}
-
-                    {% elif program.program_type == "LANGUAGE" %}
-
-                        {% include "includes/detail_field.html" with label="Degree" value="Not applicable" only %}
-
-                        {% include "includes/detail_field.html" with label="Academic level" value="Not applicable" only %}
-
-                    {% else %}
-
-                        {% include "includes/detail_field.html" with label="Degree" value="Not assigned" only %}
-
-                        {% include "includes/detail_field.html" with label="Academic level" value="Not specified" only %}
-
+                        {% include "includes/detail_field.html" with label="Standard degree duration (years)" value=program.degree.duration_years only %}
                     {% endif %}
-
-
-                    {% if program.major_id %}
-
+                    {% if program.major %}
                         {% include "includes/detail_field.html" with label="Major" value=program.major.name only %}
-
                         {% include "includes/detail_field.html" with label="Department" value=program.major.department.name only %}
-
-                    {% elif program.program_type == "LANGUAGE" %}
-
-                        {% include "includes/detail_field.html" with label="Major" value="Not applicable" only %}
-
-                        {% include "includes/detail_field.html" with label="Department" value="Not applicable" only %}
-
-                    {% else %}
-
-                        {% include "includes/detail_field.html" with label="Major" value="Not assigned" only %}
-
-                        {% include "includes/detail_field.html" with label="Department" value="Not assigned" only %}
-
                     {% endif %}
-
-                </dl>
-
-
-                <hr class="my-4">
-
-
-                <!-- Enrollment timeline -->
-
-                <dl class="row g-3 mb-0">
-
-                    {% include "includes/detail_field.html" with label="Academic year" value=current_enrollment.academic_year.name only %}
-
-
-                    {% if current_enrollment.year_of_study %}
-
-                        {% include "includes/detail_field.html" with label="Year of study" value=current_enrollment.year_of_study only %}
-
-                    {% elif program.program_type == "LANGUAGE" %}
-
-                        {% include "includes/detail_field.html" with label="Year of study" value="Not applicable" only %}
-
-                    {% else %}
-
-                        {% include "includes/detail_field.html" with label="Year of study" value="Not specified" only %}
-
-                    {% endif %}
-
-
-                    {% include "includes/detail_field.html" with label="Enrollment start date" value=current_enrollment.start_date|date:"j F Y" only %}
-
-                    {% include "includes/detail_field.html" with label="Expected graduation date" value=current_enrollment.expected_graduation_date|date:"j F Y"|default:"Not specified" only %}
-
-                </dl>
-
-
-                {% if not program.is_active %}
-
-                    <div class="alert alert-warning mt-4 mb-0">
-
-                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-
-                        This program has been deactivated for new
-                        enrollments. The existing enrollment remains
-                        part of the student's academic record.
-
-                    </div>
-
+                {% endwith %}
+                {% if academic_reference.admission_cohort %}
+                    {% include "includes/detail_field.html" with label="Admission cohort" value=academic_reference.admission_cohort.name only %}
                 {% endif %}
-
-            {% endwith %}
-
-        {% else %}
-
-        {% include "includes/empty_state.html" with title="No current primary enrollment" description="The student does not have an effective primary enrollment. Previous academic records may still exist below." icon="bi-mortarboard" only %}
-
+                {% if source.year_of_study %}
+                    {% include "includes/detail_field.html" with label="Year of study" value=source.year_of_study only %}
+                {% endif %}
+                {% if source.expected_graduation_date %}
+                    {% include "includes/detail_field.html" with label="Expected graduation date" value=source.expected_graduation_date|date:"j F Y" only %}
+                {% endif %}
+            </dl>
+        {% endwith %}
+        {% if current_enrollment %}
+            <details class="dms-disclosure mt-3">
+                <summary>Current enrollment details</summary>
+                <dl class="row g-3 my-2">
+                    {% include "includes/detail_field.html" with label="Program type" value=current_enrollment.program.get_program_type_display only %}
+                    {% include "includes/detail_field.html" with label="Instruction language" value=current_enrollment.program.get_instruction_language_display only %}
+                    {% include "includes/detail_field.html" with label="Program enrollment cohort" value=current_enrollment.academic_year.name only %}
+                    {% include "includes/detail_field.html" with label="Enrollment start date" value=current_enrollment.start_date|date:"j F Y" only %}
+                    {% if current_enrollment.program.program_type == "LANGUAGE" %}
+                        {% include "includes/detail_field.html" with label="Year of study" value="Not applicable" only %}
+                    {% endif %}
+                </dl>
+                {% include "profiles/students/includes/enrollment_status.html" with enrollment=current_enrollment only %}
+                {% url "profiles:enrollment-detail" current_enrollment.pk as detail_url %}
+                {% include "includes/record_action.html" with action_url=detail_url icon="bi-eye" label="View current enrollment" only %}
+                {% if not current_enrollment.program.is_active %}
+                    <p class="small text-muted mt-2">This program has been deactivated for new enrollments.</p>
+                {% endif %}
+            </details>
         {% endif %}
-
     </div>
-
 </section>

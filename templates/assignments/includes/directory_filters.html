@@ -1,4 +1,4 @@
-<form method="get" class="dms-filter-bar" data-enhanced-select>
+<form method="get" class="dms-filter-bar" data-enhanced-select data-directory-filters aria-label="Filter assignments">
     {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
     {% if request.GET.building and not show_building_filter %}<input type="hidden" name="building" value="{{ request.GET.building }}">{% endif %}
     {% if request.GET.room %}<input type="hidden" name="room" value="{{ request.GET.room }}">{% endif %}
@@ -14,7 +14,7 @@
     {% if work_options and not show_history %}
         <div class="dms-form-field">
             <label for="assignment-work">Lifecycle work</label>
-            <select class="form-select" name="work" id="assignment-work">
+            <select class="form-select" name="work" id="assignment-work" data-filter-scope>
                 <option value="">All lifecycle work</option>
                 {% for key, label in work_options.items %}
                     <option value="{{ key }}"{% if work_item == key %} selected{% endif %}>{{ label }}</option>

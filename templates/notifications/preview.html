@@ -1,0 +1,22 @@
+{% load i18n %}
+<details class="dms-notification-menu">
+    <summary class="dms-icon-button" aria-label="{% blocktranslate with count=notification_preview.unread %}Notifications ({{ count }} unread){% endblocktranslate %}">
+        <i class="bi bi-bell" aria-hidden="true"></i>
+        {% if notification_preview.unread %}
+        <span class="dms-notification-count" aria-hidden="true">{{ notification_preview.unread }}</span>
+        {% endif %}
+    </summary>
+    <div class="dms-notification-preview">
+        <h2>{% translate "Notifications" %}</h2>
+        <ul class="list-unstyled mb-0">
+            {% for item in notification_preview.recent %}
+            <li class="dms-notification-row{% if not item.read_at %} dms-notification-unread{% endif %}">
+                <div>{% include "notifications/item.html" %}</div>
+            </li>
+            {% empty %}
+            <li class="dms-notification-row text-body-secondary">{% translate "You have no notifications yet." %}</li>
+            {% endfor %}
+        </ul>
+        <a class="dms-notification-all" href="{% url 'notifications:feed' %}">{% translate "View all notifications" %}</a>
+    </div>
+</details>

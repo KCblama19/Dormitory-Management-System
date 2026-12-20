@@ -99,7 +99,7 @@ def assess_student_creation(
     if campus is None:
         add_error(
             "campus_id",
-            "An academic campus placement is required.",
+            "A campus placement is required.",
         )
 
     elif (

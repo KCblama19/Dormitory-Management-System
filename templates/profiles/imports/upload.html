@@ -1,7 +1,7 @@
 {% extends "profiles/imports/base.html" %}
 
 {% block title %}Upload roster{% endblock %}
-{% block import_title %}Upload {{ draft.configuration.kind }} roster{% endblock %}
+{% block import_title %}Upload {{ kind }} roster{% endblock %}
 {% block import_description %}Use a UTF-8 CSV or Excel workbook with column headings in the first row.{% endblock %}
 
 {% block import_content %}
@@ -9,19 +9,26 @@
         <h2 class="dms-panel-title mb-2">Roster templates</h2>
         <p class="text-muted">Format institutional IDs as text in your spreadsheet to preserve leading zeros.</p>
         <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-outline-secondary"
-               href="{% url 'profiles:import-template' draft.configuration.kind 'xlsx' %}">
+            <a class="btn btn-primary"
+               href="{% url 'profiles:import-template' kind 'xlsx' %}">
                 <i class="bi bi-download me-1" aria-hidden="true"></i> Excel template
             </a>
             <a class="btn btn-outline-secondary"
-               href="{% url 'profiles:import-template' draft.configuration.kind 'csv' %}">
+               href="{% url 'profiles:import-template' kind 'csv' %}">
                 <i class="bi bi-download me-1" aria-hidden="true"></i> CSV template
             </a>
+            {% if kind == "students" %}
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'profiles:import-template' 'students' 'xlsx' %}?variant=advanced">Advanced Excel</a>
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'profiles:import-template' 'students' 'csv' %}?variant=advanced">Advanced CSV</a>
+            {% endif %}
         </div>
     </section>
-    <form method="post" enctype="multipart/form-data" class="dms-form-shell">
+    <form method="post" enctype="multipart/form-data" class="dms-form-shell" data-prevent-repeat-submit>
         {% csrf_token %}
         <div class="dms-panel dms-form-section p-3 p-md-4 mb-3">
+            {% if not draft %}<p class="text-muted">This import starts with creating new student profiles. You can change the operation and defaults after upload.</p>{% endif %}
             {% include "includes/form_errors.html" with form=form only %}
             {% include "includes/form_field.html" with field=form.roster only %}
         </div>
@@ -29,10 +36,9 @@
             <button type="submit" class="btn btn-primary">
                 Continue <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
             </button>
-            <a class="btn btn-outline-secondary"
-               href="{% url 'profiles:import-configure' draft.configuration.kind %}">
-                Restart configuration
-            </a>
+            {% if draft %}
+                <a class="btn btn-outline-secondary" href="{% url 'profiles:import-draft-options' draft.pk %}">Edit import options</a>
+            {% endif %}
         </div>
     </form>
 {% endblock %}

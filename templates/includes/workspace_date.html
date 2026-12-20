@@ -1,4 +1,5 @@
-<span class="dms-workspace-date" title="{{ workspace_date.source }} · {{ workspace_date.date|date:'D, j M Y' }} · {{ workspace_date.offset }}">
+<span class="dms-workspace-date" data-calendar-today="{{ workspace_date.date|date:'Y-m-d' }}"
+      title="{{ workspace_date.source }} · {{ workspace_date.date|date:'D, j M Y' }} · {{ workspace_date.offset }}">
     <span class="visually-hidden">{{ workspace_date.source }} · {{ workspace_date.date|date:"D, j M Y" }} · </span>
     {{ workspace_date.offset }}
 </span>

@@ -10,12 +10,12 @@ from apps.core.exceptions import NotFoundError
 
 
 class Command(BaseCommand):
-    help = "Mark overdue accommodation reservations and expire them after grace."
+    help = "Process reservation deadlines and scheduled departure reminders."
 
     def handle(self, *args, **options):
         # A campus can already be on the next calendar day. Include that
         # date here and let each service apply the exact local cutoff.
-        latest_candidate_date = timezone.now().date() + timedelta(days=1)
+        latest_candidate_date = timezone.now().date() + timedelta(days=3)
 
         candidates = (
             Assignment.objects.filter(
@@ -50,6 +50,16 @@ class Command(BaseCommand):
                 overdue_count += 1
             elif result == "expired":
                 expired_count += 1
+
+        departures = Assignment.objects.filter(
+            status=Assignment.Status.CHECKED_IN,
+            expected_check_out__lte=latest_candidate_date,
+        ).order_by("pk").values_list("pk", flat=True)
+        for assignment_id in departures.iterator(chunk_size=500):
+            try:
+                AssignmentService.process_departure_reminder(assignment_id=assignment_id)
+            except NotFoundError:
+                continue
 
         self.stdout.write(
             self.style.SUCCESS(

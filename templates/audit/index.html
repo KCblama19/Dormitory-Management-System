@@ -1,0 +1,77 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n static %}
+{% block title %}{% translate "Audit logs" %}{% endblock %}
+{% block workspace_breadcrumbs %}{% translate "Audit logs" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
+{% block extra_js %}<script src="{% static 'js/audit-detail.js' %}" defer></script>{% endblock %}
+{% block content %}
+<header class="mb-3">
+    <p class="small text-body-secondary mb-1">{% translate "Monitoring" %}</p>
+    <h1>{% translate "Audit logs" %}</h1>
+    <p class="text-body-secondary mb-0">{% translate "Review recorded actions and administrative decisions across CampusDorm." %}</p>
+</header>
+<section class="bg-white border rounded" aria-label="{% translate 'Audit log directory' %}">
+    <form method="get" class="border-bottom p-3">
+        <div class="row g-2 align-items-end">
+            {% for field in filters %}
+            <div class="{% if field.name == 'q' %}col-12 col-lg-6{% else %}col-6 col-lg-3{% endif %}">
+                <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.name == "q" %}<p class="small text-body-secondary mb-0">{% translate "Actor, event identifier, resource type or reference" %}</p>{% endif %}
+                {{ field.errors }}
+            </div>
+            {% endfor %}
+            <div class="col-auto">
+                <button class="btn btn-dark btn-sm" type="submit">{% translate "Apply filters" %}</button>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'audit:index' %}">{% translate "Clear" %}</a>
+            </div>
+        </div>
+    </form>
+    {% if rows %}
+    <div class="table-responsive" tabindex="0" role="region" aria-label="{% translate 'Audit records' %}">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col" class="ps-3">{% translate "Action" %}</th>
+                    <th scope="col">{% translate "Resource" %}</th>
+                    <th scope="col">{% translate "Actor" %}</th>
+                    <th scope="col">{% translate "Role" %}</th>
+                    <th scope="col">{% translate "When" %}</th>
+                    <th scope="col" class="pe-3">{% translate "Details" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>
+                    <th scope="row" class="ps-3 fw-medium">{{ row.title }}</th>
+                    <td>{{ row.resource }}</td>
+                    <td>{% include "audit/actor.html" %}</td>
+                    <td>{{ row.role|default:"—" }}</td>
+                    <td class="text-nowrap"><time datetime="{{ row.recorded_at|date:'c' }}">{{ row.recorded_at|date:"Y-m-d H:i T" }}</time></td>
+                    <td class="pe-3">
+                        {% if row.legacy %}{% url 'audit:legacy-detail' row.pk as detail_url %}{% else %}{% url 'audit:detail' row.pk as detail_url %}{% endif %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ detail_url }}{% querystring %}" data-audit-detail aria-label="{% blocktranslate with action=row.title number=row.pk %}View {{ action }} record {{ number }}{% endblocktranslate %}">{% translate "View" %}</a>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "includes/pagination.html" %}
+    {% elif filters.errors %}
+    <p class="m-3">{% translate "Correct the filters to view records." %}</p>
+    {% else %}
+    <p class="m-3 text-body-secondary">{% translate "No audit records match these filters." %}</p>
+    {% endif %}
+</section>
+<div class="modal fade" id="auditDetail" tabindex="-1" aria-labelledby="auditDialogTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="auditDialogTitle">{% translate "Audit record" %}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+            </div>
+            <div class="modal-body"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,6 +1,9 @@
 """Process reviewed import rows using transaction-bound ownership."""
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
+from apps.core.audit.services import record
+from apps.notifications.services import Audience, publish
+
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -30,6 +33,7 @@ from apps.profiles.bulk_import.updates import (
     _require_admin,
 )
 from apps.profiles.models import AcademicYear, Program, Staff, Student
+from apps.profiles.student.services.academic_reference_service import update_academic_reference
 from apps.university.models import University
 
 
@@ -49,15 +53,16 @@ def _lock_references(reviewed):
     readiness = reviewed["readiness_state"]
     academic = reviewed["academic_plan"]
     state = academic["expected_state"] if academic else {}
+    targets = (reviewed.get("academic_reference_plan") or {}).get("targets", {})
     profile = reviewed["profile_plan"]
     gender_change = profile["changes"].get("gender_id") if profile else None
 
     references = (
         (AcademicYear, (values.get("academic_year"), state.get("academic_year"),
-                        state.get("source_year"), readiness.get("academic_year"))),
+                        state.get("source_year"), readiness.get("academic_year"), targets.get("admission_cohort"))),
         (Program, (values.get("program_code"), state.get("program"))),
         (University, (create.get("university"), state.get("university"),
-                      readiness.get("university"))),
+                      readiness.get("university"), reviewed.get("reference_context"))),
         (Campus, (create.get("campus"), state.get("campus"), readiness.get("campus"))),
         (Building, (values.get("building_id"), state.get("building"), readiness.get("building"))),
         (Gender, (values.get("gender_id"), readiness.get("gender"), gender_change)),
@@ -72,6 +77,8 @@ def _lock_references(reviewed):
                 ProgramService.lock_for_enrollment(Program(pk=pk))
         else:
             lock_rows(model, pks, mode="exclusive" if model is Building else "shared")
+        if model is Program and targets.get("reference_program"):
+            lock_rows(Program, [targets["reference_program"]["pk"]], mode="shared")
 
 
 @sensitive_variables()
@@ -97,6 +104,7 @@ def _execute_row(actor, batch, row):
         "kind": kind,
         "rows": [source],
         "defaults": batch.batch_defaults,
+        "reference_config": batch.reference_config,
         "purpose": batch.onboarding_purpose,
         "expected_check_in": batch.expected_check_in,
     }
@@ -133,6 +141,7 @@ def _execute_row(actor, batch, row):
             academic_source = ImportRow(row.row_number, current.academic_plan.source_values)
             academic, data, progression = _build_academic_plan(
                 academic_source, profile, account, profile_changes=current.profile_plan.changes,
+                reference_config=batch.reference_config,
             )
             if academic != current.academic_plan:
                 raise ConflictError("Academic data changed after preview.")
@@ -149,6 +158,11 @@ def _execute_row(actor, batch, row):
             if changes:
                 apply_changes(actor, profile, changes)
         status = ImportBatchRow.Status.UPDATED
+
+    if current.academic_reference_plan and current.academic_reference_plan["changes"]:
+        update_academic_reference(
+            actor=actor, student=profile, values=current.academic_reference_plan["changes"],
+        )
 
     if kind == "students" and batch.onboarding_purpose == ImportBatch.OnboardingPurpose.ACCOMMODATION_READY:
         student = _get_profile(kind, current.identifier)
@@ -172,12 +186,22 @@ def process_next_row(batch_id, actor):
     batch = ImportBatchService._lock_owned_batch(actor=fresh_actor, batch_id=batch_id)
     if batch.status not in ACTIVE_BATCHES:
         return False
+    legacy_review = (
+        batch.kind == ImportBatch.Kind.STUDENTS
+        and (
+            batch.reviewed_configuration == configuration_digest(batch, student_contract=2)
+            or (
+                not batch.reference_config
+                and batch.reviewed_configuration == configuration_digest(batch, legacy=True)
+            )
+        )
+    )
     if (
         batch.confirmed_by_id != fresh_actor.pk
         or not batch.confirmed_at
         or batch.confirmed_revision != batch.preview_revision
         or batch.schema_version != 1
-        or batch.reviewed_configuration != configuration_digest(batch)
+        or (not legacy_review and batch.reviewed_configuration != configuration_digest(batch))
         or (batch.invalid_rows and not batch.partial_approved)
     ):
         raise RuntimeError("Import confirmation is inconsistent. Review the batch before retrying.")
@@ -202,10 +226,20 @@ def process_next_row(batch_id, actor):
         )
         batch.completed_at = timezone.now()
         batch.save()
+        record("import.completed", batch, actor=None, context={
+            "initiator_id": batch.confirmed_by_id,
+            "count": batch.valid_rows + batch.invalid_rows,
+            "error_count": batch.invalid_rows + batch.failed_rows,
+        })
+        if batch.kind == ImportBatch.Kind.STUDENTS:
+            publish("import_errors" if batch.status == ImportBatch.Status.COMPLETED_WITH_ERRORS else "import_completed",
+                    target=batch.pk, recipients=[batch.created_by_id], audience=Audience.ADMIN)
         return False
 
     try:
         with transaction.atomic():
+            if legacy_review:
+                raise ConflictError("Create a new preview for this student import.")
             row.status, profile = _execute_row(fresh_actor, batch, row)
     except PermissionDenied:
         raise

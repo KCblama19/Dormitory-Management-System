@@ -18,7 +18,8 @@ from apps.accommodations.services.campus_service import CampusService
 from apps.bookings.models.booking_models import (
     BookingHold, BookingParticipant, BookingPeriod, BookingRequest,
 )
-from apps.core.exceptions import ConflictError, DomainError
+from apps.core.models.audit import AuditRecord
+from apps.core.exceptions import ConflictError, DomainError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.profiles.staff.models.staff_models import Staff
 from apps.profiles.student.models.student_models import Student
@@ -46,6 +47,167 @@ def make_hierarchy():
 
 
 class HierarchyTests(TestCase):
+    def test_contextual_detail_scoped_inventory_metrics_and_empty_workspace(self):
+        self.client.force_login(self.admin)
+        campus = self.building.campus
+        other_university = University.objects.create(name="Other University", code="OTHER")
+        other = Campus.objects.create(university=other_university, name=campus.name, code="EMPTY", country="CN")
+        self.other_building.campus = other
+        self.other_building.save(update_fields=["campus"])
+        self.room.beds.filter(position=2).update(status=Bed.Status.RETIRED)
+        for kind, record, expected in (
+            ("campus", campus, [1, 1, 1, 1]),
+            ("building", self.building, [1, 1, 1]),
+            ("floor", self.floor, [1, 1]),
+            ("room", self.room, [1, 0, 1, "0%"]),
+        ):
+            with self.subTest(kind=kind):
+                response = self.client.get(accommodation_url(f"{kind}-detail", record), {"section": "unsupported"})
+                self.assertContains(response, 'id="record-glance"')
+                self.assertEqual(response.context["detail"]["section"], "inventory")
+                self.assertEqual([value for _, value, _ in response.context["detail"]["metrics"]][:len(expected)], expected)
+                self.assertEqual(response.context["children"]["page"].paginator.count, 2 if kind == "room" else 1)
+        positions = self.client.get(accommodation_url("floor-detail", self.floor), {"section": "positions"})
+        self.assertEqual(positions.context["children"]["page"].paginator.count, 2)
+        self.assertTrue(positions.context["children"]["directory"].endswith(f"?floor={self.floor.pk}"))
+        self.assertContains(positions, "Retired")
+        self.assertContains(positions, self.room.full_code)
+        self.other_building.campus = campus
+        self.other_building.save(update_fields=["campus"])
+        response = self.client.get(accommodation_url("campus-detail", other))
+        self.assertContains(response, "No buildings yet")
+        self.assertContains(response, f'{accommodation_url("building-create")}?campus={other.pk}')
+        response = self.client.get(accommodation_url("bed-detail", self.bed))
+        self.assertContains(response, 'id="record-glance"')
+        self.assertNotContains(response, "dms-contextual-metrics")
+        self.assertIn("X-Record-Drawer", response.headers["Vary"])
+
+    def test_contextual_room_inheritance_condition_and_zero_denominator(self):
+        self.client.force_login(self.admin)
+        config = BedConfiguration.objects.create(name="Floor triple", bed_count=3)
+        self.floor.bed_configuration_override = config
+        self.floor.is_restricted = True
+        self.floor.restriction_note = "Residence staff"
+        self.floor.status = Floor.FloorStatus.MAINTENANCE
+        self.floor.save()
+        self.room.beds.update(status=Bed.Status.RETIRED)
+        url = accommodation_url("room-detail", self.room)
+        response = self.client.get(url, {"section": "settings"})
+        metrics = {name: value for name, value, _ in response.context["detail"]["metrics"]}
+        self.assertEqual(metrics, {"Physical beds": 0, "Occupied beds": 0, "Uncommitted beds": 0, "Occupancy rate": "—"})
+        self.assertContains(response, "Floor triple")
+        self.assertContains(response, "Floor override")
+        self.assertContains(response, "Residence staff")
+        self.assertContains(response, "Maintenance")
+        self.assertNotContains(response, ">Active<")
+        response = self.client.get(accommodation_url("floor-detail", self.floor))
+        self.assertContains(response, "Restricted")
+        self.assertIsNone(response.context["children"].get("create"))
+        self.floor.status = Floor.FloorStatus.INACTIVE
+        self.floor.save(update_fields=["status"])
+        self.assertContains(self.client.get(accommodation_url("floor-detail", self.floor)), "Inactive")
+
+    def test_contextual_related_scope_and_room_commitment_states(self):
+        from apps.assignments.models import AllocationRequest, AllocationRequestMember, Assignment
+
+        campus = self.building.campus
+        other = Campus.objects.create(university=campus.university, name="Other Campus", code="OTHER", country="CN")
+        self.other_building.campus = other
+        self.other_building.name = self.building.name
+        self.other_building.save(update_fields=["campus", "name"])
+        local_request, foreign_request = (
+            AllocationRequest.objects.create(building=building, request_type=AllocationRequest.RequestType.INDIVIDUAL,
+                                             allocation_strategy=AllocationRequest.AllocationStrategy.MANUAL)
+            for building in (self.building, self.other_building)
+        )
+        gender, _ = Gender.objects.get_or_create(code="M", defaults={"name": "Male"})
+        now = timezone.now()
+        for index, (bed, state, request) in enumerate((
+            (self.bed, Assignment.Status.CHECKED_IN, local_request),
+            (self.room.beds.get(position=2), Assignment.Status.RESERVED, local_request),
+            (self.other_room.beds.get(position=1), Assignment.Status.RESERVED, foreign_request),
+            (self.bed, Assignment.Status.CHECKED_OUT, local_request),
+        )):
+            student = Student.objects.create(
+                student_id=f"D96-{index}", first_name=f"Resident{index}", last_name="Fixture",
+                user=User.objects.create_student(date_of_birth=date(2000, 1, 1)), gender=gender, nationality="CN",
+            )
+            member = AllocationRequestMember.objects.create(allocation_request=request, student=student)
+            Assignment.objects.create(
+                student=student, bed=bed, allocation_member=member, status=state,
+                expected_check_in=now.date(), check_in_deadline=now.date(),
+                actual_check_in=now - timedelta(days=1) if state != Assignment.Status.RESERVED else None,
+                actual_check_out=now if state == Assignment.Status.CHECKED_OUT else None,
+            )
+        self.client.force_login(self.admin)
+        campus_url = accommodation_url("campus-detail", campus)
+        allocations = self.client.get(campus_url, {"section": "allocations"})
+        self.assertEqual(list(allocations.context["children"]["page"]), [local_request])
+        assignments = self.client.get(campus_url, {"section": "assignments"})
+        self.assertEqual(assignments.context["children"]["page"].paginator.count, 2)
+        self.assertNotContains(assignments, "Resident2")
+        room_url = accommodation_url("room-detail", self.room)
+        response = self.client.get(room_url)
+        self.assertContains(response, "50%")
+        self.assertContains(response, "Occupied")
+        self.assertContains(response, "Reserved")
+        self.assertNotContains(response, "Resident0")
+        self.assertNotContains(response, "Resident1")
+        history = self.client.get(room_url, {"section": "history", "view": "table"})
+        self.assertContains(history, "Resident3")
+        self.assertNotContains(history, "Resident0")
+        inventory_link = history.context["detail"]["sections"][0][-1]
+        self.assertEqual(inventory_link, room_url)
+
+        self.client.force_login(self.make_staff("D96-SCOPED"))
+        self.assertEqual(self.client.get(campus_url, {"section": "allocations"}).status_code, 403)
+        self.assertEqual(self.client.get(accommodation_url("room-detail", self.other_room),
+                                         {"section": "assignments"}).status_code, 404)
+        response = self.client.get(room_url)
+        self.assertNotContains(response, "Resident0")
+        self.assertNotContains(response, accommodation_url("room-set-bed-configuration", self.room))
+
+    def test_contextual_floor_table_annotations_have_bounded_queries(self):
+        self.client.force_login(self.admin)
+        url = accommodation_url("building-detail", self.building)
+        with CaptureQueriesContext(connection) as small:
+            response = self.client.get(url)
+        self.assertEqual(response.context["children"]["page"][0].physical_bed_count, 2)
+        for number in (2, 3, 4):
+            floor = Floor.objects.create(building=self.building, floor_number=number, max_rooms_per_floor=2)
+            RoomService.create_room(actor=self.admin, floor=floor)
+        with CaptureQueriesContext(connection) as larger:
+            response = self.client.get(url)
+        self.assertEqual(len(small), len(larger))
+        self.assertEqual([floor.room_count for floor in response.context["children"]["page"]], [1, 1, 1, 1])
+
+
+
+    def test_campus_grace_default_requires_global_admin_and_accepts_zero(self):
+        campus = self.building.campus
+        other = Campus.objects.create(
+            university=campus.university, name="Second setting campus", code="SECOND",
+            country=campus.country, city="Test City", timezone=campus.timezone,
+            default_check_in_grace_period_days=2,
+        )
+        self.assertEqual(campus.default_check_in_grace_period_days, 0)
+        staff = User.objects.create_staff(date_of_birth=date(1990, 1, 1))
+        values = dict(
+            campus=campus, name=campus.name, code=campus.code,
+            address="Fictional campus road", city="Test City", country=campus.country,
+        )
+        with self.assertRaises(PermissionDenied):
+            CampusService.update_campus(actor=staff, default_check_in_grace_period_days=4, **values)
+        for invalid in (-1, 1.5, True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                CampusService.update_campus(actor=self.admin, default_check_in_grace_period_days=invalid, **values)
+        for days in (4, 0):
+            CampusService.update_campus(actor=self.admin, default_check_in_grace_period_days=days, **values)
+            campus.refresh_from_db()
+            self.assertEqual(campus.default_check_in_grace_period_days, days)
+        other.refresh_from_db()
+        self.assertEqual(other.default_check_in_grace_period_days, 2)
+
     @classmethod
     def setUpTestData(cls):
         cls.admin = User.objects.create_superuser(email="phase7-admin@example.test", password="TestFixturesOnly123!")
@@ -76,6 +238,29 @@ class HierarchyTests(TestCase):
         )
         return user
 
+    def test_bed_directory_hierarchy_choices_and_results_stay_in_scope(self):
+        self.client.force_login(self.admin)
+        bed_list = accommodation_url("bed-list")
+        response = self.client.get(bed_list, {
+            "building": self.building.pk, "floor": self.floor.pk, "room": self.room.pk,
+        })
+        self.assertEqual(list(response.context["page_obj"]), list(self.room.beds.order_by("position")))
+        self.assertQuerySetEqual(response.context["filters"].fields["floor"].queryset, [self.floor])
+        self.assertQuerySetEqual(response.context["filters"].fields["room"].queryset, [self.room])
+
+        response = self.client.get(bed_list, {"building": self.building.pk, "floor": self.other_floor.pk})
+        self.assertIn("floor", response.context["filters"].errors)
+        self.assertFalse(response.context["page_obj"])
+
+        self.client.force_login(self.make_staff("D2-SCOPED"))
+        response = self.client.get(bed_list, {"building": self.other_building.pk})
+        self.assertNotIn("building", response.context["filters"].fields)
+        self.assertQuerySetEqual(response.context["filters"].fields["floor"].queryset, [self.floor])
+        self.assertEqual(list(response.context["page_obj"]), list(self.room.beds.order_by("position")))
+        response = self.client.get(bed_list, {"room": self.other_room.pk})
+        self.assertIn("room", response.context["filters"].errors)
+        self.assertFalse(response.context["page_obj"])
+
     def post_and_follow(self, name, values, record=None, *, namespace="accommodation"):
         url = reverse(f"{namespace}:{name}", args=[record.pk] if record else None)
         response = self.client.post(url, values)
@@ -94,6 +279,8 @@ class HierarchyTests(TestCase):
             "province": "Shanxi", "country": "CN", "timezone": "Asia/Shanghai",
         })
         campus = university.campuses.get()
+        campus_detail = self.client.get(accommodation_url("campus-detail", campus))
+        self.assertContains(campus_detail, reverse("accommodation:building-create", query={"campus": campus.pk}))
         self.assertContains(self.client.get(accommodation_url("campus-list"), {
             "university": university.pk, "status": "active", "q": "Garden",
         }), campus.name)
@@ -109,6 +296,9 @@ class HierarchyTests(TestCase):
             "default_bed_configuration": configuration.pk,
         })
         building = campus.buildings.get()
+        building_detail = self.client.get(accommodation_url("building-detail", building))
+        self.assertContains(building_detail, "Add another building")
+        self.assertContains(building_detail, accommodation_url("building-setup", building))
         self.post_and_follow("floor-create", {"building": building.pk, "max_rooms_per_floor": 2})
         floor = building.floors.get()
         response = self.client.get(accommodation_url("room-create"), {"floor": floor.pk})
@@ -116,7 +306,9 @@ class HierarchyTests(TestCase):
         self.post_and_follow("room-create", {"floor": floor.pk})
         room = floor.rooms.get()
         self.assertEqual(list(room.beds.values_list("position", flat=True)), [1, 2, 3])
-        self.assertContains(self.client.get(accommodation_url("room-detail", room)), "Booking hold")
+        room_response = self.client.get(accommodation_url("room-detail", room))
+        self.assertContains(room_response, "Commitment")
+        self.assertContains(room_response, "Uncommitted")
         self.assertContains(self.client.get(accommodation_url("bed-detail", room.beds.first())), "Position")
 
     def test_scope_and_forged_write(self):
@@ -282,6 +474,10 @@ class HierarchyTests(TestCase):
         held = inventory.context["children"]["page"][0].inventory_beds[1]
         self.assertTrue(held.held)
         self.assertEqual(held.state_label, "Held")
+        room_response = self.client.get(accommodation_url("room-detail", self.room))
+        self.assertContains(room_response, "Booking hold")
+        self.assertEqual(dict((label, value) for label, value, _ in room_response.context["detail"]["metrics"])["Uncommitted beds"], 1)
+        self.assertNotContains(room_response, student.full_name)
         self.assertNotContains(inventory, student.full_name)
         fragment = self.client.get(accommodation_url("bed-detail", bed), HTTP_X_RECORD_DRAWER="bed")
         self.assertContains(fragment, 'data-bed-inspection')
@@ -320,7 +516,7 @@ class HierarchyTests(TestCase):
             response = self.client.get(url)
         self.assertContains(response, accommodation_url("bed-detail", self.bed))
         self.assertNotContains(response, self.other_room.full_code)
-        self.assertContains(response, "Inventory view, not a physical floor plan.")
+        self.assertContains(response, "Schematic room layout ordered by room position.")
 
         Floor.objects.filter(pk=self.floor.pk).update(max_rooms_per_floor=28)
         for _ in range(25):
@@ -333,6 +529,44 @@ class HierarchyTests(TestCase):
         table = self.client.get(url, {"view": "table", "page": 2})
         self.assertContains(table, "Physical beds")
         self.assertNotContains(table, 'class="dms-inventory-room"')
+
+    def test_floor_map_and_table_apply_the_same_scoped_bed_filters(self):
+        foreign_bed = self.other_room.beds.first()
+        self.room.beds.filter(position=2).update(status=Bed.Status.MAINTENANCE)
+        second_floor = Floor.objects.create(building=self.building, floor_number=3, max_rooms_per_floor=2)
+        self.client.force_login(self.make_staff("D3-STAFF"))
+        url = accommodation_url("floor-detail", self.floor)
+        for view in ("grid", "table"):
+            with self.subTest(view=view), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url, {
+                    "view": view, "room": self.room.pk, "condition": Bed.Status.MAINTENANCE,
+                })
+                data = response.context["children"]
+                room = data["page"][0]
+                self.assertEqual([(bed.position, bed.state_label) for bed in room.inventory_beds], [(2, "Unavailable")])
+                self.assertEqual((room.physical_bed_count, room.uncommitted_bed_count), (2, 1))
+                self.assertNotContains(response, accommodation_url("bed-detail", foreign_bed))
+                self.assertIn(
+                    f"{accommodation_url('floor-detail', second_floor)}?view={view}&condition={Bed.Status.MAINTENANCE}",
+                    [link for _, link in data["floor_links"]],
+                )
+            writes = ("INSERT", "UPDATE", "DELETE")
+            self.assertFalse(any(query["sql"].lstrip().upper().startswith(writes) for query in queries))
+        response = self.client.get(url, {"room": self.other_room.pk, "view": "table"})
+        self.assertIn("room", response.context["children"]["filters"].errors)
+        self.assertFalse(response.context["children"]["page"])
+        self.assertEqual(self.client.get(accommodation_url("floor-detail", self.other_floor)).status_code, 404)
+
+        directory = self.client.get(accommodation_url("bed-list"), {
+            "room": self.room.pk, "q": "2", "status": Bed.Status.MAINTENANCE,
+        })
+        for key, view in (("inventory_url", "grid"), ("inventory_table_url", "table")):
+            with self.subTest(view=view):
+                inventory = self.client.get(directory.context[key]).context["children"]
+                self.assertEqual(inventory["view"], view)
+                room = inventory["page"][0]
+                self.assertEqual(room.pk, self.room.pk)
+                self.assertEqual([bed.position for bed in room.inventory_beds], [2])
 
     def test_location_filters_disambiguate_duplicate_buildings_and_preserve_ids(self):
         self.client.force_login(self.admin)
@@ -422,6 +656,40 @@ class HierarchyTests(TestCase):
         self.client.force_login(self.make_staff("V5STAFF"))
         self.assertContains(self.client.get(parent), "Room and bed overview")
         self.assertEqual(self.client.get(endpoint + "?" + query, HTTP_X_WORKSPACE_DIALOG="1").status_code, 403)
+
+    def test_generate_rooms_dialog_keeps_floor_context_and_validates_batch(self):
+        manager = self.make_staff("GENMANAGER", role=Staff.Role.BUILDING_MANAGER)
+        self.client.force_login(manager)
+        origin = accommodation_url("floor-detail", self.floor) + "?view=table&match=room"
+        endpoint = accommodation_url("room-generate")
+        trigger = f'{endpoint}?floor={self.floor.pk}'
+        floor_page = self.client.get(origin)
+        self.assertContains(floor_page, f'href="{trigger}" class="btn btn-outline-secondary" data-workspace-dialog')
+        self.assertContains(floor_page, "js/building-setup.js")
+
+        dialog_url = endpoint + "?" + urlencode({"floor": self.floor.pk, "dialog_origin": origin})
+        fragment = self.client.get(dialog_url, HTTP_X_WORKSPACE_DIALOG="1")
+        self.assertContains(fragment, 'name="workspace-dialog-count"')
+        self.assertContains(fragment, 'id="generation-summary"')
+        self.assertContains(fragment, "Confirm room generation")
+
+        payload = {"workspace-dialog-floor": self.floor.pk, "workspace-dialog-count": 3}
+        invalid = self.client.post(dialog_url, payload)
+        self.assertContains(invalid, "data-workspace-record-form", status_code=422)
+        self.assertTrue(invalid.context["workspace_form_dialog"])
+        self.assertEqual(self.floor.rooms.count(), 1)
+
+        self.assertRedirects(
+            self.client.post(dialog_url, {**payload, "workspace-dialog-count": 2}),
+            origin,
+        )
+        self.assertEqual(self.floor.rooms.count(), 3)
+        self.assertEqual(Bed.objects.for_floor(self.floor).count(), 6)
+        self.assertContains(self.client.get(trigger), 'name="count"')
+
+        self.client.force_login(self.make_staff("GENSTAFF"))
+        self.assertNotContains(self.client.get(origin), "Generate rooms")
+        self.assertEqual(self.client.get(dialog_url, HTTP_X_WORKSPACE_DIALOG="1").status_code, 403)
 
     def test_invalid_parent_count_and_position_leave_inventory_unchanged(self):
         self.client.force_login(self.admin)
@@ -567,6 +835,9 @@ class ConcurrentRoomGenerationTests(TransactionTestCase):
             results = [submission.result(timeout=20) for submission in submissions]
 
         self.assertCountEqual(results, [(3, 3, 6), "stale"])
+        audit = AuditRecord.objects.get(event="inventory.building_generated", reference=str(building.pk))
+        self.assertEqual(audit.actor_reference, str(actor.pk))
+        self.assertEqual(audit.context["details"], {"floor_count": 3, "room_count": 3, "bed_count": 6})
         self.assertEqual(list(building.floors.order_by("floor_number").values_list("floor_number", flat=True)), [1, 2, 3, 4])
         self.assertEqual(Bed.objects.for_building(building).count(), 6)
 

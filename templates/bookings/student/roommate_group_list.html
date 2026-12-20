@@ -19,6 +19,7 @@
         </div>
 
         <div class="dms-page-actions">
+            <a href="{% url 'assignments:student-group-transfer-list' %}" class="btn btn-outline-primary">Group transfers</a>
             <a href="{{ create_url }}" class="btn btn-primary">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
                 Add roommate group
@@ -59,6 +60,7 @@
                                 <td>
                                     <div class="d-flex flex-wrap gap-2">
                                         <a href="{{ edit_url }}" class="btn btn-sm btn-outline-secondary" aria-label="Edit {{ group.name }}">Edit</a>
+                                        <a href="{% url 'assignments:student-group-transfer-new' group.pk %}" class="btn btn-sm btn-outline-secondary">Request a move</a>
                                         {% if not group.has_live_booking %}
                                             <a class="btn btn-sm btn-outline-primary" href="{% url 'bookings:student_group_booking_create' %}?group_id={{ group.pk }}">Book with roommates</a>
                                         {% else %}

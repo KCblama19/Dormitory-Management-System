@@ -134,11 +134,10 @@ class StudentImportRowForm(IdentityRowForm):
             self.add_error("building_id", "The authorized building must belong to the selected campus.")
         academic_year = data.get("academic_year")
 
-        if (program or campus) and not academic_year:
+        if program and not academic_year:
             self.add_error(
                 "academic_year",
-                "Academic year is required when setting "
-                "an enrollment or campus.",
+                "Academic year is required when setting an enrollment.",
             )
 
         if program and not data.get("enrollment_start_date"):
@@ -295,11 +294,10 @@ class StudentAcademicImportRowForm(forms.Form):
                 "to import.",
             )
 
-        if (program or campus) and not academic_year:
+        if program and not academic_year:
             self.add_error(
                 "academic_year",
-                "Academic year is required when creating "
-                "an enrollment or campus placement.",
+                "Academic year is required when creating an enrollment.",
             )
 
         if program and not data.get("enrollment_start_date"):

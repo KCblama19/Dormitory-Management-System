@@ -23,7 +23,7 @@
 {% elif action_url %}
 
     <a
-        href="{{ action_url }}"
+        href="{{ action_url }}"{% if drawer == "bed" %} data-record-drawer="bed"{% endif %}
         {% if workspace_dialog %}data-workspace-dialog aria-haspopup="dialog"{% endif %}
         class="btn btn-sm dms-record-action {{ button_class|default:'btn-outline-secondary' }}"
         aria-label="{{ label }}"

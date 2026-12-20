@@ -14,6 +14,7 @@ from django.core.exceptions import (
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
+from apps.core.audit.services import record
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -35,6 +36,7 @@ from apps.profiles.bulk_import.payloads import (
     encode_source_values,
     restore_import_row,
 )
+from apps.profiles.bulk_import.references import ReferenceResolutionError, validate_reference_config
 from apps.profiles.bulk_import.schema import (
     allowed_columns,
     normalize_kind,
@@ -117,7 +119,7 @@ def _history_identifier(value) -> str:
 
 
 
-def configuration_digest(batch):
+def configuration_digest(batch, *, legacy=False, student_contract=3):
     configuration = {
         "schema": batch.schema_version,
         "kind": batch.kind,
@@ -127,6 +129,10 @@ def configuration_digest(batch):
         "defaults": batch.batch_defaults,
         "mapping": batch.column_mapping,
     }
+    if batch.kind == ImportBatch.Kind.STUDENTS and not legacy:
+        # Older student reviews must be previewed again under this contract.
+        configuration["student_reference_contract"] = student_contract
+        configuration["reference_config"] = batch.reference_config
     return sha256(canonical_plan_json(configuration).encode()).hexdigest()
 
 
@@ -155,6 +161,7 @@ class ImportBatchService:
             ImportBatch.OnboardingPurpose.IDENTITY_ONLY
         ),
         expected_check_in: date | None = None,
+        reference_config: dict | None = None,
     ) -> ImportBatch:
         """
         Persist a parsed and mapped source as an import draft.
@@ -214,6 +221,12 @@ class ImportBatchService:
             defaults=defaults,
         )
 
+        reference_config = {} if reference_config is None else reference_config
+        try:
+            validate_reference_config(kind, reference_config)
+        except ReferenceResolutionError as exc:
+            raise ValidationError(str(exc)) from exc
+
         cls._validate_source(source)
 
         if not isinstance(mapping, dict):
@@ -258,6 +271,7 @@ class ImportBatchService:
             source_size_bytes=source.size_bytes,
             column_mapping=normalized_mapping,
             batch_defaults=normalized_defaults,
+            reference_config=reference_config,
             total_rows=len(mapped_rows),
             expires_at=_preview_expiry(now),
         )
@@ -509,6 +523,7 @@ class ImportBatchService:
                     rows=source_rows,
                     defaults=batch.batch_defaults,
                     purpose=batch.onboarding_purpose,
+                    reference_config=batch.reference_config,
                     expected_check_in=batch.expected_check_in,
                 )
 
@@ -759,6 +774,7 @@ class ImportBatchService:
         batch.partial_approved = bool(invalid)
         batch.status = ImportBatch.Status.QUEUED
         batch.save()
+        record("import.confirmed", batch, actor=actor, context={"count": valid, "error_count": invalid})
         return batch
 
     @classmethod

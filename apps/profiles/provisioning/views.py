@@ -87,8 +87,8 @@ def render_credential_receipt(
     response["Content-Security-Policy"] = (
         "default-src 'none'; "
         "script-src 'self'; "
-        "style-src 'self' https://cdn.jsdelivr.net; "
-        "font-src 'self' https://cdn.jsdelivr.net; "
+        "style-src 'self'; "
+        "font-src 'self'; "
         "img-src 'self' data:; "
         "base-uri 'none'; "
         "frame-ancestors 'none'; "

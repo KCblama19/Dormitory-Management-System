@@ -1,9 +1,13 @@
 
 """Integration tests for complete institutional identity provisioning."""
 
+import re
 from datetime import date, timedelta
 
-from django.test import TestCase
+from django.conf import settings
+from django.contrib.auth import SESSION_KEY
+from django.test import Client, TestCase
+from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.accommodations.models import (
@@ -136,6 +140,162 @@ class IdentityProvisioningTests(TestCase):
         return IdentityProvisioningService.provision_staff(
             **data,
         )
+
+    def activation_pair(self, *, suffix="906", same_dob=False):
+        student = self.provision_student(student_id=f"STU{suffix}")
+        staff = self.provision_staff(
+            staff_id=f"STF{suffix}",
+            **({"date_of_birth": student.account.date_of_birth} if same_dob else {}),
+        )
+        return student, staff
+
+    def claim_credentials(self, identifier, password):
+        return self.client.post(reverse("accounts:verify-credentials"), {
+            "identifier": identifier,
+            "temp_password": password,
+        })
+
+    def claim_dob(self, account):
+        return self.client.post(reverse("accounts:verify-dob"), {
+            "date_of_birth": account.date_of_birth.isoformat(),
+        })
+
+    def assert_claim_state_unchanged(self, *results):
+        for result in results:
+            account = User.objects.get(pk=result.account.pk)
+            self.assertEqual(account.is_claimed, result.account.is_claimed)
+            self.assertTrue(account.password == result.account.password)
+
+    def assert_rejected_credentials(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(b"Invalid institutional ID or temporary password." in response.content)
+        self.assertNotIn("claim_user_id", self.client.session)
+
+    def test_staff_secret_cannot_start_a_student_claim_even_with_matching_dob(self):
+        for suffix, same_dob in (("906", False), ("907", True)):
+            with self.subTest(same_dob=same_dob):
+                student, staff = self.activation_pair(suffix=suffix, same_dob=same_dob)
+                response = self.claim_credentials(student.profile.student_id, staff.temporary_password)
+                self.assert_rejected_credentials(response)
+                self.assert_claim_state_unchanged(student, staff)
+
+    def test_wrong_dob_and_identifier_switch_do_not_carry_verification(self):
+        student, staff = self.activation_pair()
+        credentials = reverse("accounts:verify-credentials")
+        dob = reverse("accounts:verify-dob")
+        update = reverse("accounts:update-password")
+
+        self.assertRedirects(self.claim_credentials(student.profile.student_id, student.temporary_password), dob)
+        response = self.claim_dob(staff.account)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(b"Date of birth does not match" in response.content)
+        self.assertRedirects(self.client.get(update), credentials)
+        self.assert_claim_state_unchanged(student, staff)
+
+        self.assertRedirects(self.claim_credentials(student.profile.student_id, student.temporary_password), dob)
+        self.assertRedirects(self.claim_dob(student.account), update)
+        self.assertEqual(self.client.get(update).status_code, 200)
+        self.assertEqual(self.client.get(update).status_code, 200)
+        self.assertEqual(self.client.get(credentials).status_code, 200)
+        self.assertRedirects(self.claim_credentials(staff.profile.staff_id, staff.temporary_password), dob)
+        self.assertRedirects(self.client.get(update), credentials)
+        self.assertNotIn("claim_user_id", self.client.session)
+        self.assert_claim_state_unchanged(student, staff)
+
+    def test_proof_cannot_be_used_for_another_account(self):
+        student, staff = self.activation_pair()
+        self.claim_credentials(student.profile.student_id, student.temporary_password)
+        self.claim_dob(student.account)
+        session = self.client.session
+        session["claim_user_id"] = str(staff.account.pk)
+        session.save()
+        response = self.client.post(reverse("accounts:update-password"), {
+            "new_password": "FictionalHousingPermanent-637!",
+            "confirm_password": "FictionalHousingPermanent-637!",
+        })
+        self.assertRedirects(response, reverse("accounts:verify-credentials"))
+        self.assert_claim_state_unchanged(student, staff)
+
+    def test_unavailable_and_ambiguous_identities_fail_closed(self):
+        student, staff = self.activation_pair()
+        identifier = student.profile.student_id
+        original_state = {
+            "is_active": True, "accountStatus": User.AccountStatus.ACTIVE, "is_claimed": False,
+        }
+        for restriction in (
+            {"is_active": False},
+            {"accountStatus": User.AccountStatus.SUSPENDED},
+            {"accountStatus": User.AccountStatus.LOCKED},
+            {"is_claimed": True},
+        ):
+            with self.subTest(restriction=restriction):
+                state = {**original_state, **restriction}
+                User.objects.filter(pk=student.account.pk).update(**state)
+                student.account.refresh_from_db()
+                self.assert_rejected_credentials(self.claim_credentials(identifier, student.temporary_password))
+                self.assert_claim_state_unchanged(student, staff)
+
+        User.objects.filter(pk=student.account.pk).update(**original_state)
+        student.account.refresh_from_db()
+        Staff.objects.filter(pk=staff.profile.pk).update(staff_id=identifier)
+        for attempted_id, secret in (
+            (identifier, student.temporary_password),
+            (identifier, staff.temporary_password),
+            ("UNKNOWN", student.temporary_password),
+        ):
+            self.assert_rejected_credentials(self.claim_credentials(attempted_id, secret))
+        self.assert_claim_state_unchanged(student, staff)
+
+    def assert_empty_password_control(self, response, name, autocomplete):
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        field = re.search(rb'<input\b[^>]*\bname="' + name + rb'"[^>]*>', response.content)
+        self.assertTrue(field is not None, "Password control is missing.")
+        self.assertTrue(b'type="password"' in field[0])
+        self.assertTrue(b'autocomplete="' + autocomplete + b'"' in field[0])
+        self.assertTrue(re.search(rb'\bvalue="[^"]+"', field[0]) is None)
+
+    def test_rendered_auth_responses_and_logout_do_not_disclose_passwords(self):
+        student = self.provision_student()
+        identifier = student.profile.student_id
+        secret = student.temporary_password
+        login = reverse("accounts:login")
+        credentials = reverse("accounts:verify-credentials")
+        update = reverse("accounts:update-password")
+        permanent = "FictionalHousingPermanent-637!"
+
+        for url, field in ((login, b"password"), (credentials, b"temp_password")):
+            self.assert_empty_password_control(self.client.get(url), field, b"current-password")
+        for response, field in (
+            (self.client.post(login, {"identifier": identifier, "password": secret}), b"password"),
+            (self.claim_credentials("UNKNOWN", secret), b"temp_password"),
+        ):
+            self.assert_empty_password_control(response, field, b"current-password")
+            self.assertFalse(secret.encode() in response.content)
+
+        self.claim_credentials(identifier, secret)
+        self.claim_dob(student.account)
+        self.assertFalse(secret in repr(dict(self.client.session)))
+        mismatch = self.client.post(update, {"new_password": permanent, "confirm_password": ""})
+        for response in (self.client.get(update), mismatch):
+            for field in (b"new_password", b"confirm_password"):
+                self.assert_empty_password_control(response, field, b"new-password")
+            self.assertFalse(permanent.encode() in response.content)
+        self.assert_claim_state_unchanged(student)
+
+        response = self.client.post(update, {"new_password": permanent, "confirm_password": permanent})
+        self.assertRedirects(response, login)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.client.post(login, {"identifier": identifier, "password": permanent})
+        self.assertIn(SESSION_KEY, self.client.session)
+        cookie_name = settings.SESSION_COOKIE_NAME
+        replay = Client()
+        replay.cookies[cookie_name] = self.client.cookies[cookie_name].value
+        self.assertRedirects(self.client.post(reverse("accounts:logout")), login)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assert_empty_password_control(self.client.get(login), b"password", b"current-password")
+        dashboard = reverse("accounts:dashboard")
+        self.assertRedirects(replay.get(dashboard), f"{login}?next={dashboard}")
 
     def assert_claimable_account(self, result, account_type):
         account = User.objects.get(pk=result.account.pk)

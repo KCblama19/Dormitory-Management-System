@@ -330,6 +330,7 @@ class StaffDetailView(StaffAccessMixin, DetailView):
 
             context["transfer_form"] = ConfirmedStaffTransferForm(
                 buildings=staff_transfer_destinations(staff),
+                current_campus_id=staff.building.campus_id if staff.building_id else None,
                 initial=expected_state,
                 auto_id="id_staff_transfer_%s",
             )
@@ -534,7 +535,7 @@ class StaffCreateView(ProfileFormDialogMixin, StaffAccessMixin, FormView):
         try:
             result = IdentityProvisioningService.provision_staff(
                 actor=self.request.user,
-                **form.cleaned_data,
+                **{key: value for key, value in form.cleaned_data.items() if key != "campus"},
             )
 
         except PermissionDenied as exc:
@@ -675,14 +676,27 @@ class StaffPlacementView(StaffResponsibilityView):
     """Process a confirmed building placement change."""
 
     form_class = ConfirmedStaffTransferForm
+    template_name = "profiles/staff/placement.html"
+    http_method_names = ["get", "post", "head", "options"]
     action: str = ""
+
+    def get_initial(self):
+        return {
+            **super().get_initial(), "expected_role": self.staff_member.role,
+            "expected_building_id": self.staff_member.building_id,
+        }
+
+    def form_invalid(self, form):
+        if self.request.POST.get("full_page"):
+            return self.render_to_response(self.get_context_data(form=form))
+        return super().form_invalid(form)
 
     def get_form_kwargs(self) -> dict:
         kwargs = super().get_form_kwargs()
 
-        kwargs["buildings"] = staff_transfer_destinations(
-            self.staff_member,
-        )
+        kwargs["buildings"] = staff_transfer_destinations(self.staff_member)
+        building = self.staff_member.building
+        kwargs["current_campus_id"] = building.campus_id if building else None
 
         return kwargs
 

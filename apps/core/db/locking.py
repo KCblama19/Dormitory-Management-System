@@ -114,6 +114,7 @@ def lock_row(
     *,
     mode: LockMode = "exclusive",
     using: str = "default",
+    nowait: bool = False,
 ) -> None:
     """
     Acquire a lock on one database row.
@@ -131,6 +132,8 @@ def lock_row(
 
         using:
             Django database alias.
+        nowait:
+            Fail immediately if the row lock is unavailable.
 
     Raises:
         LockingError:
@@ -161,6 +164,8 @@ def lock_row(
         if mode == "shared"
         else "FOR UPDATE"
     )
+    if nowait:
+        lock_clause += " NOWAIT"
 
     sql = (
         f"SELECT {pk_column} "

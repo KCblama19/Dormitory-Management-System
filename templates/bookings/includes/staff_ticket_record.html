@@ -1,5 +1,4 @@
 {% load housing_labels %}
-{% include "bookings/includes/booking_holds.html" %}
 {% if booking.allocation_request or booking.decision_notes or booking.closure_reason or reservations %}
         <section class="dms-panel dms-form-section" aria-labelledby="booking-review-record">
             <h2 class="h5" id="booking-review-record">Review record</h2>
@@ -25,9 +24,15 @@
                         <li>
                             <a href="{% url 'assignments:assignment-detail' assignment.pk %}">{{ assignment.student.full_name }} · {{ assignment.bed|housing_bed }}</a>
                             <span class="text-muted"> · {{ assignment.get_status_display }}</span>
+                            {% include "assignments/includes/slip_link.html" with assignment=assignment only %}
+                            <div class="small">Check-in deadline {{ assignment.check_in_deadline }}{% if assignment.expected_check_out %} · Expected checkout {{ assignment.expected_check_out }}{% endif %}</div>
                         </li>
                     {% endfor %}
                 </ul>
             {% endif %}
         </section>
     {% endif %}
+<details class="dms-disclosure mb-2">
+    <summary>Hold history</summary>
+    {% include "bookings/includes/booking_holds.html" %}
+</details>

@@ -1,0 +1,18 @@
+[Unit]
+Description=CampusDorm maintenance (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=campusdorm
+Group=campusdorm
+WorkingDirectory=/opt/campusdorm/current
+EnvironmentFile=/etc/campusdorm/environment
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Type=oneshot
+ExecStart=/usr/bin/env DJANGO_ENVIRONMENT=production DJANGO_SETTINGS_MODULE=config.settings /opt/campusdorm/current/.venv/bin/python manage.py run_operational_maintenance %i
+TimeoutStartSec=900

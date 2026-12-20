@@ -121,6 +121,21 @@ search.addEventListener("keydown", event => {
     }
 });
 
+const notifications = document.querySelector(".dms-notification-menu");
+if (notifications) {
+    const toggle = notifications.querySelector("summary");
+    notifications.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && notifications.open) {
+            event.preventDefault();
+            notifications.open = false;
+            toggle.focus();
+        }
+    });
+    document.addEventListener("click", (event) => {
+        if (!notifications.contains(event.target)) notifications.open = false;
+    });
+}
+
 const account = document.querySelector(".dms-account-menu");
 document.addEventListener("click", event => {
     if (!account.contains(event.target)) account.open = false;
@@ -202,21 +217,23 @@ if (dialogHost && window.bootstrap) {
         }
     });
 
-    dialogHost.addEventListener("submit", event => {
-        const form = event.target;
-        if (!form.matches("[data-workspace-record-form]")) return;
-        if (form.dataset.submitting) {
-            event.preventDefault();
-            return;
-        }
-        form.dataset.submitting = "true";
-        form.setAttribute("aria-busy", "true");
-    });
+}
 
-    window.addEventListener("pageshow", () => {
-        const form = dialogHost.querySelector("[data-submitting]");
-        if (!form) return;
+const guardedForms = "[data-workspace-record-form], [data-prevent-repeat-submit]";
+document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.matches(guardedForms) || event.defaultPrevented) return;
+    if (form.dataset.submitting) {
+        event.preventDefault();
+        return;
+    }
+    form.dataset.submitting = "true";
+    form.setAttribute("aria-busy", "true");
+});
+
+window.addEventListener("pageshow", () => {
+    for (const form of document.querySelectorAll(`:is(${guardedForms})[data-submitting]`)) {
         delete form.dataset.submitting;
         form.removeAttribute("aria-busy");
-    });
-}
+    }
+});

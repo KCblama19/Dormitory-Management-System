@@ -1,10 +1,14 @@
+{% load i18n %}
 {% if can_respond_to_invitation %}
-    <a href="{% url 'bookings:student_booking_invitation' booking.pk %}" class="btn btn-primary">Respond to invitation</a>
+    <a href="{% url 'bookings:student_booking_invitation' booking.pk %}" class="btn btn-dark">{% translate "Respond to invitation" %}</a>
 {% endif %}
 {% if can_withdraw %}
-    <a href="{% url 'bookings:student_booking_withdraw' booking.pk %}" class="btn btn-outline-danger">Withdraw booking</a>
+    <a href="{% url 'bookings:student_booking_withdraw' booking.pk %}" class="btn btn-outline-danger">{% translate "Withdraw booking" %}</a>
 {% endif %}
 {% if own_assignment %}
-    <a href="{% url 'assignments:assignment-detail' own_assignment.pk %}" class="btn btn-primary">View my reservation</a>
-    <a href="{% url 'assignments:assignment-list' %}" class="btn btn-outline-secondary">My accommodation</a>
+    {% if own_assignment.status == "RESERVED" %}
+        {% include "assignments/includes/slip_link.html" with assignment=own_assignment only %}
+    {% endif %}
+    <a href="{% url 'assignments:assignment-detail' own_assignment.pk %}" class="btn btn-dark">{% translate "View accommodation record" %}</a>
+    <a href="{% url 'assignments:assignment-list' %}" class="btn btn-outline-secondary">{% translate "My accommodation" %}</a>
 {% endif %}

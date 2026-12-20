@@ -8,6 +8,7 @@ from django.urls import reverse
 from apps.accounts.forms.claim_forms import (
     UpdateUserPasswordForm,
     VerifyUserCredentialsForm,
+    VerifyUserDOBForm,
 )
 from apps.accounts.forms.login_form import LoginForm
 from apps.accounts.views.claim_views import (
@@ -22,6 +23,24 @@ class ClaimPresentationTests(SimpleTestCase):
 
     def setUp(self) -> None:
         self.factory = RequestFactory()
+
+    def test_bound_auth_widgets_keep_passwords_out_of_generated_markup(self):
+        submitted = "FictionalUiCredential-938!"
+        for form_type, fields, autocomplete in (
+            (LoginForm, ("password",), "current-password"),
+            (VerifyUserCredentialsForm, ("temp_password",), "current-password"),
+            (UpdateUserPasswordForm, ("new_password", "confirm_password"), "new-password"),
+        ):
+            form = form_type({name: submitted for name in fields})
+            for name in fields:
+                with self.subTest(form=form_type.__name__, field=name):
+                    html = str(form[name])
+                    self.assertFalse(submitted in html)
+                    self.assertTrue('type="password"' in html)
+                    self.assertTrue(f'autocomplete="{autocomplete}"' in html)
+        for form_type in (LoginForm, VerifyUserCredentialsForm):
+            self.assertIn('autocomplete="username"', str(form_type()["identifier"]))
+        self.assertIn('autocomplete="bday"', str(VerifyUserDOBForm()["date_of_birth"]))
 
     def render_stage(self, view_class, url_name: str) -> str:
         """

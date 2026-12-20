@@ -34,6 +34,7 @@ class CampusForm(StyledFormMixin, forms.ModelForm):
             "address",
             "postal_code",
             "timezone",
+            "default_check_in_grace_period_days",
             "description",
         )
         widgets = {

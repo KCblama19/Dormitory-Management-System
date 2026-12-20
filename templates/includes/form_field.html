@@ -1,8 +1,6 @@
 {% comment %}
-    Render a Django BoundField using its native field group.
-
-    I preserve Django's generated labels, widget attributes,
-    validation errors, help text, and accessibility metadata.
+    Keep Django's fieldsets for grouped controls. Place help below
+    single controls so adjoining controls align in form grids.
 
     This partial expects a visible field. Hidden fields are
     rendered separately by the parent form.
@@ -18,8 +16,15 @@
         </div>
         {{ field.errors }}
         {% if field.help_text %}<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
-    {% else %}
+    {% elif field.use_fieldset %}
         {{ field.as_field_group }}
+    {% else %}
+        {% if field.label %}{{ field.label_tag }}{% endif %}
+        {{ field }}
+        {{ field.errors }}
+        {% if field.help_text %}
+            <div class="helptext"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</div>
+        {% endif %}
     {% endif %}
 
 </div>

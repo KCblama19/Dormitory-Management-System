@@ -1,10 +1,16 @@
+from datetime import timedelta
+from urllib.parse import urlsplit
+
 from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
+from django.core import signing
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Value, When
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils import timezone
 from django.views.generic import DetailView, FormView, ListView
 
 from apps.accommodations.models import Building, Campus
@@ -17,6 +23,7 @@ from apps.assignments.selectors import (
     visible_source_transfers,
 )
 from apps.assignments.lifecycle import (
+    accommodation_entry_actions,
     eligible_for_arrival,
     is_ordinary_reservation,
     local_date,
@@ -47,8 +54,8 @@ from apps.assignments.forms import (
 )
 
 # SERVICES
-from apps.assignments.services.allocation_service import AllocationService
-from apps.assignments.services.assignment_service import AssignmentService, _last_check_in_date
+from apps.assignments.services.allocation_service import AllocationService, _validate_dates, effective_grace_period
+from apps.assignments.services.assignment_service import AssignmentService, _campus_local_date, _last_check_in_date
 
 # DJANGO EXCEPTIONS
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -64,7 +71,7 @@ from apps.core.exceptions import (
 # APPLICATION POLICIES
 from apps.core.policies.allocation_policy import AllocationPolicy
 from apps.core.policies.assignment_policy import AssignmentPolicy
-from apps.core.policies.transfer_policy import TransferPolicy
+from apps.bookings.selectors import student_discovery_scope
 from apps.assignments.views.allocation_choices import AllocationChoicesMixin
 
 
@@ -96,9 +103,13 @@ class AssignmentServiceFormView(FormView):
             )
             if self.success_message:
                 messages.success(self.request, self.success_message)
+            target = assignment_queue_return(self.request) or reverse(
+                "assignments:assignment-detail", args=[assignment_id],
+            )
+            if self.request.headers.get("X-Record-Drawer") == "housing-action":
+                return JsonResponse({"location": target})
             return redirect(
-                "assignments:assignment-detail",
-                assignment_id=assignment_id,
+                target,
             )
 
         return self.run_service(
@@ -108,7 +119,64 @@ class AssignmentServiceFormView(FormView):
             **kwargs,
         )
         
-class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AssignmentServiceFormView):
+class AllocationScheduleReviewView(AssignmentServiceFormView):
+    """Review schedules on the individual, group and manual legacy entry routes."""
+
+    def commit_reviewed_schedule(self, form, operation, *, on_success, building, **data):
+        students = data.get("students")
+        if students is not None and data.get("allow_partial") and len(students) == 1:
+            form.add_error(None, "Partial allocation is available only for groups.")
+            return self.form_invalid(form)
+        campus = building.campus
+        override = data["grace_period_days"]
+        days = effective_grace_period(campus, override)
+        deadline = data["check_in_deadline"]
+        try:
+            _validate_dates(
+                expected_check_in=data["expected_check_in"],
+                expected_check_out=data["expected_check_out"],
+                check_in_deadline=deadline,
+                grace_period_days=days,
+                local_today=_campus_local_date(campus, timezone.now()),
+            )
+        except ValidationError as exc:
+            form.add_error(None, str(exc))
+            return self.form_invalid(form)
+
+        # Re-run all input validation on confirmation. Bind the review to
+        # the exact server-rendered form payload, including manual bed rows.
+        fields = sorted(
+            (name, values) for name, values in self.request.POST.lists()
+            if name not in ("csrfmiddlewaretoken", "schedule_review", "edit_schedule")
+        )
+        snapshot = [str(self.request.user.pk), self.request.path, days, [list(pair) for pair in fields]]
+        salt = "assignments.allocation-schedule"
+        if self.request.POST.get("edit_schedule"):
+            return self.render_to_response(self.get_context_data(form=form))
+        signature = self.request.POST.get("schedule_review")
+        if not signature:
+            return self.render_to_response(self.get_context_data(
+                form=form, schedule_review=signing.dumps(snapshot, salt=salt),
+                review={
+                    "grace_days": days, "uses_campus_default": override is None,
+                    "last_day": deadline + timedelta(days=days),
+                },
+                review_post_fields=fields,
+            ))
+        try:
+            reviewed = signing.loads(signature, salt=salt, max_age=3600)
+        except signing.BadSignature:
+            reviewed = None
+        if reviewed != snapshot:
+            form.add_error(None, "The schedule or campus default changed. Review the allocation again.")
+            return self.form_invalid(form)
+        return self.run_service(
+            operation, form, on_success=on_success, actor=self.request.user,
+            building=building, reviewed_default=days, **data,
+        )
+
+
+class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, AllocationScheduleReviewView):
     """Allocate one student using system-selected beds."""
 
     form_class = AutomaticAllocationForm
@@ -127,11 +195,9 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
             messages.success(self.request, "Reservation created.")
             return redirect("assignments:assignment-detail", assignment_id=assignment.pk)
 
-        return self.run_service(
-            AllocationService.execute_automatic_allocation,
-            form,
+        return self.commit_reviewed_schedule(
+            form, AllocationService.execute_automatic_allocation,
             on_success=show_reservation,
-            actor=self.request.user,
             student=data["student_id"],
             building=data["building_id"],
             expected_check_in=data["expected_check_in"],
@@ -140,6 +206,22 @@ class AutomaticAllocationView(LoginRequiredMixin, AllocationChoicesMixin, Assign
             grace_period_days=data["grace_period_days"],
             notes=data["notes"],
         )
+
+
+def assignment_queue_return(request):
+    """Accept only a local return URL for the assignment directory."""
+    raw = request.GET.get("queue", "")
+    if any(char in raw for char in ("\\", "\r", "\n", "\t")):
+        return ""
+    try:
+        target = urlsplit(raw)
+    except ValueError:
+        return ""
+    if target.path not in {reverse("assignments:assignment-list"), reverse("assignments:reception")} or raw.startswith("//"):
+        return ""
+    if target.scheme or target.netloc or target.fragment:
+        return ""
+    return target.geturl()
 
 
 class AssignmentAccessMixin:
@@ -239,6 +321,7 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
 
         context.update(
             placement_mismatch=placement_mismatch,
+            queue_return=assignment_queue_return(self.request),
             campus=building.campus,
             last_check_in_date=_last_check_in_date(assignment),
             can_view_staff_details=AllocationPolicy.can_view_allocation_requests(actor, building),
@@ -271,9 +354,8 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
             arrival_blocked=is_reserved and not eligible_for_arrival(assignment),
             departure_blocked=is_checked_in and has_open_transfer,
             actions={
-                "check_in": (
-                    ordinary and timely and eligible_for_arrival(assignment)
-                    and AssignmentPolicy.can_check_in(actor, assignment)
+                **accommodation_entry_actions(
+                    actor, assignment, has_open_transfer=has_open_transfer, pending_checkout=pending_checkout,
                 ),
                 "cancel_reservation": (
                     ordinary
@@ -287,23 +369,6 @@ class AssignmentDetailView(LoginRequiredMixin, AssignmentAccessMixin, DetailView
                 "decide_extension": (
                     pending_extension is not None
                     and AssignmentPolicy.can_decide_extension(actor, pending_extension)
-                ),
-                "request_checkout": (
-                    is_checked_in
-                    and pending_checkout is None
-                    and AssignmentPolicy.can_request_checkout(actor, assignment)
-                ),
-                "decide_checkout": (
-                    pending_checkout is not None
-                    and AssignmentPolicy.can_resolve_checkout_request(actor, pending_checkout)
-                ),
-                "request_transfer": (
-                    is_checked_in and not has_open_transfer and eligible_for_arrival(assignment)
-                    and TransferPolicy.can_request_transfer(
-                        actor,
-                        source=assignment,
-                        destination_building=building,
-                    )
                 ),
                 "decide_eligibility": (
                     (is_reserved or is_checked_in)
@@ -344,6 +409,12 @@ class AssignmentActionView(
             )
         return super().get(request, *args, **kwargs)
 
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        if self.request.headers.get("X-Record-Drawer") == "housing-action":
+            response.status_code = 422
+        return response
+
     def check_assignment_permission(self):
         if not self.action_policy(self.request.user, self.assignment):
             raise DjangoPermissionDenied(
@@ -354,6 +425,7 @@ class AssignmentActionView(
         context = super().get_context_data(**kwargs)
         context.update(
             assignment=self.assignment,
+            queue_return=assignment_queue_return(self.request),
             title=self.title,
             description=self.description,
             approval_block=self.approval_block,
@@ -386,7 +458,7 @@ class AssignmentCheckInView(AssignmentActionView):
 
     form_class = AssignmentCheckInForm
     title = "Check in"
-    description = "Record the student’s arrival and change the reserved bed to an occupied stay."
+    description = "Record the student’s physical arrival. The exact reserved bed becomes occupied."
     success_message = "Check-in recorded."
     action_policy = staticmethod(AssignmentPolicy.can_check_in)
     operation = staticmethod(AssignmentService.check_in)
@@ -403,8 +475,14 @@ class AssignmentCheckInView(AssignmentActionView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if local_date(self.assignment) < self.assignment.expected_check_in:
-            context["description"] = "This is an early arrival. Select explicit approval before checking in."
+            context["description"] += " This is an early arrival and also requires explicit approval."
         return context
+
+    def form_valid(self, form):
+        # Confirmation belongs to the physical-arrival form. The service
+        # continues to enforce the existing arrival rules under lock.
+        del form.cleaned_data["arrival_confirmed"]
+        return super().form_valid(form)
 
 
 class ReservationCancellationView(AssignmentActionView):
@@ -633,13 +711,15 @@ class AssignmentListView(LoginRequiredMixin, ListView):
         work_item = self.request.GET.get("work")
         self.work_item = work_item if not self.show_history and work_item in self.work_options else ""
         student_current = self.self_service and not self.show_history
+        active = (Assignment.Status.RESERVED, Assignment.Status.CHECKED_IN)
 
         if not self.show_history:
-            assignments = assignments.filter(
-                status__in=(
-                    Assignment.Status.RESERVED,
-                    Assignment.Status.CHECKED_IN,
-                ),
+            assignments = assignments.filter(status__in=active)
+        elif self.self_service:
+            assignments = assignments.exclude(status__in=active).annotate(
+                completed_transfer=Exists(TransferRequest.objects.filter(
+                    source_assignment_id=OuterRef("pk"), status=TransferRequest.Status.COMPLETED,
+                )),
             )
 
         self.filters = AssignmentFilters(self.request.GET, actor=actor, history=self.show_history)
@@ -704,13 +784,20 @@ class AssignmentListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["show_history"] = self.show_history
+        context["queue_return"] = self.request.get_full_path()
         context["filters"] = self.filters
         context["show_building_filter"] = "building" in self.filters.fields
+        if not context["show_building_filter"]:
+            context["scope_building"] = self.request.GET.get("building")
         context["self_service"] = self.self_service
         context["work_options"] = self.work_options
         context["work_item"] = self.work_item
         context["work_title"] = self.work_options.get(self.work_item)
-        for assignment in context["assignments"]:
+        assignments = list(context["assignments"])
+        if self.self_service and not self.show_history and not assignments:
+            _, _, scope, has_future = student_discovery_scope(self.request.user.student)
+            context["can_discover"] = scope == "current" or has_future
+        for assignment in assignments:
             if assignment.status == Assignment.Status.RESERVED:
                 assignment.last_check_in_date = _last_check_in_date(assignment)
                 today = local_date(assignment)
@@ -721,6 +808,17 @@ class AssignmentListView(LoginRequiredMixin, ListView):
                     is_ordinary_reservation(assignment) and not assignment.awaiting_expiry
                     and not assignment.arrival_blocked
                     and AssignmentPolicy.can_check_in(self.request.user, assignment)
+                )
+            if self.self_service and not self.show_history:
+                assignment.student_actions = accommodation_entry_actions(
+                    self.request.user, assignment,
+                    has_open_transfer=bool(assignment.open_transfers),
+                    pending_checkout=next(iter(assignment.open_checkouts), None),
+                )
+                assignment.can_request_extension = (
+                    is_ordinary_reservation(assignment) and not assignment.awaiting_expiry
+                    and not assignment.open_extensions
+                    and AssignmentPolicy.can_request_extension(self.request.user, assignment)
                 )
             for transfer in getattr(assignment, "open_transfers", ()):
                 transfer.source_assignment = assignment

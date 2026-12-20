@@ -11,8 +11,8 @@
     <header class="dms-page-header">
         <div>
             <h1 class="dms-page-title">{{ heading }}</h1>
-            <p class="dms-page-description">{{ building.name }} · Enter times in {{ campus_timezone|timezone_offset }}.</p>
+            <p class="dms-page-description">{{ building.name }} · Enter campus-local times in {{ campus_timezone }} ({{ campus_timezone|timezone_offset }}).</p>
         </div>
     </header>
-    {% include "bookings/includes/operation_form.html" with back_url=periods_url submit_label="Save booking period" %}
+    {% include "bookings/includes/operation_form.html" with back_url=periods_url submit_label="Save booking period" compact=True %}
 {% endblock %}

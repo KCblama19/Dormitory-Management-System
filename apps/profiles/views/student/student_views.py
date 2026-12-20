@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied as HttpPermissionDenied
@@ -10,12 +12,14 @@ from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
 from django.core.paginator import Paginator
 from django.urls import reverse
+from django.utils import timezone
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 
 from apps.profiles.views.dialogs import ProfileFormDialogMixin
+from apps.profiles.views.student.accommodation import profile_accommodation
 
 from apps.profiles.provisioning.service import IdentityProvisioningService
 
@@ -32,6 +36,8 @@ from apps.profiles.student.forms.student_profile_forms import (
 )
 from apps.accounts.models import User
 from apps.profiles.student.models.student_models import Student
+from apps.profiles.student.forms.academic_reference_forms import AcademicReferenceForm
+from apps.profiles.student.services.academic_reference_service import academic_reference, update_academic_reference
 from apps.profiles.student.services.student_service import StudentService
 
 from apps.profiles.provisioning.views import (
@@ -388,7 +394,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             },
             {
                 "key": "building",
-                "label": "Authorized building",
+                "label": "Designated building",
                 "passed": current_building_placement is not None,
                 "description": "A building placement covers the current date.",
             },
@@ -457,6 +463,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
         context["current_enrollment"] = (
             self.object.current_enrollment
         )
+        context["academic_reference"] = academic_reference(self.object)
 
         context["current_campus_assignment"] = (
             self.object.current_campus_assignment
@@ -464,6 +471,15 @@ class StudentDetailView(StudentObjectMixin, DetailView):
 
         context["current_building_placement"] = (
             self.object.current_building_placement
+        )
+        campus_placement = context["current_campus_assignment"]
+        if campus_placement and not context["current_building_placement"]:
+            today = timezone.localdate(timezone=ZoneInfo(campus_placement.campus.timezone))
+            context["scheduled_designation"] = campus_placement.building_placements.filter(
+                start_date__gt=today, building__campus_id=campus_placement.campus_id,
+            ).select_related("building").order_by("start_date", "pk").first()
+        context["accommodation"] = profile_accommodation(
+            actor, self.object, context["current_building_placement"],
         )
 
         # Use an independent page parameter because the profile
@@ -577,7 +593,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
             ),
             "building": (
                 "#campus-information",
-                "View building placement information",
+                "View building designation",
             ),
         }
         if context["can_manage_student"]:
@@ -598,7 +614,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     "profiles:student-building-placements",
                     args=[self.object.pk],
                 ),
-                "Authorize building",
+                "Review building designation" if context.get("scheduled_designation") else "Designate building",
             )
         if (
             context["can_create_campus_assignment"]
@@ -609,7 +625,7 @@ class StudentDetailView(StudentObjectMixin, DetailView):
                     "profiles:student-campus-assignment-create",
                     args=[self.object.pk],
                 ),
-                "Add campus placement",
+                "Assign campus",
             )
 
         for check in readiness["checks"]:
@@ -1022,6 +1038,45 @@ class StudentAdmissionConfirmationView(
 
         return context
     
+class StudentAcademicReferenceView(StudentAdminMixin, FormView):
+    template_name = "profiles/students/academic_reference_form.html"
+    form_class = AcademicReferenceForm
+
+    @cached_property
+    def student(self):
+        return get_object_or_404(Student, pk=self.kwargs["pk"])
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "student": self.student,
+            "reference": academic_reference(self.student),
+        }
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(student=self.student, **kwargs)
+
+    def form_valid(self, form):
+        try:
+            update_academic_reference(
+                actor=self.request.user, student=self.student, values=form.reference_values(),
+                expected_version=form.cleaned_data["version"],
+            )
+        except PermissionDenied as exc:
+            raise HttpPermissionDenied from exc
+        except NotFoundError as exc:
+            raise Http404 from exc
+        except (ConflictError, ValidationError) as exc:
+            if isinstance(exc.message, dict):
+                for field, errors in exc.message.items():
+                    form.add_error(field if field in form.fields else None, errors)
+            else:
+                form.add_error(None, exc.message)
+            return self.form_invalid(form)
+        messages.success(self.request, "Academic information saved.")
+        return redirect(reverse("profiles:student-detail", args=[self.student.pk]) + "#academic-information")
+
+
 class StudentDeleteView(StudentAdminMixin, View):
     """Process a protected identity deletion from the student profile."""
 

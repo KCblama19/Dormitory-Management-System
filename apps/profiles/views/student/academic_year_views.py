@@ -206,6 +206,8 @@ class AcademicYearDeleteView(AcademicYearStatusView):
                 "This academic year contains academic "
                 "or campus placement history."
             )
+        elif year.student_admission_references.exists():
+            blocked_reason = "This academic year is recorded as a student admission cohort."
 
         return render(
             request,

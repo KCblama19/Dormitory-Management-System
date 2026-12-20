@@ -228,8 +228,19 @@ class CampusAssignmentViewTests(SimpleTestCase):
 
 @override_settings(USE_TZ=True)
 class CampusAssignmentServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(
+            email="campus-assignment-admin@example.test",
+            password="Campus-Assignment-Fixture-983!",
+        )
+        cls.student_actor = User.objects.create_student(
+            email="campus-assignment-student@example.test",
+            password="Campus-Assignment-Fixture-982!",
+            date_of_birth=date(2000, 1, 1),
+        )
+
     def setUp(self) -> None:
-        self.admin = account(User.AccountType.ADMIN)
         self.student = Student(pk=1)
         self.year = AcademicYear(pk=1)
         self.campus = Campus(pk=1)
@@ -444,11 +455,10 @@ class CampusAssignmentServiceTests(TestCase):
         save.assert_called_once_with(self.assignment, ("campus_arrival_date",))
 
     def test_direct_arrival_write_requires_admin(self) -> None:
-        actor = account(User.AccountType.STUDENT)
         with patch.object(CampusAssignmentService, "_lock_assignment") as lock:
             with self.assertRaises(PermissionDenied):
                 CampusAssignmentService.record_arrival(
-                    actor=actor, assignment=self.assignment, campus_arrival_date=self.arrived
+                    actor=self.student_actor, assignment=self.assignment, campus_arrival_date=self.arrived
                 )
         lock.assert_not_called()
 

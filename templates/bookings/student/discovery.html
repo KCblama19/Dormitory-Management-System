@@ -7,21 +7,23 @@
 {% block content %}
     <header class="dms-page-header">
         <div>
-            <p class="booking-eyebrow">Student portal</p>
             <h1 class="dms-page-title">Find accommodation</h1>
             <p class="dms-page-description">{% if is_group %}See buildings with rooms that fit your roommate group on the planned check-in date.{% else %}See buildings with rooms that match your eligibility and planned check-in.{% endif %}</p>
         </div>
         <div class="dms-page-actions">
-            <a class="btn btn-primary" href="{% querystring selection %}"><i class="bi bi-door-open me-1" aria-hidden="true"></i>Start booking</a>
+            <a class="btn btn-outline-secondary" href="{% if is_group %}{% url 'bookings:student_booking_create' %}{% else %}{% url 'bookings:student_group_booking_create' %}{% endif %}{% querystring mode_filters stage='discover' %}">{% if is_group %}Book individually{% else %}Book with roommates{% endif %}</a>
         </div>
     </header>
+    <div class="dms-workflow-layout dms-workspace-workflow">
+        {% include "includes/workflow_progress.html" %}
+        <div class="dms-workflow-stage">
     <form method="get" class="dms-panel dms-form-section mb-3">
-        <input type="hidden" name="stage" value="discover">
         <div class="booking-filter">
             {% for field in discovery %}
                 <div data-enhanced-select>{% include "includes/form_field.html" with field=field only %}</div>
             {% endfor %}
-            <button class="btn btn-primary" type="submit">Find buildings</button>
+            <button class="btn btn-primary" type="submit" name="stage" value="select">Find rooms</button>
+            <button class="btn btn-outline-secondary" type="submit" name="stage" value="discover">Browse buildings</button>
         </div>
         <p class="text-muted mt-2 mb-0">Campus eligibility follows your placement on the planned check-in date.</p>
     </form>
@@ -50,4 +52,6 @@
     {% else %}
         {% include "includes/empty_state.html" with title="Start with your check-in date" description="Search to see eligible buildings and their available capacity." icon="bi-calendar3" only %}
     {% endif %}
+        </div>
+    </div>
 {% endblock %}

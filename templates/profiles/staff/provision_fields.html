@@ -86,6 +86,7 @@
 
     <div class="dms-form-grid">
 
+        {% include "includes/form_field.html" with field=form.campus only %}
         {% include "includes/form_field.html" with field=form.building only %}
 
         {% include "includes/form_field.html" with field=form.role only %}

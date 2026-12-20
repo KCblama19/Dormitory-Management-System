@@ -1,0 +1,55 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n static %}
+{% block title %}{{ report.title }} · {% translate "Reports" %}{% endblock %}
+{% block layout_css %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
+{% block workspace_breadcrumbs %}{% translate "Reports" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
+{% block content %}
+<header class="mb-3">
+    <h1>{% translate "Reports" %}</h1>
+    <p class="text-body-secondary mb-0">{% translate "Review housing inventory, resident activity and operational outcomes." %}</p>
+</header>
+<nav class="nav nav-tabs flex-wrap mb-3 d-print-none" aria-label="{% translate 'Report categories' %}">
+    {% for label, href, active in navigation %}
+    <a class="nav-link{% if active %} active{% endif %}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</nav>
+<section aria-labelledby="report-title">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <h2 id="report-title" class="h4 mb-1">{{ report.title }}</h2>
+            <p class="small text-body-secondary mb-0">{{ report.description }}</p>
+        </div>
+        {% if valid %}
+        <div class="d-flex gap-2 d-print-none">
+            <a class="btn btn-dark btn-sm" href="{{ csv_url }}"><i class="bi bi-download me-1" aria-hidden="true"></i>{% translate "Export CSV" %}</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ print_url }}"><i class="bi bi-printer me-1" aria-hidden="true"></i>{% translate "Print view" %}</a>
+        </div>
+        {% endif %}
+    </div>
+    {% if summary %}{% include "reports/summary.html" %}{% endif %}
+    <div class="border rounded bg-white">
+        <form class="p-3 border-bottom d-print-none" method="get">
+            <div class="row g-2 align-items-end">
+                {% for field in filters %}
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {{ field.errors }}
+                </div>
+                {% endfor %}
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-dark btn-sm">{% translate "Apply filters" %}</button>
+                    <a class="btn btn-outline-secondary btn-sm" href="{{ clear_url }}">{% translate "Clear" %}</a>
+                </div>
+            </div>
+        </form>
+        {% if valid %}
+        <div class="d-none d-print-block p-3">{% include "reports/scope.html" %}</div>
+        {% include "reports/table.html" %}
+        <div class="d-print-none">{% include "includes/pagination.html" %}</div>
+        {% else %}
+        <p class="p-3 mb-0">{% translate "Correct the filters to view this report." %}</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

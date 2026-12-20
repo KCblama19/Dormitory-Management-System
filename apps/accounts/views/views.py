@@ -9,10 +9,12 @@ from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import FormView, TemplateView
 
 from apps.accounts.dashboard import dashboard_context
 from apps.accounts.forms.login_form import LoginForm
+from config.operational_logging import event
 
 
 class DashBoardView(LoginRequiredMixin, TemplateView):
@@ -32,6 +34,7 @@ class LogInView(FormView):
     success_url = reverse_lazy("accounts:dashboard")
 
     @method_decorator(never_cache)
+    @method_decorator(sensitive_post_parameters())
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             return redirect("accounts:dashboard")
@@ -77,6 +80,10 @@ class LogInView(FormView):
     def get_success_url(self) -> str:
         """Return to the requested page or the default workspace."""
         return self.get_redirect_url() or super().get_success_url()
+
+    def form_invalid(self, form):
+        event("authentication_verification", request=self.request, outcome="rejected")
+        return super().form_invalid(form)
 
     def form_valid(self, form):
         """Establish an authenticated session using the validated user."""

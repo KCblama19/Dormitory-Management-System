@@ -7,6 +7,7 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 from apps.core.exceptions import (
     ConflictError,
@@ -15,6 +16,7 @@ from apps.core.exceptions import (
     ValidationError,
 )
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.degree import Degree
 from apps.profiles.student.models.department import Department
 from apps.profiles.student.models.major import Major
@@ -30,7 +32,7 @@ class ProgramService:
 
     @staticmethod
     def _require_permission(actor) -> None:
-        if not AcademicPolicy.can_manage_academic_catalog(actor):
+        if not AcademicPolicy.can_manage_academic_catalog(current_actor(actor, lock=True)):
             raise PermissionDenied(
                 "You do not have permission to manage programs."
             )
@@ -275,7 +277,9 @@ class ProgramService:
             is_active=True,
         )
 
-        return ProgramService._save(program)
+        program = ProgramService._save(program)
+        record("academic.catalog_created", program, actor=actor)
+        return program
 
     # ---------------------------------------------------------
     # UPDATE
@@ -330,6 +334,8 @@ class ProgramService:
                     "The academic structure of a program with "
                     "enrollment history cannot be changed."
                 )
+            if program.student_academic_references.exists():
+                raise ConflictError("A program referenced by students cannot be restructured.")
 
             ProgramService._require_active_catalog(
                 degree=degrees.get(degree_id),
@@ -346,7 +352,9 @@ class ProgramService:
         program.degree = degrees.get(degree_id)
         program.major = majors.get(major_id)
 
-        return ProgramService._save(program)
+        program = ProgramService._save(program)
+        record("academic.catalog_updated", program, actor=actor)
+        return program
 
     # ---------------------------------------------------------
     # STATUS OPERATIONS
@@ -383,6 +391,8 @@ class ProgramService:
             program.save(
                 update_fields=["is_active", "updated_at"],
             )
+            record("academic.catalog_status", program, actor=actor,
+                   previous={"is_active": not is_active}, new={"is_active": is_active})
 
         return program
 
@@ -439,6 +449,8 @@ class ProgramService:
                 "A program with enrollment history "
                 "cannot be deleted."
             )
+        if program.student_academic_references.exists():
+            return "A program referenced by students cannot be deleted."
 
         return ""
 
@@ -463,6 +475,7 @@ class ProgramService:
             raise ConflictError(blocked_reason)
 
         try:
+            record("academic.catalog_deleted", program, actor=actor)
             program.delete()
 
         except (ProtectedError, RestrictedError) as exc:

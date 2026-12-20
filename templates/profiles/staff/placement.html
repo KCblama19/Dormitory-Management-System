@@ -1,0 +1,28 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+    {% url "profiles:staff-detail" staff_member.pk as profile_url %}
+    <header class="dms-page-header">
+        <h1 class="dms-page-title">{{ title }}</h1>
+        <a href="{{ profile_url }}">{{ staff_member.full_name }} · {{ staff_member.staff_id }}</a>
+    </header>
+    <div class="dms-form-shell">
+        <form method="post" class="dms-panel">
+            {% csrf_token %}
+            <input type="hidden" name="full_page" value="1">
+            {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+            <div class="dms-form-section">
+                {% include "includes/form_errors.html" with form=form only %}
+                <div class="dms-form-grid">
+                    {% for field in form.visible_fields %}
+                        {% include "includes/form_field.html" with field=field only %}
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="dms-form-actions">
+                <a class="btn btn-outline-secondary" href="{{ profile_url }}">Cancel</a>
+                <button class="btn btn-primary" type="submit">{{ title }}</button>
+            </div>
+        </form>
+    </div>
+{% endblock %}

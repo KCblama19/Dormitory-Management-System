@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load i18n static %}
+{% block title %}{{ report.title }} · {% translate "Print view" %}{% endblock %}
+{% block layout_css %}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
+{% block body %}
+<main id="main-content" class="container-fluid p-3 report-print">
+    <a class="d-print-none" href="{{ report_url }}">{% translate "Back to report" %}</a>
+    <h1>{{ report.title }}</h1>
+    <p>{{ report.description }}</p>
+    {% include "reports/scope.html" %}
+    {% if print_limited %}
+    <p>{% blocktranslate %}This report exceeds the {{ print_limit }}-row print limit. Narrow the filters or export the complete results.{% endblocktranslate %}</p>
+    <a class="btn btn-dark" href="{{ csv_url }}">{% translate "Export CSV" %}</a>
+    {% else %}
+    <p class="d-print-none">{% translate "Use your browser’s Print command to print or save as PDF." %}</p>
+    {% if summary %}{% include "reports/summary.html" %}{% endif %}
+    {% include "reports/table.html" %}
+    {% endif %}
+</main>
+{% endblock %}

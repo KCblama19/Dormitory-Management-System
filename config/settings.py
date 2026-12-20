@@ -10,6 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 import os
+import re
+from ipaddress import ip_address
 from pathlib import Path
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -17,11 +19,13 @@ from django.core.exceptions import ImproperlyConfigured
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from the project root.
-load_dotenv(BASE_DIR / ".env")
+ENVIRONMENT = os.getenv("DJANGO_ENVIRONMENT", "development")
+if ENVIRONMENT not in {"development", "production"}:
+    raise ImproperlyConfigured("DJANGO_ENVIRONMENT must be development or production.")
+PRODUCTION = ENVIRONMENT == "production"
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+if not PRODUCTION:
+    load_dotenv(BASE_DIR / ".env")
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
@@ -29,23 +33,38 @@ SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured(
         "DJANGO_SECRET_KEY is not configured. "
-        "Add it to your project's .env file."
+        "Supply it through the environment or the local development .env file."
     )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
+DEBUG = not PRODUCTION and os.getenv("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
 
 ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()
 ]
 AUTH_USER_MODEL = 'accounts.User'
+AUTH_THROTTLE_ENABLED = PRODUCTION
+try:
+    AUTH_THROTTLE_TRUSTED_PROXIES = {
+        ip_address(peer.strip()).compressed
+        for peer in os.getenv("AUTH_THROTTLE_TRUSTED_PROXIES", "").split(",")
+        if peer.strip()
+    }
+except ValueError as exc:
+    raise ImproperlyConfigured("AUTH_THROTTLE_TRUSTED_PROXIES requires exact IP addresses.") from exc
 
 # Maximum lifetime of an unconfirmed profile import payload.
 PROFILE_IMPORT_PREVIEW_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_PREVIEW_TTL_HOURS", "24"))
 PROFILE_IMPORT_DELIVERY_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_DELIVERY_TTL_HOURS", "24"))
 PROFILE_IMPORT_REPORT_TTL_HOURS = int(os.getenv("PROFILE_IMPORT_REPORT_TTL_HOURS", "24"))
 PROFILE_IMPORT_UPLOAD_TTL_MINUTES = int(os.getenv("PROFILE_IMPORT_UPLOAD_TTL_MINUTES", "30"))
+PROFILE_IMPORT_STALL_MINUTES = int(os.getenv("PROFILE_IMPORT_STALL_MINUTES", "15"))
 PROFILE_IMPORT_CREDENTIAL_KEY = os.getenv("PROFILE_IMPORT_CREDENTIAL_KEY")
+if min(
+    PROFILE_IMPORT_PREVIEW_TTL_HOURS, PROFILE_IMPORT_DELIVERY_TTL_HOURS,
+    PROFILE_IMPORT_REPORT_TTL_HOURS, PROFILE_IMPORT_UPLOAD_TTL_MINUTES, PROFILE_IMPORT_STALL_MINUTES,
+) <= 0:
+    raise ImproperlyConfigured("Profile import retention and stall intervals must be positive.")
 
 # Application definition
 
@@ -65,16 +84,19 @@ INSTALLED_APPS = [
     'apps.accommodations',
     'apps.assignments',
     'apps.bookings',
+    'apps.notifications',
     # 'admin_panel'
 ]
 
 MIDDLEWARE = [
+    'config.operational_logging.RequestTelemetryMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'apps.profiles.bulk_import.upload_middleware.ImportUploadMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.throttling.AuthenticationThrottleMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -97,6 +119,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.notifications.selectors.preview',
             ],
         },
     },
@@ -117,13 +140,119 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["DB_NAME"],
-        "USER": os.environ["DB_USER"],
-        "PASSWORD": os.environ["DB_PASSWORD"],
+        "NAME": os.getenv("DB_NAME"),
+        "USER": os.getenv("DB_USER"),
+        "PASSWORD": os.getenv("DB_PASSWORD"),
         "HOST": os.getenv("DB_HOST", "127.0.0.1"),
         "PORT": os.getenv("DB_PORT", "5432"),
     }
 }
+
+for database_field in ("NAME", "USER", "PASSWORD"):
+    if not (DATABASES["default"][database_field] or "").strip():
+        raise ImproperlyConfigured(f"DB_{database_field} is required.")
+
+if PRODUCTION:
+    from cryptography.fernet import Fernet
+    from django.http.request import split_domain_port
+    from urllib.parse import urlsplit
+
+    def production_bool(name):
+        value = os.getenv(name, "false").lower()
+        if value not in {"true", "false"}:
+            raise ImproperlyConfigured(f"{name} must be true or false.")
+        return value == "true"
+
+    if len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith("django-insecure-"):
+        raise ImproperlyConfigured("Generate a strong DJANGO_SECRET_KEY for production.")
+
+    if not ALLOWED_HOSTS or any(
+        not split_domain_port(host)[0]
+        or split_domain_port(host)[1]
+        or host.startswith(".")
+        for host in ALLOWED_HOSTS
+    ):
+        raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS requires exact hostnames or IP addresses.")
+
+    CSRF_TRUSTED_ORIGINS = [
+        origin.strip()
+        for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    for origin in CSRF_TRUSTED_ORIGINS:
+        try:
+            parts = urlsplit(origin)
+            valid_origin = (
+                parts.scheme == "https"
+                and re.fullmatch(r"https://[^/?#\s]+", origin)
+                and split_domain_port(parts.netloc)[0]
+                and parts.port != 0
+            )
+        except ValueError:
+            valid_origin = False
+        if not valid_origin:
+            raise ImproperlyConfigured("DJANGO_CSRF_TRUSTED_ORIGINS requires exact HTTPS origins.")
+
+    try:
+        Fernet(PROFILE_IMPORT_CREDENTIAL_KEY)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ImproperlyConfigured("Configure a valid PROFILE_IMPORT_CREDENTIAL_KEY.") from exc
+
+    database = DATABASES["default"]
+    sslmode = os.getenv("DB_SSLMODE", "verify-full")
+    if sslmode != "verify-full" and not (
+        sslmode == "disable" and database["HOST"] in {"127.0.0.1", "::1"}
+    ):
+        raise ImproperlyConfigured("Use DB_SSLMODE=verify-full, or disable for loopback only.")
+    database["OPTIONS"] = {"sslmode": sslmode, "connect_timeout": 5}
+    if os.getenv("DB_SSLROOTCERT"):
+        database["OPTIONS"]["sslrootcert"] = os.environ["DB_SSLROOTCERT"]
+    if not database["HOST"] or not re.fullmatch(r"[0-9]{1,5}", database["PORT"]) or not (
+        1 <= int(database["PORT"]) <= 65535
+    ):
+        raise ImproperlyConfigured("Configure a PostgreSQL host and valid TCP port.")
+
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    CSRF_COOKIE_SECURE = True
+    CSRF_COOKIE_SAMESITE = "Lax"
+    SECURE_SSL_REDIRECT = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    X_FRAME_OPTIONS = "DENY"
+    if production_bool("DJANGO_TRUST_PROXY_HTTPS"):
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+    try:
+        SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "0"))
+    except ValueError as exc:
+        raise ImproperlyConfigured("DJANGO_HSTS_SECONDS must be a nonnegative integer.") from exc
+    if SECURE_HSTS_SECONDS < 0:
+        raise ImproperlyConfigured("DJANGO_HSTS_SECONDS must be a nonnegative integer.")
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = production_bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS")
+    SECURE_HSTS_PRELOAD = production_bool("DJANGO_HSTS_PRELOAD")
+    if SECURE_HSTS_PRELOAD and (
+        SECURE_HSTS_SECONDS < 31536000 or not SECURE_HSTS_INCLUDE_SUBDOMAINS
+    ):
+        raise ImproperlyConfigured("HSTS preload requires at least one year and includeSubDomains.")
+
+    # Account recovery is institutional. The application sends no transactional email.
+    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
+    DEFAULT_EXCEPTION_REPORTER_FILTER = "config.exception_filter.ProductionExceptionReporterFilter"
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"operations": {"()": "config.operational_logging.OperationalFormatter"}},
+        "handlers": {
+            "operations": {"class": "logging.StreamHandler", "formatter": "operations"},
+        },
+        "loggers": {
+            "campusdorm.operations": {"handlers": ["operations"], "level": "INFO", "propagate": False},
+            "django": {"handlers": ["operations"], "level": "WARNING", "propagate": False},
+            "django.server": {"handlers": ["operations"], "level": "INFO", "propagate": False},
+        },
+    }
 
 
 # Password validation
@@ -162,6 +291,20 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+
+if PRODUCTION:
+    configured_root = os.getenv("DJANGO_STATIC_ROOT")
+    if not configured_root or not Path(configured_root).is_absolute():
+        raise ImproperlyConfigured("DJANGO_STATIC_ROOT must be an absolute collected-static path.")
+    STATIC_ROOT = Path(configured_root)
+    if STATIC_ROOT.resolve().is_relative_to(BASE_DIR) or BASE_DIR.is_relative_to(STATIC_ROOT.resolve()):
+        raise ImproperlyConfigured("DJANGO_STATIC_ROOT must be separate from application sources.")
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "config.static_storage.ReleaseStaticStorage",
+        },
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

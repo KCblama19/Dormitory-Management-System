@@ -1,0 +1,26 @@
+{
+  "environment": "Ubuntu 22.04 WSL x86_64, loopback ports and synthetic TLS certificate",
+  "nginx": "1.30.9",
+  "gunicorn": "27.0.1",
+  "gunicorn_sync_workers": 2,
+  "http_redirect": 308,
+  "foreign_host": 421,
+  "hashed_css": {
+    "status": 200,
+    "content_type": "text/css",
+    "cache_control": "public, max-age=31536000, immutable"
+  },
+  "versioned_icon_font": {
+    "status": 200,
+    "content_type": "font/woff2",
+    "cache_control": "public, max-age=300"
+  },
+  "missing_static": 404,
+  "private_media_path": 404,
+  "static_manifest_path": 404,
+  "liveness": 200,
+  "readiness_with_unavailable_database": 503,
+  "login_page": 200,
+  "secure_csrf_cookie": true,
+  "content_security_policy": "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+}

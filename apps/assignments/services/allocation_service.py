@@ -1,9 +1,11 @@
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
+from apps.core.audit.services import record
+from apps.notifications.services import notify_operations, publish
+
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -41,6 +43,7 @@ from apps.core.exceptions import (
 )
 
 # APPLICATION POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.allocation_policy import AllocationPolicy
 
 
@@ -91,6 +94,16 @@ def _require_operational_building(university, campus, building):
     """Reject a destination whose building, campus, or university is inactive."""
     if not (university.is_active and campus.is_active and building.is_active):
         raise ConflictError("The requested building is not operational.")
+
+
+def effective_grace_period(campus, override, *, reviewed_default=None):
+    """Resolve the policy under the campus lock when creating a commitment."""
+    if override is not None:
+        return override
+    current = campus.default_check_in_grace_period_days
+    if reviewed_default is not None and current != reviewed_default:
+        raise ConflictError("The campus default grace period changed. Review the schedule again.")
+    return current
 
 
 def _validate_dates(
@@ -447,6 +460,9 @@ def _save_assignment_for_member(member, bed, schedule, now):
     AssignmentService._save_workflow_request(
         member, update_fields=["assigned_bed", "resolved_at", "status"]
     )
+    # Exact and legacy booking fulfillment communicate reservation in the booking event.
+    if member.allocation_request.source == AllocationRequest.Source.ADMINISTRATIVE:
+        publish("reserved", target=reservation.pk, recipients=[member.student.user_id])
     return reservation
 
 
@@ -457,6 +473,8 @@ def _finalize(request, members, beds_by_student, schedule, actor, now):
         for member in members
         if member.student_id in beds_by_student
     ]
+    record("allocation.finalized", request, actor=actor, building=request.building,
+           context={"count": len(reservations)})
     _save_request_outcome(request, members, actor, now)
     return reservations
 
@@ -657,14 +675,17 @@ class AllocationService:
         now,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
     ) -> AllocationRequest:
         """Create exact reservations and record booking-origin provenance."""
         schedule = {
             "expected_check_in": booking.planned_check_in,
             "expected_check_out": expected_check_out,
             "check_in_deadline": check_in_deadline,
-            "grace_period_days": grace_period_days,
+            "grace_period_days": effective_grace_period(
+                campus, grace_period_days, reviewed_default=reviewed_default,
+            ),
         }
         _validate_dates(
             **schedule,
@@ -722,7 +743,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
     ) -> Assignment:
         """Reserve one compatible bed and return the student's Assignment."""
@@ -737,6 +759,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )[0]
 
     @staticmethod
@@ -748,7 +771,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
         allow_partial=False,
     ) -> list[Assignment]:
@@ -772,6 +796,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
     @staticmethod
@@ -791,7 +816,8 @@ class AllocationService:
         expected_check_in,
         check_in_deadline,
         expected_check_out=None,
-        grace_period_days=0,
+        grace_period_days=None,
+        reviewed_default=None,
         notes="",
         allow_partial=False,
     ) -> AllocationRequest:
@@ -813,6 +839,7 @@ class AllocationService:
             expected_check_out=expected_check_out,
             check_in_deadline=check_in_deadline,
             grace_period_days=grace_period_days,
+            reviewed_default=reviewed_default,
         )
 
     @staticmethod
@@ -822,6 +849,7 @@ class AllocationService:
             raise PermissionDenied("You do not have permission to start this allocation.")
         campus = building.campus
         _require_operational_building(campus.university, campus, building)
+        schedule["grace_period_days"] = effective_grace_period(campus, schedule["grace_period_days"])
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
         return _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial,
@@ -848,7 +876,7 @@ class AllocationService:
     @transaction.atomic
     def _start_allocation(
         *, actor, students, building, strategy, allow_partial, notes,
-        selected_beds_by_student=None, finalize_selection=False, **schedule,
+        selected_beds_by_student=None, finalize_selection=False, reviewed_default=None, **schedule,
     ):
         """Validate a new request and either save its proposal or reserve beds."""
         student_ids = _student_ids(students)
@@ -860,9 +888,7 @@ class AllocationService:
             raise ValidationError("Allocation notes must be text.")
 
         students, university, campus, building = _lock_allocation_context(student_ids, building.pk)
-        actor = get_user_model().objects.filter(pk=actor.pk).first()
-        if actor is None:
-            raise PermissionDenied("You do not have permission to start this allocation.")
+        actor = current_actor(actor, lock=True)
         strategies = AllocationRequest.AllocationStrategy
         can_process = {
             strategies.AUTOMATIC: AllocationPolicy.can_execute_automatic_allocation,
@@ -881,6 +907,9 @@ class AllocationService:
         if strategy == strategies.AUTOMATIC and selected_beds_by_student is not None:
             raise ValidationError("Automatic allocation selects beds for you.")
 
+        schedule["grace_period_days"] = effective_grace_period(
+            campus, schedule.get("grace_period_days"), reviewed_default=reviewed_default,
+        )
         _validate_dates(**schedule, local_today=_campus_local_date(campus, timezone.now()))
         students_by_gender = _validate_members(
             students, campus, building, schedule["expected_check_in"], allow_partial
@@ -920,7 +949,10 @@ class AllocationService:
         ]
 
         if strategy != strategies.AUTOMATIC and not finalize_selection:
-            return _write_proposals(request, members, beds)
+            proposal = _write_proposals(request, members, beds)
+            record("allocation.proposed", request, actor=actor, building=building)
+            notify_operations("allocation_review", target=request.pk, building=building, exclude=actor.pk)
+            return proposal
 
         reservations = _finalize(request, members, beds, schedule, actor, now)
         return reservations if strategy == strategies.AUTOMATIC else request
@@ -965,6 +997,7 @@ class AllocationService:
             _request_context(allocation_request.pk)
         )
         is_manual = strategy == AllocationRequest.AllocationStrategy.MANUAL
+        actor = current_actor(actor, lock=True)
         can_prepare = (
             AllocationPolicy.can_prepare_manual_allocation
             if is_manual
@@ -1042,8 +1075,8 @@ class AllocationService:
         request, members, students, university, campus, building, schedule = (
             _request_context(allocation_request.pk)
         )
-        actor = get_user_model().objects.filter(pk=actor.pk).first()
-        if actor is None or not AllocationPolicy.can_confirm_selection(actor, building, strategy):
+        actor = current_actor(actor, lock=True)
+        if not AllocationPolicy.can_confirm_selection(actor, building, strategy):
             raise PermissionDenied("You do not have permission to approve this proposal.")
 
         _require_open_proposal(request, strategy)
@@ -1115,6 +1148,7 @@ class AllocationService:
             raise ValidationError("The reason must be text.")
 
         request, members, _, _, _, building, _ = _request_context(request_id)
+        actor = current_actor(actor, lock=True)
         can_manage = AllocationPolicy.can_approve_allocation(actor, building)
 
         if member_status == AllocationRequestMember.Status.REJECTED:
@@ -1156,8 +1190,11 @@ class AllocationService:
                 member, update_fields=["assigned_bed", "status", "reason", "resolved_at"]
             )
 
+        event = "allocation.rejected" if member_status == AllocationRequestMember.Status.REJECTED else "allocation.withdrawn"
+        record(event, request, actor=actor, building=building,
+               context={"count": len(unfinished), "reason_recorded": bool(reason)})
         return _save_request_outcome(request, members, actor, now)
-    
+
     @staticmethod
     def _prepare_locked_solo_booking_proposal(*, allocation, member, bed):
         """Save the held bed as the proposal under Booking's existing locks."""

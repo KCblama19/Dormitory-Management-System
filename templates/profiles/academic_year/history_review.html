@@ -17,7 +17,7 @@
     <p>The first record will be identified as the continuous source for the second. Both original records remain in history.</p>
     {% for row in evidence %}
         <h3 class="h6">{% if forloop.first %}Continuous source{% else %}Annual record{% endif %} #{{ row.id }}</h3>
-        <p>Student #{{ row.student_id }} · Academic year #{{ row.academic_year_id }} ·
+        <p>Student #{{ row.student_id }} · {% if row.academic_year_id %}Academic year #{{ row.academic_year_id }}{% else %}Unclassified academic year{% endif %} ·
            {% if row.campus_id %}Campus #{{ row.campus_id }} · {{ row.status }}{% else %}Program #{{ row.program_id }} · {{ row.enrollment_status }} · Year of study {{ row.year_of_study|default:"unspecified" }}{% endif %}</p>
         <p>{{ row.start_date }} to {{ row.end_date|default:"open" }}</p>
     {% endfor %}

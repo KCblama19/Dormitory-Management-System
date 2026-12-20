@@ -72,8 +72,8 @@
                             Change role
                         </button>
 
-                        <button
-                            type="button"
+                        <a
+                            href="{% url 'profiles:staff-transfer' staff_member.pk %}"
                             class="btn btn-outline-secondary btn-sm"
                             data-bs-toggle="modal"
                             data-bs-target="#staffTransferModal"
@@ -81,7 +81,7 @@
                         >
                             <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>
                             Transfer building
-                        </button>
+                        </a>
 
                     </div>
 

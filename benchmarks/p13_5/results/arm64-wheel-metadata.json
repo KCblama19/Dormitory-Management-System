@@ -1,0 +1,95 @@
+{
+  "profile": "CPython 3.12, glibc ARM64 Linux",
+  "artifact_metadata_only": true,
+  "packages": [
+    {
+      "package": "Django",
+      "version": "5.2.20",
+      "files": [
+        "django-5.2.20-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "sqlparse",
+      "version": "0.6.1",
+      "files": [
+        "sqlparse-0.6.1-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "tzdata",
+      "version": "2026.1",
+      "files": [
+        "tzdata-2026.1-py2.py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "psycopg",
+      "version": "3.3.9",
+      "files": [
+        "psycopg-3.3.9-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "python-dotenv",
+      "version": "1.2.4",
+      "files": [
+        "python_dotenv-1.2.4-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "django-countries",
+      "version": "9.0.0",
+      "files": [
+        "django_countries-9.0.0-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "openpyxl",
+      "version": "3.1.5",
+      "files": [
+        "openpyxl-3.1.5-py2.py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "defusedxml",
+      "version": "0.7.1",
+      "files": [
+        "defusedxml-0.7.1-py2.py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "cryptography",
+      "version": "51.0.1",
+      "files": [
+        "cryptography-51.0.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "cryptography-51.0.1-cp311-abi3-manylinux_2_28_aarch64.whl",
+        "cryptography-51.0.1-cp311-abi3-manylinux_2_34_aarch64.whl",
+        "cryptography-51.0.1-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "cryptography-51.0.1-cp39-abi3-manylinux_2_28_aarch64.whl",
+        "cryptography-51.0.1-cp39-abi3-manylinux_2_34_aarch64.whl"
+      ]
+    },
+    {
+      "package": "gunicorn",
+      "version": "27.0.1",
+      "files": [
+        "gunicorn-27.0.1-py3-none-any.whl"
+      ]
+    },
+    {
+      "package": "psycopg-binary",
+      "version": "3.3.9",
+      "files": [
+        "psycopg_binary-3.3.9-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+      ]
+    },
+    {
+      "package": "cffi",
+      "version": "2.1.1",
+      "files": [
+        "cffi-2.1.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"
+      ]
+    }
+  ]
+}

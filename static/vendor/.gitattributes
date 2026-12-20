@@ -1,0 +1,2 @@
+# Keep upstream bytes identical to their integrity hashes on every checkout.
+* -text

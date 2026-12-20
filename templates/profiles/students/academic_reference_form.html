@@ -1,0 +1,34 @@
+{% extends "layouts/workspace.html" %}
+{% block title %}Edit academic information{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">Edit academic information</h1>
+        <p class="dms-page-description">{{ student.full_name }}</p>
+    </div>
+</header>
+<div class="dms-form-shell">
+    <form method="post" class="dms-panel">
+        {% csrf_token %}
+        {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+        <div class="dms-form-section">
+            {% include "includes/form_errors.html" with form=form only %}
+            {% if form.enrollment_managed %}
+                <p>Use enrollment operations to change the program, year of study or expected graduation.</p>
+            {% endif %}
+            <p class="text-muted">Leave a field blank to clear its recorded value.</p>
+            <div class="row g-3">
+                {% for field in form.visible_fields %}
+                    <div class="col-12 col-md-6">
+                        {% include "includes/form_field.html" with field=field only %}
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="dms-form-actions">
+            <a href="{% url 'profiles:student-detail' student.pk %}#academic-information" class="btn btn-outline-secondary">Cancel</a>
+            <button type="submit" class="btn btn-primary">Save academic information</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

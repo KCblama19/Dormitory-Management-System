@@ -3,8 +3,10 @@ import json
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 
+from apps.core.audit.services import record
 from apps.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.models import AcademicHistoryReview, Student, StudentAssignCampus, StudentEnrollment
 
 
@@ -31,7 +33,11 @@ def history_review_pair(*, actor, kind, primary_id, annual_id, lock=False):
     relationship = "campus_id" if kind == "campus" else "program_id"
     if source["student_id"] != annual["student_id"] or source[relationship] != annual[relationship]:
         raise ConflictError("Different students or relationships require a separate decision.")
-    if source["start_date"] > annual["start_date"] or source["academic_year_id"] == annual["academic_year_id"]:
+    if (
+        source["start_date"] > annual["start_date"]
+        or annual["academic_year_id"] is None
+        or source["academic_year_id"] == annual["academic_year_id"]
+    ):
         raise ConflictError("Review the earlier source record and its later annual record.")
     for row in rows:
         if row["end_date"] or row.get("status", row.get("enrollment_status")) != "ACTIVE":
@@ -58,6 +64,7 @@ def confirm_history_review(
     remain consistent. Repeating a confirmed decision is safe and
     may restore a missing reference without creating another review.
     """
+    actor = current_actor(actor, lock=True)
     current = history_review_pair(
         actor=actor,
         kind=kind,
@@ -170,4 +177,5 @@ def confirm_history_review(
         history_decision=decision,
     )
 
+    record("academic.history_reviewed", decision, actor=actor, context={"reason_recorded": bool(reason)})
     return decision

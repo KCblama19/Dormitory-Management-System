@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from apps.core.audit.services import record
 from apps.core.db.locking import get_locked_instance
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -10,6 +11,7 @@ from apps.accounts.models import User
 from apps.accommodations.models import Building, Campus
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.policies import AcademicPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.student.models.academic_year import AcademicYear
 from apps.profiles.student.models.campus_assignment import StudentAssignCampus
 from apps.profiles.student.models.student_models import Student
@@ -29,23 +31,22 @@ class CampusAssignmentService:
         actor: User,
         student: Student,
         campus: Campus,
-        academic_year: AcademicYear,
         start_date: date,
+        academic_year: AcademicYear | None = None,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_campus_timezone: str | None = None,
         building: Building | None = None,
     ) -> StudentAssignCampus:
         """Create a campus placement, with arrival left blank until known."""
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_create_campus_assignment(actor):
             raise PermissionDenied("You do not have permission to assign students to a campus.")
 
         CampusAssignmentService._lock_student(student.pk)
         CampusAssignmentService._validate_arrival(campus_arrival_date)
-        academic_year = AcademicYearService.lock_for_reference(
-            academic_year,
-            require_active=True,
-        )
+        if academic_year is not None:
+            academic_year = AcademicYearService.lock_for_reference(academic_year, require_active=True)
         campus = CampusAssignmentService._lock_available_campus(
             campus,
         )
@@ -79,6 +80,7 @@ class CampusAssignmentService:
             BuildingPlacementService.authorize(
                 actor=actor, student=student, building=building, start_date=start_date, reason=reason,
             )
+        record("placement.campus_assigned", placement, actor=actor, campus=placement.campus)
         return placement
 
     @staticmethod
@@ -88,8 +90,8 @@ class CampusAssignmentService:
         actor: User,
         student: Student,
         new_campus: Campus,
-        academic_year: AcademicYear,
         start_date: date,
+        academic_year: AcademicYear | None = None,
         campus_arrival_date: datetime | None = None,
         reason: str = "",
         expected_assignment_id: int | None = None,
@@ -105,6 +107,7 @@ class CampusAssignmentService:
         Existing arrival information is preserved on the original
         record and is never copied to the destination automatically.
         """
+        actor = current_actor(actor)
         if not AcademicPolicy.is_global_admin(actor):
             raise PermissionDenied(
                 "You do not have permission to transfer campus assignments."
@@ -139,6 +142,7 @@ class CampusAssignmentService:
 
         current = candidates[0]
 
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_transfer_campus_assignment(
             actor,
             current,
@@ -182,12 +186,8 @@ class CampusAssignmentService:
             campus_arrival_date,
         )
 
-        # New destination placements require an active academic
-        # year, just like ordinary placement creation.
-        academic_year = AcademicYearService.lock_for_reference(
-            academic_year,
-            require_active=True,
-        )
+        if academic_year is not None:
+            academic_year = AcademicYearService.lock_for_reference(academic_year, require_active=True)
 
         new_campus = (
             CampusAssignmentService._lock_available_campus(
@@ -229,7 +229,9 @@ class CampusAssignmentService:
             reason=reason.strip(),
         )
 
-        return CampusAssignmentService._save(destination)
+        destination = CampusAssignmentService._save(destination)
+        record("placement.campus_transferred", destination, actor=actor, campus=destination.campus)
+        return destination
     
     
     @staticmethod
@@ -249,6 +251,7 @@ class CampusAssignmentService:
         actual arrival information. It does not modify enrollment,
         admission, eligibility or accommodation assignments.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_end_campus_assignment(
             actor,
             assignment,
@@ -297,10 +300,12 @@ class CampusAssignmentService:
         if reason is not None:
             assignment.reason = reason.strip()
 
-        return CampusAssignmentService._save(
+        assignment = CampusAssignmentService._save(
             assignment,
             ("status", "end_date", "reason"),
         )
+        record("placement.campus_ended", assignment, actor=actor, campus=assignment.campus)
+        return assignment
         
     @staticmethod
     @transaction.atomic
@@ -321,6 +326,7 @@ class CampusAssignmentService:
 
         Historical placements remain eligible for arrival corrections.
         """
+        actor = current_actor(actor, lock=True)
         if not AcademicPolicy.can_record_campus_arrival(
             actor,
             assignment,
@@ -372,10 +378,12 @@ class CampusAssignmentService:
 
         assignment.campus_arrival_date = campus_arrival_date
 
-        return CampusAssignmentService._save(
+        assignment = CampusAssignmentService._save(
             assignment,
             ("campus_arrival_date",),
         )
+        record("placement.campus_arrival", assignment, actor=actor, campus=assignment.campus)
+        return assignment
         
         
     @staticmethod

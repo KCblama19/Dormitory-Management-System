@@ -3,9 +3,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from threading import Barrier
 from unittest import skipUnless
 
-from django.db import connection, connections, transaction
+from django.db import IntegrityError, connection, connections, transaction
 from django.db.utils import OperationalError
 from django.test import TransactionTestCase
 
@@ -179,6 +180,25 @@ class AcademicCatalogConcurrencyTests(TransactionTestCase):
     # ---------------------------------------------------------
     # DEPARTMENT AND MAJOR COORDINATION
     # ---------------------------------------------------------
+
+    def test_simultaneous_case_variants_cannot_create_two_departments(self):
+        barrier = Barrier(2, timeout=5)
+
+        def create(code):
+            barrier.wait()
+            try:
+                self._competing_transaction(
+                    lambda: DepartmentService.create(actor=self.admin, code=code, name="Concurrent"),
+                )
+            except (ConflictError, ValidationError):
+                return False
+            return True
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            self.assertEqual(sorted(executor.map(create, ("CASE", "case"))), [False, True])
+        record = Department.objects.get(code__iexact="case")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Department.objects.create(code=record.code.swapcase(), name="Direct write")
 
     def test_department_deactivation_blocks_concurrent_major_creation(self):
 

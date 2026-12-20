@@ -21,10 +21,12 @@ from apps.profiles.bulk_import.academic_updates import (
     AcademicUpdatePlan,
     _build_academic_plan,
 )
+from apps.profiles.bulk_import.academic_references import REFERENCE_COLUMNS, plan_reference
 from apps.profiles.student.models.building_placement import StudentBuildingPlacement
 from apps.profiles.bulk_import.defaults import is_blank
 from apps.profiles.bulk_import.limits import DEFAULT_IMPORT_LIMITS
 from apps.profiles.bulk_import.models import ImportBatch
+from apps.profiles.bulk_import.references import ReferenceResolutionError, validate_reference_config
 from apps.profiles.bulk_import.preparation import (
     prepare_creation_rows,
 )
@@ -51,6 +53,10 @@ from apps.profiles.student.models.campus_assignment import (
     StudentAssignCampus,
 )
 from apps.profiles.student.models.student_models import Student
+
+
+DUPLICATE_IDENTIFIER_MESSAGE = "This identifier appears multiple times in the import."
+DUPLICATE_EMAIL_MESSAGE = "This email appears multiple times in the import."
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,8 @@ class PlannedImportRow:
 
     readiness: AccommodationReadiness | None = None
 
+    reference_context: dict | None = field(default=None, repr=False)
+    academic_reference_plan: dict | None = field(default=None, repr=False)
     readiness_state: dict = field(
         default_factory=dict,
         repr=False,
@@ -451,6 +459,9 @@ def _plan_creation(kind, row, prepared):
         source_values=dict(row.values),
         creation_values=dict(prepared.effective_values),
         creation_state=_creation_snapshot(data, account),
+        academic_reference_plan=(
+            plan_reference(row.values, formal_values=data) if kind == "students" else None
+        ),
         readiness=prepared.readiness,
         warnings=warnings,
         credential_expected=credential_expected,
@@ -602,6 +613,7 @@ def _plan_existing(
     operation_mode,
     purpose,
     expected_check_in,
+    reference_config,
 ):
     """
     Plan personal and academic changes against one profile snapshot.
@@ -628,7 +640,7 @@ def _plan_existing(
         for name, value in row.values.items()
         if (
             kind != "students"
-            or name not in STUDENT_ACADEMIC_FIELDS
+            or name not in (STUDENT_ACADEMIC_FIELDS | set(REFERENCE_COLUMNS))
         )
     }
 
@@ -653,11 +665,14 @@ def _plan_existing(
                 profile,
                 profile.user,
                 profile_changes=profile_plan.changes,
+                reference_config=reference_config,
             )
         )
 
+    reference_plan = plan_reference(row.values, profile) if kind == "students" else None
     has_changes = (
         profile_plan.has_changes
+        or bool(reference_plan and reference_plan["changes"])
         or (
             academic_plan is not None
             and academic_plan.has_changes
@@ -721,6 +736,7 @@ def _plan_existing(
         source_values=dict(row.values),
         profile_plan=profile_plan,
         academic_plan=academic_plan,
+        academic_reference_plan=reference_plan,
         readiness=readiness,
         readiness_state=readiness_state,
         errors=errors,
@@ -780,6 +796,7 @@ def plan_import(
     defaults: dict | None = None,
     purpose: str = ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
     expected_check_in: date | None = None,
+    reference_config: dict | None = None,
 ) -> ImportPlan:
     """
     Classify and validate a mapped institutional roster.
@@ -831,6 +848,11 @@ def plan_import(
                 "update-only import."
             ],
         })
+
+    try:
+        university = validate_reference_config(kind, {} if reference_config is None else reference_config)
+    except ReferenceResolutionError as exc:
+        raise ValidationError({"university_context": [str(exc)]}) from exc
 
     # Validate batch configuration before processing existing or
     # new institutional identities.
@@ -923,12 +945,12 @@ def plan_import(
 
         if identifier in duplicate_ids:
             errors[identity_field] = [
-                "This identifier appears multiple times in the import."
+                DUPLICATE_IDENTIFIER_MESSAGE
             ]
 
         if _email_key(row) in duplicate_emails:
             errors["account_email"] = [
-                "This email appears multiple times in the import."
+                DUPLICATE_EMAIL_MESSAGE
             ]
 
         if identifier in cross_role_ids:
@@ -974,6 +996,7 @@ def plan_import(
                 operation_mode=operation_mode,
                 purpose=purpose,
                 expected_check_in=expected_check_in,
+                reference_config=reference_config,
             )
 
         except (ValidationError, DjangoValidationError) as exc:
@@ -992,6 +1015,7 @@ def plan_import(
         defaults=defaults,
         purpose=purpose,
         expected_check_in=expected_check_in,
+        reference_config=reference_config,
     )
 
     for row, prepared in zip(
@@ -1017,6 +1041,13 @@ def plan_import(
         results[row.number]
         for row in rows
     ]
+
+    if university:
+        context_snapshot = _reference_snapshot(university)
+        plans = [
+            replace(plan, reference_context=context_snapshot)
+            for plan in plans
+        ]
 
     if kind == "staff":
         plans = _reject_competing_managers(plans)

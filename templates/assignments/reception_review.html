@@ -1,0 +1,54 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n workspace_tags %}
+{% block title %}{% translate "Review reception operation" %}{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <a href="{{ return_url }}">{% translate "Back to reception" %}</a>
+        <h1 class="dms-page-title">{% if operation == "arrival" %}{% translate "Review check-in" %}{% else %}{% translate "Review checkout" %}{% endif %}</h1>
+    </div>
+</header>
+<section class="dms-panel" aria-label="{% translate 'Selected assignments' %}">
+    <ul class="list-group list-group-flush">
+        {% for row in rows %}
+        <li class="list-group-item p-3">
+            <h2 class="h6 mb-1">{{ row.student.full_name }} · {{ row.student.student_id }}</h2>
+            <p class="small mb-2 text-break">{{ row.pk }}</p>
+            {% include "assignments/includes/location.html" with bed=row.bed only %}
+            <p class="small mb-1">
+                {% if operation == "arrival" %}
+                    {% translate "Expected arrival" %} {{ row.expected_check_in }} · {% translate "Deadline" %} {{ row.check_in_deadline }} · {% translate "Last eligible day" %} {{ row.last_arrival }}
+                {% else %}
+                    {% if row.expected_check_out %}{% translate "Expected departure" %} {{ row.expected_check_out }} · {% endif %}
+                    {% if row.checkout %}{% translate "Pending checkout request for" %} {{ row.checkout.requested_checkout_date }}{% endif %}
+                {% endif %}
+                ({{ row.bed.room.floor.building.campus.timezone|timezone_offset }})
+            </p>
+            {% if row.blocker %}<p class="text-danger mb-0">{{ row.blocker }}</p>
+            {% elif row.early %}<p class="text-warning-emphasis mb-0">{% translate "Early check-in requires your approval." %}</p>{% endif %}
+            {% if row.blocker %}
+                <form method="post" action="{{ return_url }}">
+                    {% csrf_token %}
+                    <button class="btn btn-outline-secondary btn-sm mt-2" name="remove" value="{{ row.pk }}">{% translate "Remove from saved selection" %}<span class="visually-hidden"> · {{ row.student.full_name }}</span></button>
+                </form>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% if token %}
+    <form method="post" action="{{ return_url }}" class="p-3 border-top">
+        {% csrf_token %}
+        <input type="hidden" name="token" value="{{ token }}">
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="confirmed" name="confirmed" value="yes" required>
+            <label for="confirmed" class="form-check-label">
+                {% if operation == "departure" %}{% translate "I confirm that every listed student has physically departed. I approve their checkout requests and release the listed beds." %}
+                {% elif early %}{% translate "I confirm that the listed students have arrived and approve the early check-ins shown above." %}
+                {% else %}{% translate "I confirm that the listed students have arrived and will check into the exact beds shown above." %}{% endif %}
+            </label>
+        </div>
+        <button class="btn btn-dark" name="action" value="confirm">{% if operation == "arrival" %}{% translate "Confirm check-in" %}{% else %}{% translate "Approve and confirm checkout" %}{% endif %}</button>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

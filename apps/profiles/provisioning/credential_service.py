@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
+from apps.core.audit.services import record
 from apps.accounts.models import User
 from apps.accounts.utils.credentials import generate_temporary_password
 from apps.core.exceptions import (
@@ -198,6 +199,7 @@ class CredentialReissueService:
 
             profile.user = account
 
+            record("user.credentials_reissued", account, actor=actor)
             return ProvisioningResult(
                 account=account,
                 profile=profile,

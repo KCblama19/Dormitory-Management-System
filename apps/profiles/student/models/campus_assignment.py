@@ -11,7 +11,7 @@ from apps.profiles.student.models.managers.campusAssignmentQuerySet import (
 
 
 class StudentAssignCampus(TimeStampModel):
-    """Track a student's academic campus placement and arrival."""
+    """Track a student's institutional campus placement and arrival."""
 
     class AssignmentStatus(models.TextChoices):
         ACTIVE = "ACTIVE", _("Active")
@@ -32,6 +32,8 @@ class StudentAssignCampus(TimeStampModel):
         "profiles.AcademicYear",
         on_delete=models.PROTECT,
         related_name="campus_assignments",
+        blank=True,
+        null=True,
     )
     campus_arrival_date = models.DateTimeField(
         _("Actual campus arrival"),

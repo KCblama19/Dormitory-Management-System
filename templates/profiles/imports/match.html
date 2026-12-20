@@ -1,0 +1,50 @@
+{% extends "profiles/imports/base.html" %}
+
+{% block title %}Match {{ location_stage }} references{% endblock %}
+{% block import_title %}{% if location_stage == "campus" %}Match campuses{% else %}Match buildings{% endif %}{% endblock %}
+{% block import_description %}Choose an existing record for each spreadsheet label that needs your input.{% endblock %}
+
+{% block import_content %}
+    <form method="post" class="dms-form-shell" data-prevent-repeat-submit>
+        {% csrf_token %}
+        <input type="hidden" name="match_token" value="{{ match_token }}">
+        {% include "includes/form_errors.html" with form=form only %}
+        <section class="dms-panel dms-form-section p-3 p-md-4 mb-3" aria-labelledby="location-choices">
+            <h2 class="h5" id="location-choices">Needs matching</h2>
+            {% if pending_count %}
+                <p class="text-muted">{{ pending_count }} remaining. Any label left unmatched will be checked during review.</p>
+            {% else %}
+                <p class="text-muted">The current references are ready for review.</p>
+            {% endif %}
+            {% for match, field in form.entries %}
+                <fieldset class="border-top py-3">
+                    <legend class="h6 mb-1 text-break">{{ match.label }}</legend>
+                    {% if match.campus %}<p class="small mb-1">{{ match.campus.name }} ({{ match.campus.code }}) · {{ match.campus.university.name }}</p>{% endif %}
+                    <p class="small text-muted mb-2">{{ match.rows }} affected row{{ match.rows|pluralize }}</p>
+                    {% if match.allowed_ids %}
+                        {% include "includes/form_field.html" with field=field only %}
+                    {% else %}
+                        <p class="small mb-0">No compatible choices are available for these rows.</p>
+                        {{ field.errors }}
+                    {% endif %}
+                </fieldset>
+            {% endfor %}
+        </section>
+        {% if recognized %}
+            <details class="dms-disclosure dms-panel dms-form-section p-3 p-md-4 mb-3">
+                <summary>Recognized matches ({{ recognized_count }})</summary>
+                <dl class="my-3">
+                    {% for pair, count in recognized %}
+                        <dt class="text-break">{{ pair.0 }}</dt>
+                        <dd class="text-break">{{ pair.1 }} · {{ count }} row{{ count|pluralize }}</dd>
+                    {% endfor %}
+                </dl>
+                {% if recognized_count > recognized|length %}<p class="mb-0">The review shows resolved locations for all rows.</p>{% endif %}
+            </details>
+        {% endif %}
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary">Continue</button>
+            <a class="btn btn-outline-secondary" href="{% url 'profiles:import-map' draft.pk %}">Back to columns</a>
+        </div>
+    </form>
+{% endblock %}

@@ -12,23 +12,33 @@
             <h1 class="dms-page-title">{{ title }}</h1>
             {% if parent %}
                 <p class="dms-page-description">Inventory for <a href="{{ parent_url }}">{{ parent_label }}</a>.</p>
+            {% elif route == "floor" %}
+                <p class="dms-page-description">Choose a floor to inspect its rooms and beds.</p>
             {% else %}
                 <p class="dms-page-description">Browse {{ title|lower }} within your workspace.</p>
             {% endif %}
         </div>
-        {% if create_url %}
-            <div class="dms-page-actions">
+        {% if create_url or inventory_url %}
+            <div class="dms-page-actions flex-wrap">
+                {% if inventory_table_url %}
+                    <a href="{{ inventory_url }}" class="btn btn-outline-secondary">Floor map</a>
+                    <a href="{{ inventory_table_url }}" class="btn btn-outline-secondary">Floor table</a>
+                {% elif inventory_url %}
+                    <a href="{{ inventory_url }}" class="btn btn-outline-secondary">Choose floor for inventory</a>
+                {% endif %}
+                {% if create_url %}
                 <a href="{{ create_url }}" class="btn btn-primary" data-workspace-dialog aria-haspopup="dialog" aria-label="Add {{ label }}">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
                     Add
                 </a>
+                {% endif %}
             </div>
         {% endif %}
     </header>
 
     <section class="dms-panel dms-directory-panel" aria-label="{{ title }} directory">
         {% if filters.fields %}
-            <form method="get" class="dms-filter-bar">
+            <form method="get" class="dms-filter-bar" data-directory-filters aria-label="Filter {{ title|lower }}">
                 {% if filters.q %}
                     {% include "includes/form_field.html" with field=filters.q search=True only %}
                 {% endif %}
@@ -39,8 +49,8 @@
                 {% endfor %}
                 <div class="dms-filter-actions">
                     <button type="submit" class="btn btn-outline-primary">Apply</button>
-                    {% if request.GET %}
-                        <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset</a>
+                    {% if filtered %}
+                        <a href="{{ request.path }}" class="btn btn-outline-secondary" data-filter-link>Clear filters</a>
                     {% endif %}
                 </div>
             </form>

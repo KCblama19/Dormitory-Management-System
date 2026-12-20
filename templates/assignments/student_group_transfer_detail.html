@@ -1,0 +1,62 @@
+{% extends "layouts/workspace.html" %}
+{% load housing_labels %}
+
+{% block title %}Roommate transfer{% endblock %}
+{% block workspace_breadcrumbs %}
+    {% url "assignments:student-group-transfer-list" as group_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Group transfers" parent_url=group_url current_label="Roommate transfer" only %}
+{% endblock %}
+{% block content %}
+<header class="dms-page-header">
+    <div>
+        <h1 class="dms-page-title">{{ batch.roommate_group.name }}</h1>
+        <p class="dms-page-description">{{ batch.get_status_display }} · {{ accepted }} of {{ rows|length }} consented · {{ moved }} of {{ rows|length }} transferred</p>
+    </div>
+</header>
+<section class="dms-panel dms-form-section mb-3">
+    <dl class="dms-form-grid v8-ticket-facts">
+        {% include "includes/detail_field.html" with label="Your source bed" value=own.source.bed|housing_bed only %}
+        {% include "includes/detail_field.html" with label="Planned move (destination campus)" value=batch.move_date only %}
+        {% include "includes/detail_field.html" with label="Reason" value=batch.reason only %}
+    </dl>
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Roommate consent and destinations">
+        <table class="table align-middle mb-0">
+            <thead><tr><th scope="col">Roommate</th><th scope="col">Exact destination</th><th scope="col">Consent</th><th scope="col">Move status</th></tr></thead>
+            <tbody>
+                {% for consent, transfer in rows %}
+                    <tr>
+                        <th scope="row">{% if consent.pk == own.pk %}You{% else %}{{ consent.source.student.full_name }}{% endif %}</th>
+                        <td>{{ consent.bed|housing_bed }}</td>
+                        <td>{% if consent.status == "ACCEPTED" and consent.pk not in accepted_ids %}Fresh consent required{% else %}{{ consent.get_status_display }}{% endif %}</td>
+                        <td>{% if transfer %}{{ transfer.get_status_display }}{% else %}{{ batch.get_status_display }}{% endif %}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% if can_respond or can_withdraw %}
+    <form method="post" class="dms-panel">
+        {% csrf_token %}
+        {{ form.snapshot }}
+        <section class="dms-form-section">
+            <h2 class="h5">Your participation</h2>
+            {% include "includes/form_errors.html" with form=form only %}
+            {{ form.decision.errors }}
+            {% if can_respond %}
+                <p>Accept to confirm your own participation in the exact plan above. All roommates must accept before the group can be reviewed for approval.</p>
+            {% else %}
+                <p>Withdrawing now closes this group request. The organizer can propose a new plan for fresh consent.</p>
+            {% endif %}
+        </section>
+        <div class="dms-form-actions">
+            {% if can_respond %}
+                <button type="submit" name="decision" value="decline" class="btn btn-outline-danger">Decline invitation</button>
+                <button type="submit" name="decision" value="accept" class="btn btn-primary">Confirm my participation</button>
+            {% elif can_withdraw %}
+                <button type="submit" name="decision" value="withdraw" class="btn btn-outline-danger">Withdraw my participation</button>
+            {% endif %}
+        </div>
+    </form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n %}
+{% block title %}{{ row.title }}{% endblock %}
+{% block content %}
+{% url 'audit:index' as index_url %}
+<a class="btn btn-sm btn-outline-secondary mb-3" href="{{ index_url }}{% if row.legacy %}{% querystring source='admin' %}{% else %}{% querystring source=None %}{% endif %}">{% translate "Back to audit logs" %}</a>
+<h1>{{ row.title }}</h1>
+<div class="bg-white border rounded p-3">
+    <div id="auditRecord">
+        <dl class="row mb-0">
+            <dt class="col-sm-4">{% translate "Audit record" %}</dt><dd class="col-sm-8">#{{ row.pk }}</dd>
+            <dt class="col-sm-4">{% translate "Resource" %}</dt><dd class="col-sm-8">{{ row.resource }}</dd>
+            {% if row.reference %}<dt class="col-sm-4">{% translate "Record reference" %}</dt><dd class="col-sm-8 text-break">{{ row.reference }}</dd>{% endif %}
+            <dt class="col-sm-4">{% translate "Actor" %}</dt><dd class="col-sm-8">{% include "audit/actor.html" %}</dd>
+            {% if row.actor_name and row.actor_reference %}<dt class="col-sm-4">{% translate "Actor reference" %}</dt><dd class="col-sm-8 text-break">{{ row.actor_reference }}</dd>{% endif %}
+            <dt class="col-sm-4">{% translate "Role at operation" %}</dt><dd class="col-sm-8">{% translate "Not recorded" as unknown %}{{ row.role|default:unknown }}</dd>
+            <dt class="col-sm-4">{% translate "Recorded at" %}</dt><dd class="col-sm-8"><time datetime="{{ row.recorded_at|date:'c' }}">{{ row.recorded_at|date:"Y-m-d H:i:s T (O)" }}</time></dd>
+            {% if row.campus %}<dt class="col-sm-4">{% translate "Campus reference" %}</dt><dd class="col-sm-8">{{ row.campus }}</dd>{% endif %}
+            {% if row.building %}<dt class="col-sm-4">{% translate "Building reference" %}</dt><dd class="col-sm-8">{{ row.building }}</dd>{% endif %}
+            <dt class="col-sm-4">{% translate "Event identifier" %}</dt><dd class="col-sm-8 text-break"><code>{{ row.event }}</code></dd>
+            {% for field, value in row.details %}
+            <dt class="col-sm-4">{{ field }}</dt><dd class="col-sm-8">{{ value|default_if_none:"—" }}</dd>
+            {% endfor %}
+        </dl>
+        {% if row.changes %}
+        <div class="table-responsive">
+            <table class="table table-sm mt-3 mb-0">
+                <thead><tr><th scope="col">{% translate "Field" %}</th><th scope="col">{% translate "Previous" %}</th><th scope="col">{% translate "New" %}</th></tr></thead>
+                <tbody>
+                    {% for field, previous, new in row.changes %}
+                    <tr><th scope="row">{{ field }}</th><td>{{ previous|default_if_none:"—" }}</td><td>{{ new|default_if_none:"—" }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

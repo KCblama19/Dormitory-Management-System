@@ -2,6 +2,7 @@ from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 # MODELS
+from apps.core.audit.services import record
 from apps.university.models import University
 
 # DATABASE LOCKING
@@ -115,7 +116,9 @@ class UniversityService:
             default_timezone=default_timezone,
         )
 
-        return UniversityService._save_university(university)
+        university = UniversityService._save_university(university)
+        record("institution.university_create", university, actor=actor)
+        return university
 
     # =========================================================
     # UPDATE
@@ -155,7 +158,9 @@ class UniversityService:
         if default_timezone is not None:
             university.default_timezone = default_timezone
 
-        return UniversityService._save_university(university)
+        university = UniversityService._save_university(university)
+        record("institution.university_update", university, actor=actor)
+        return university
     
     # =========================================================
     # ACTIVATE
@@ -188,7 +193,9 @@ class UniversityService:
 
         university.is_active = True
 
-        return UniversityService._save_university(university)
+        university = UniversityService._save_university(university)
+        record("institution.university_activate", university, actor=actor)
+        return university
 
     # =========================================================
     # DEACTIVATE
@@ -230,7 +237,9 @@ class UniversityService:
 
         university.is_active = False
 
-        return UniversityService._save_university(university)
+        university = UniversityService._save_university(university)
+        record("institution.university_deactivate", university, actor=actor)
+        return university
     
     # =========================================================
     # DELETE

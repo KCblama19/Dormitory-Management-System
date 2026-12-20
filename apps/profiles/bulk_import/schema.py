@@ -9,7 +9,30 @@ from apps.profiles.bulk_import.forms import (
 )
 
 
+REFERENCE_COLUMNS = (
+    "reference_program",
+    "admission_cohort",
+    "reference_year_of_study",
+    "reference_expected_graduation_date",
+)
+
+
 STUDENT_TEMPLATE_COLUMNS = (
+    "student_id",
+    "first_name",
+    "middle_name",
+    "last_name",
+    "date_of_birth",
+    "gender",
+    "nationality",
+    "account_email",
+    "campus",
+    "building",
+    "campus_start_date",
+)
+
+
+ADVANCED_STUDENT_TEMPLATE_COLUMNS = (
     "student_id",
     "first_name",
     "middle_name",
@@ -31,6 +54,10 @@ STUDENT_TEMPLATE_COLUMNS = (
     "campus_start_date",
     "campus_arrival_date",
     "bio",
+    "campus",
+    "building",
+    "building_code",
+    *REFERENCE_COLUMNS,
 )
 
 
@@ -177,12 +204,15 @@ def normalize_kind(kind: str) -> str:
     return value
 
 
-def template_columns(kind: str) -> tuple[str, ...]:
+def template_columns(kind: str, *, advanced=False) -> tuple[str, ...]:
     """Return the preferred human-readable import schema."""
     kind = normalize_kind(kind)
 
     if kind == "students":
-        return STUDENT_TEMPLATE_COLUMNS
+        return ADVANCED_STUDENT_TEMPLATE_COLUMNS if advanced else STUDENT_TEMPLATE_COLUMNS
+
+    if advanced:
+        raise ValueError("Advanced templates are available for student imports.")
 
     return STAFF_TEMPLATE_COLUMNS
 
@@ -201,10 +231,10 @@ def allowed_columns(kind: str) -> set[str]:
         else StaffImportRowForm
     )
 
-    return (
-        set(template_columns(kind))
-        | set(form_class.base_fields)
-    )
+    reference_columns = {"university_code", "campus_code", "building_code", "gender"}
+    if kind == "students":
+        reference_columns.update(("campus", "building", *REFERENCE_COLUMNS))
+    return reference_columns | set(form_class.base_fields)
 
 
 def _header_key(value: str) -> str:
@@ -239,6 +269,7 @@ def suggest_column_mapping(
 
     available = allowed_columns(kind)
     candidates = {}
+    exact_fields = {_header_key(field) for field in available}
 
     for target in sorted(available):
         accepted = {
@@ -253,6 +284,8 @@ def suggest_column_mapping(
             header
             for header in headers
             if header and _header_key(header) in accepted
+            and (_header_key(header) == _header_key(target)
+                 or _header_key(header) not in exact_fields)
         ]
 
         if len(matches) == 1:

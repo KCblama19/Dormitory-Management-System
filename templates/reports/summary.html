@@ -1,0 +1,10 @@
+<dl class="row row-cols-2 row-cols-sm-3 row-cols-xl-5 g-2 mb-3">
+    {% for label, value in summary %}
+    <div class="col">
+        <div class="bg-white border rounded h-100 px-3 py-2">
+            <dt class="small text-body-secondary fw-normal">{{ label }}</dt>
+            <dd class="fs-5 fw-semibold mb-0">{{ value }}</dd>
+        </div>
+    </div>
+    {% endfor %}
+</dl>

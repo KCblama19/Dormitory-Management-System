@@ -1,0 +1,44 @@
+.report-table th,
+.report-table td {
+    padding: .5rem .75rem;
+}
+
+.report-table {
+    font-variant-numeric: tabular-nums;
+}
+
+.report-table td {
+    min-width: 4rem;
+    overflow-wrap: anywhere;
+}
+
+@media print {
+    @page { size: landscape; margin: 9mm; }
+
+    .report-print,
+    .workspace-page .dms-workspace-main {
+        display: block;
+        width: 100%;
+        margin: 0;
+    }
+
+    .workspace-page .dms-sidebar,
+    .workspace-page .dms-workspace-header {
+        display: none !important;
+    }
+
+    .report-table {
+        width: 100%;
+        font-size: 8pt;
+    }
+
+    .report-table th,
+    .report-table td {
+        padding: .18rem;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .report-table tr { break-inside: avoid; }
+    .table-responsive:has(.report-table) { overflow: visible; }
+}

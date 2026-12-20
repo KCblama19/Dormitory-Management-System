@@ -5,9 +5,13 @@ from datetime import date
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 
+from apps.core.audit.services import record
+from apps.notifications.services import publish
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.crypto import constant_time_compare
-from django.contrib.auth.hashers import check_password
+from django.contrib.auth.hashers import check_password, make_password
+from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
 from apps.core.exceptions import PermissionDenied
@@ -37,6 +41,7 @@ class ClaimService:
         return student.user if student is not None else staff.user
 
     @staticmethod
+    @sensitive_variables()
     def verify_user_credentials(
         *,
         identifier: str,
@@ -57,6 +62,7 @@ class ClaimService:
             or not user.is_active
             or user.accountStatus != User.AccountStatus.ACTIVE
         ):
+            make_password(temp_password)
             return None
 
         # Calling the standalone hasher without a setter prevents
@@ -75,6 +81,7 @@ class ClaimService:
         )
 
     @staticmethod
+    @sensitive_variables()
     @transaction.atomic
     def update_user_password(
         user: User,
@@ -125,5 +132,7 @@ class ClaimService:
         user.save(
             update_fields=("password", "is_claimed"),
         )
+        record("user.activated", user, actor=user)
+        publish("activated", recipients=[user.pk], occurrence=user.pk)
 
         return user

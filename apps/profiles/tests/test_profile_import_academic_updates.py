@@ -297,6 +297,19 @@ class ProfileImportAcademicUpdateTests(TestCase):
             self.student.enrollments.exists(),
         )
 
+    def test_unclassified_campus_only_update_preserves_profile_and_account(self):
+        before_student = Student.objects.values().get(pk=self.student.pk)
+        before_account = User.objects.values().get(pk=self.account.pk)
+        values = self.campus_values()
+        values.pop("academic_year")
+        plan = self.plan(values)
+        self.assertIsNone(plan.academic_year_pk)
+        self.execute(plan)
+        self.assertIsNone(self.student.campus_assignments.get().academic_year_id)
+        self.assertFalse(self.student.enrollments.exists())
+        self.assertEqual(Student.objects.values().get(pk=self.student.pk), before_student)
+        self.assertEqual(User.objects.values().get(pk=self.account.pk), before_account)
+
     def test_combined_import_creates_both_records(self):
         original_profile = Student.objects.values().get(
             pk=self.student.pk,

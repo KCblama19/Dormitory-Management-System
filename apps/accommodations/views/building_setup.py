@@ -38,6 +38,8 @@ class BuildingSetupForm(CreateFloorForm):
 
 
 class BuildingCreateView(RecordFormView):
+    create_detail = True
+
     def render_form(self, form, **extra):
         return super().render_form(form, building_create=True, **extra)
 

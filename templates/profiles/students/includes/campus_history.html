@@ -61,7 +61,7 @@
                             <th scope="row">
 
                                 <span class="dms-table-primary">
-                                    {{ placement.academic_year.name }}
+                                    {{ placement.academic_year.name|default:"Unclassified" }}
                                 </span>
 
                                 {% if placement.academic_year.is_current %}

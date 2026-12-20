@@ -79,12 +79,10 @@ def prepare_transfer_placement(source, destination, day, *, source_today, confir
             raise ConflictError("The occupied building must match the student's current authorized placement before creating this plan.")
         if len(reason) > 255:
             raise ValidationError("Use up to 255 characters for the institutional transfer reason.")
-        if campus.campus_id != destination.room.floor.building.campus_id:
-            if year is None:
-                raise ValidationError("Choose the academic year for the destination campus placement.")
-            year = AcademicYearService.lock_for_reference(year, require_active=True)
-        else:
+        if campus.campus_id == destination.room.floor.building.campus_id:
             year = None
+        elif year is not None:
+            year = AcademicYearService.lock_for_reference(year, require_active=True)
         _require_clear_commitments(source.student)
     else:
         year = None
@@ -100,9 +98,9 @@ def revalidate_transfer_placement(transfer, source, destination, day, *, reserva
     reviewed = _review_placement(source, destination, day)
     if _evidence(source, destination, requested, reviewed, transfer.placement_academic_year_id) != plan:
         raise ConflictError("The reviewed placement or destination changed. Cancel this transfer and review the current records.")
-    campus, _, change = reviewed
+    _, _, change = reviewed
     if change:
-        if campus.campus_id != destination.room.floor.building.campus_id:
+        if transfer.placement_academic_year_id is not None:
             AcademicYearService.lock_for_reference(transfer.placement_academic_year, require_active=True)
         _require_clear_commitments(source.student, transfer=transfer, reservation=reservation)
     return reviewed

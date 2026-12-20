@@ -1,15 +1,16 @@
 """Administrator web workflow and owner-scoped import outputs."""
 
 import csv
-import unicodedata
+import json
 from datetime import date, timedelta
 from functools import wraps
+from hashlib import sha256
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -22,9 +23,13 @@ from apps.profiles.bulk_import.batch_service import ImportBatchService, _safe_fi
 from apps.profiles.bulk_import.credentials import (
     CredentialKeyError, available_credential_count, deliver_credentials,
 )
+from apps.profiles.bulk_import.csv_export import safe_spreadsheet_cell
+from apps.profiles.bulk_import.location_matching import LocationMatchForm, inspect_locations, reference_config
 from apps.profiles.bulk_import.models import ImportBatch, ImportBatchRow, ImportUpload
 from apps.profiles.bulk_import.payloads import decode_source_values
+from apps.profiles.bulk_import.planner import DUPLICATE_EMAIL_MESSAGE, DUPLICATE_IDENTIFIER_MESSAGE
 from apps.profiles.bulk_import.retention import UNCONFIRMED, report_available
+from apps.profiles.bulk_import.references import BUILDING_REFERENCE_FIELDS, CAMPUS_REFERENCE_FIELDS
 from apps.profiles.bulk_import.schema import normalize_kind, template_columns
 from apps.profiles.bulk_import.tabular import ImportFileError, read_import_content
 from apps.profiles.bulk_import.templates import generate_import_template, template_filename
@@ -38,6 +43,7 @@ from apps.profiles.bulk_import.workflow_forms import (
     RosterUploadForm,
     WorksheetForm,
 )
+from apps.profiles.student.models.student_models import Student
 
 
 def admin_import_view(view):
@@ -60,8 +66,10 @@ def admin_import_view(view):
 
 def _render_page(request, template, context, *, status=200):
     stage = context.get("stage")
-    if stage:
-        stages = ("Configure", "Upload", "Map", "Review", "Process", "Results")
+    if stage and stage != "Configure":
+        stages = ["Upload", "Map", "Review", "Process", "Results"]
+        if context.get("has_location_step"):
+            stages.insert(2, "Match locations")
         current = stages.index(stage)
         context["current_step"] = current + 1
         steps = []
@@ -90,11 +98,34 @@ def _upload_for(request, upload_id, *, lock=False):
     return get_object_or_404(uploads, pk=upload_id)
 
 
+def _invalidate_draft_review(request, draft):
+    batch_id = draft.configuration.get("mapping_state", {}).get("batch")
+    if batch_id:
+        batch = get_object_or_404(ImportBatch.objects.select_for_update(), pk=batch_id, created_by=request.import_admin)
+        if batch.status != ImportBatch.Status.CANCELLED:
+            ImportBatchService.cancel(
+                actor=request.import_admin, batch_id=batch.pk, expected_revision=batch.preview_revision,
+            )
+
+
 @admin_import_view
 @require_http_methods(["GET", "POST"])
-def configure(request, kind):
+def configure(request, kind=None, upload_id=None):
+    draft = _upload_for(request, upload_id) if upload_id else None
+    initial = {}
+    if draft:
+        recorded = draft.configuration
+        kind = recorded["kind"]
+        initial = {
+            **recorded["defaults"],
+            "operation_mode": recorded["operation_mode"],
+            "purpose": recorded["purpose"],
+            "expected_check_in": recorded["expected_check_in"],
+            "university_context": recorded["reference_config"].get("university_id"),
+            "reference_mappings": recorded.get("legacy_mapping_text", ""),
+        }
     kind = _kind_or_404(kind)
-    form = ImportConfigurationForm(request.POST if request.method == "POST" else None, kind=kind)
+    form = ImportConfigurationForm(request.POST if request.method == "POST" else None, kind=kind, initial=initial)
     if request.method == "POST" and form.is_valid():
         configuration = form.cleaned_data["configuration"]
         try:
@@ -105,25 +136,43 @@ def configure(request, kind):
         except DomainError as exc:
             form.add_error(None, str(exc))
         else:
-            with transaction.atomic():
-                actor = _require_admin(request.import_admin, lock=True)
-                draft = ImportUpload.objects.create(
-                    owner=actor, configuration=configuration, filename="", content=b"",
-                    expires_at=timezone.now() + timedelta(
-                        minutes=settings.PROFILE_IMPORT_UPLOAD_TTL_MINUTES,
-                    ),
-                )
-            return redirect("profiles:import-upload", draft.pk)
+            if form.cleaned_data.get("reference_mappings"):
+                configuration["legacy_mapping_text"] = form.cleaned_data["reference_mappings"]
+            try:
+                with transaction.atomic():
+                    actor = _require_admin(request.import_admin, lock=True)
+                    if draft:
+                        draft = _upload_for(request, upload_id, lock=True)
+                        _invalidate_draft_review(request, draft)
+                        previous = draft.configuration.get("mapping_state", {})
+                        if "mapping" in previous:
+                            configuration["mapping_state"] = {
+                                "sheet": previous["sheet"], "mapping": previous["mapping"],
+                            }
+                        draft.configuration = configuration
+                        draft.save(update_fields=["configuration"])
+                    else:
+                        draft = ImportUpload.objects.create(
+                            owner=actor, configuration=configuration, filename="", content=b"",
+                            expires_at=timezone.now() + timedelta(
+                                minutes=settings.PROFILE_IMPORT_UPLOAD_TTL_MINUTES,
+                            ),
+                        )
+            except DomainError as exc:
+                form.add_error(None, str(exc))
+            else:
+                return redirect("profiles:import-map" if draft.content else "profiles:import-upload", draft.pk)
     return _render_page(request, "profiles/imports/configure.html", {
-        "kind": kind, "form": form, "stage": "Configure",
+        "kind": kind, "form": form, "stage": "Configure", "draft": draft,
     })
 
 
 @admin_import_view
 @require_http_methods(["GET", "POST"])
 @sensitive_variables()
-def upload(request, upload_id):
-    draft = _upload_for(request, upload_id)
+def upload(request, upload_id=None):
+    draft = _upload_for(request, upload_id) if upload_id else None
+    kind = draft.configuration["kind"] if draft else "students"
     if getattr(request, "roster_too_large", False):
         return HttpResponse("The roster exceeds 10 MiB.", status=413)
     form = RosterUploadForm(
@@ -141,23 +190,41 @@ def upload(request, upload_id):
         except ImportFileError as exc:
             form.add_error("roster", str(exc))
         else:
-            with transaction.atomic():
-                _require_admin(request.import_admin, lock=True)
-                draft = _upload_for(request, upload_id, lock=True)
-                if draft.content:
-                    replacement = ImportUpload.objects.create(
-                        owner=draft.owner, configuration=draft.configuration,
-                        filename=filename, content=content, expires_at=draft.expires_at,
-                    )
-                    draft.delete()
-                    draft = replacement
-                else:
-                    draft.filename = filename
-                    draft.content = content
-                    draft.save(update_fields=["filename", "content"])
-            return redirect("profiles:import-map", draft.pk)
+            try:
+                with transaction.atomic():
+                    actor = _require_admin(request.import_admin, lock=True)
+                    if not upload_id:
+                        draft = ImportUpload.objects.create(
+                            owner=actor, filename=filename, content=content,
+                            configuration={
+                                "kind": "students", "operation_mode": ImportBatch.OperationMode.CREATE_ONLY,
+                                "purpose": ImportBatch.OnboardingPurpose.IDENTITY_ONLY,
+                                "expected_check_in": None, "defaults": {}, "reference_config": {},
+                            },
+                            expires_at=timezone.now() + timedelta(minutes=settings.PROFILE_IMPORT_UPLOAD_TTL_MINUTES),
+                        )
+                    else:
+                        draft = _upload_for(request, upload_id, lock=True)
+                    if upload_id and draft.content:
+                        _invalidate_draft_review(request, draft)
+                        configuration = dict(draft.configuration)
+                        configuration.pop("mapping_state", None)
+                        replacement = ImportUpload.objects.create(
+                            owner=draft.owner, configuration=configuration,
+                            filename=filename, content=content, expires_at=draft.expires_at,
+                        )
+                        draft.delete()
+                        draft = replacement
+                    elif upload_id:
+                        draft.filename = filename
+                        draft.content = content
+                        draft.save(update_fields=["filename", "content"])
+            except DomainError as exc:
+                form.add_error(None, str(exc))
+            else:
+                return redirect("profiles:import-map", draft.pk)
     return _render_page(request, "profiles/imports/upload.html", {
-        "draft": draft, "form": form, "stage": "Upload",
+        "draft": draft, "form": form, "kind": kind, "stage": "Upload",
     })
 
 
@@ -182,11 +249,17 @@ def _render_mapping(request, draft):
     content = bytes(draft.content)
     kind = draft.configuration["kind"]
     sheets = read_import_content(content, draft.filename, list_sheets=True)
-    selecting_sheet = bool(sheets and request.method == "GET")
-    sheet_data = request.GET if selecting_sheet else request.POST
+    state = draft.configuration.get("mapping_state", {})
+    sheet_data = request.POST if request.method == "POST" else request.GET
+    if request.method == "GET" and "sheet" not in sheet_data and state.get("sheet"):
+        sheet_data = {"sheet": state["sheet"]}
+    elif request.method == "GET" and not sheet_data and len(sheets) == 1:
+        sheet_data = {"sheet": sheets[0]}
     sheet_form = WorksheetForm(sheet_data or None, sheets=sheets)
     context = {
         "draft": draft, "sheet_form": sheet_form, "has_sheets": bool(sheets), "stage": "Map",
+        "has_previous_matches": any(key in state for key in ("campus", "building")),
+        "operation_label": ImportBatch.OperationMode(draft.configuration["operation_mode"]).label,
     }
     if sheets and not sheet_form.is_valid():
         return _render_page(request, "profiles/imports/map.html", context)
@@ -202,32 +275,133 @@ def _render_mapping(request, draft):
     form = MappingForm(
         request.POST if request.method == "POST" else None,
         kind=kind, headers=source.headers,
+        initial=state.get("mapping") if state.get("sheet") == sheet else None,
     )
     context["form"] = form
+    context["all_columns_recognized"] = (
+        request.method == "GET" and not state and set(source.headers) <= set(form.suggestions.values())
+        and ("student_id" if kind == "students" else "staff_id") in form.suggestions
+    )
     if request.method == "POST" and form.is_valid():
-        configuration = dict(draft.configuration)
-        expected = configuration.pop("expected_check_in")
-        if expected:
-            expected = date.fromisoformat(expected)
+        mapping = {name: value for name, value in form.cleaned_data.items() if value}
+        next_state = {"sheet": sheet, "mapping": mapping}
         try:
             with transaction.atomic():
-                batch = ImportBatchService.create_draft(
-                    actor=request.import_admin, source=source, expected_check_in=expected,
-                    mapping={name: value for name, value in form.cleaned_data.items() if value},
-                    **configuration,
+                _invalidate_draft_review(request, draft)
+                if not request.POST.get("reset_matches") and all(
+                    state.get(name) == next_state[name] for name in ("sheet", "mapping")
+                ):
+                    next_state = {key: value for key, value in state.items() if key != "batch"}
+                can_match = kind == "students" and any(
+                    name in mapping for name in (
+                        *CAMPUS_REFERENCE_FIELDS[:2], *BUILDING_REFERENCE_FIELDS[:2],
+                    )
                 )
-                ImportBatchService.validate_batch(
-                    actor=request.import_admin, batch_id=batch.pk,
-                    expected_revision=batch.preview_revision,
-                )
+                if can_match:
+                    _, pending, _, _ = _location_step(source, draft.configuration, next_state)
+                    if pending:
+                        _save_mapping_state(draft, next_state)
+                        return redirect("profiles:import-match", draft.pk)
+                return _build_review(request, draft, source, next_state, retain=can_match)
         except (ImportFileError, DomainError) as exc:
             if isinstance(exc, PermissionDenied):
                 raise
             form.add_error(None, str(exc))
-        else:
-            draft.delete()
-            return redirect("profiles:import-detail", batch.pk)
     return _render_page(request, "profiles/imports/map.html", context)
+
+
+def _save_mapping_state(draft, state):
+    draft.configuration["mapping_state"] = state
+    draft.save(update_fields=["configuration"])
+
+
+def _location_step(source, configuration, state):
+    campuses = inspect_locations(source, state["mapping"], configuration, state, stage="campus")
+    if campuses[0]:
+        return "campus", *campuses
+    return "building", *inspect_locations(source, state["mapping"], configuration, state, stage="building")
+
+
+def _build_review(request, draft, source, state, *, retain):
+    configuration = draft.configuration
+    expected = configuration["expected_check_in"]
+    batch = ImportBatchService.create_draft(
+        actor=request.import_admin, source=source, mapping=state["mapping"],
+        kind=configuration["kind"], operation_mode=configuration["operation_mode"],
+        purpose=configuration["purpose"], defaults=configuration["defaults"],
+        expected_check_in=date.fromisoformat(expected) if expected else None,
+        reference_config=reference_config(configuration, state),
+    )
+    ImportBatchService.validate_batch(
+        actor=request.import_admin, batch_id=batch.pk, expected_revision=batch.preview_revision,
+    )
+    if retain:
+        _save_mapping_state(draft, {**state, "batch": str(batch.pk)})
+    else:
+        draft.delete()
+    return redirect("profiles:import-detail", batch.pk)
+
+
+@admin_import_view
+@require_http_methods(["GET", "POST"])
+@sensitive_variables()
+def match_locations(request, upload_id):
+    with transaction.atomic():
+        if request.method == "POST":
+            _require_admin(request.import_admin, lock=True)
+        draft = _upload_for(request, upload_id, lock=request.method == "POST")
+        state = draft.configuration.get("mapping_state", {})
+        if draft.configuration["kind"] != "students" or "mapping" not in state:
+            return redirect("profiles:import-map", draft.pk)
+        if state.get("batch"):
+            return redirect("profiles:import-detail", state["batch"])
+        try:
+            source = read_import_content(bytes(draft.content), draft.filename, sheet=state["sheet"])
+            stage, pending, targets, recognized = _location_step(source, draft.configuration, state)
+        except (ImportFileError, ValueError) as exc:
+            return _render_page(request, "profiles/imports/map.html", {
+                "draft": draft, "stage": "Map", "file_error": str(exc),
+            }, status=400)
+        matches = pending[:20]
+        # Avoid applying a page of choices to a different set of source values
+        # if another tab changes the draft or the reference catalog changes.
+        token = sha256(json.dumps(
+            [str(draft.pk), draft.configuration, stage, [match.key for match in matches]], sort_keys=True,
+        ).encode()).hexdigest()
+        form = LocationMatchForm(
+            request.POST if request.method == "POST" else None, matches=matches, targets=targets,
+        )
+        if request.method == "POST":
+            if request.POST.get("match_token") != token:
+                form.add_error(None, "This draft has changed. Review the current matches before continuing.")
+            elif form.is_valid():
+                next_state = {
+                    **state, stage: dict(state.get(stage, {})),
+                    f"skipped_{stage}": list(state.get(f"skipped_{stage}", [])),
+                }
+                for match, bound_field in form.entries:
+                    target = form.cleaned_data[bound_field.name]
+                    if target:
+                        next_state[stage][match.key] = target
+                    else:
+                        next_state[f"skipped_{stage}"].append(match.key)
+                try:
+                    with transaction.atomic():
+                        _, more, _, _ = _location_step(source, draft.configuration, next_state)
+                        if not more:
+                            return _build_review(request, draft, source, next_state, retain=True)
+                        _save_mapping_state(draft, next_state)
+                except (ImportFileError, DomainError) as exc:
+                    if isinstance(exc, PermissionDenied):
+                        raise
+                    form.add_error(None, str(exc))
+                else:
+                    return redirect("profiles:import-match", draft.pk)
+        return _render_page(request, "profiles/imports/match.html", {
+            "draft": draft, "form": form, "location_stage": stage, "match_token": token,
+            "pending_count": len(pending), "stage": "Match locations", "has_location_step": True,
+            "recognized": list(recognized.items())[:20], "recognized_count": len(recognized),
+        }, status=400 if form.errors else 200)
 
 
 @admin_import_view
@@ -248,7 +422,8 @@ def history(request):
 
 def _detail(request, batch, *, error=None, status=200):
     owner = batch.created_by_id == request.import_admin.pk
-    private = owner and report_available(batch, timezone.now())
+    now = timezone.now()
+    private = owner and report_available(batch, now)
     context = {
         "batch": batch,
         "owner": owner,
@@ -256,10 +431,21 @@ def _detail(request, batch, *, error=None, status=200):
         "error": error,
         "is_preview": batch.status == ImportBatch.Status.AWAITING_CONFIRMATION,
         "in_progress": batch.status in (ImportBatch.Status.QUEUED, ImportBatch.Status.PROCESSING),
+        "stalled": batch.status == ImportBatch.Status.PROCESSING
+        and batch.updated_at <= now - timedelta(minutes=settings.PROFILE_IMPORT_STALL_MINUTES),
     }
     if owner:
         if batch.status in UNCONFIRMED:
             context["stage"] = "Review"
+            edit_draft = ImportUpload.objects.filter(
+                owner=request.import_admin, expires_at__gt=timezone.now(),
+                configuration__mapping_state__batch=str(batch.pk),
+            ).only("pk", "configuration").first()
+            if edit_draft:
+                context["edit_draft"] = edit_draft
+                context["has_location_step"] = any(
+                    key in edit_draft.configuration["mapping_state"] for key in ("campus", "building")
+                )
         elif context["in_progress"]:
             context["stage"] = "Process"
         elif batch.status not in (ImportBatch.Status.CANCELLED, ImportBatch.Status.EXPIRED):
@@ -270,17 +456,40 @@ def _detail(request, batch, *, error=None, status=200):
         for row in page.object_list:
             values = row.plan_data.get("creation_values") or row.input_data
             row.display_values = decode_source_values(values) if values else {}
+            if batch.kind == ImportBatch.Kind.STUDENTS:
+                creation = row.plan_data.get("creation_state") or {}
+                academic = row.plan_data.get("academic_plan") or {}
+                state = academic.get("expected_state") or {}
+                row.resolved_campus = (creation.get("campus") or state.get("campus") or {}).get("name")
+                validated = creation.get("validated_values", {})
+                building = validated.get("building_id") or state.get("building")
+                row.resolved_building = (building or {}).get("name")
+                if validated.get("admission_status") and validated.get("eligibility_status"):
+                    row.admission_label = Student.AdmissionStatus(validated["admission_status"]).label
+                    row.eligibility_label = Student.EligibilityStatus(validated["eligibility_status"]).label
+                    row.display_values.pop("admission_status", None)
+                    row.display_values.pop("eligibility_status", None)
+                for field in ("campus_id", "building_id"):
+                    row.display_values.pop(field, None)
             row.display_errors = [
                 ("Row" if name == "__all__" else name.replace("_", " ").capitalize(), errors)
                 for name, errors in row.validation_errors.items()
             ]
         planned = rows.exclude(planned_action="").values("planned_action").annotate(total=Count("pk"))
+        identifier = "student_id" if batch.kind == ImportBatch.Kind.STUDENTS else "staff_id"
         context.update(
             page_obj=page,
             planned={item["planned_action"]: item["total"] for item in planned},
             ready_count=rows.filter(plan_data__readiness__ready=True).count(),
+            duplicate_count=rows.filter(
+                Q(**{f"validation_errors__{identifier}__contains": [DUPLICATE_IDENTIFIER_MESSAGE]})
+                | Q(validation_errors__account_email__contains=[DUPLICATE_EMAIL_MESSAGE]),
+            ).count(),
             can_validate=batch.status in UNCONFIRMED,
         )
+    context["attention"] = batch.status in (
+        ImportBatch.Status.FAILED, ImportBatch.Status.COMPLETED_WITH_ERRORS, ImportBatch.Status.VALIDATION_FAILED,
+    )
     if owner:
         context["credential_count"] = available_credential_count(batch)
         context["reauth_form"] = ReauthenticationForm()
@@ -313,7 +522,12 @@ def batch_action(request, batch_id, action):
     if action == "confirm":
         options["approve_partial"] = form.cleaned_data["approve_partial"]
     try:
-        operations[action](actor=request.import_admin, batch_id=batch_id, **options)
+        with transaction.atomic():
+            operations[action](actor=request.import_admin, batch_id=batch_id, **options)
+            if action in ("confirm", "cancel"):
+                ImportUpload.objects.filter(
+                    owner=request.import_admin, configuration__mapping_state__batch=str(batch_id),
+                ).delete()
     except (PermissionDenied, NotFoundError):
         raise
     except DomainError as exc:
@@ -330,25 +544,13 @@ def _download(content, content_type, filename):
     return response
 
 
-def _safe_cell(value):
-    if value is None:
-        return ""
-    rendered = str(value)
-    normalized = unicodedata.normalize("NFKC", rendered)
-    for character in normalized:
-        if character.isspace() or unicodedata.category(character).startswith("C"):
-            continue
-        return "'" + rendered if character in "=+-@" else rendered
-    return rendered
-
-
 @sensitive_variables()
 def _csv_download(filename, headers, rows):
     response = _download("\ufeff", "text/csv; charset=utf-8", filename)
     writer = csv.writer(response)
-    writer.writerow(headers)
+    writer.writerow([safe_spreadsheet_cell(header) for header in headers])
     for row in rows:
-        writer.writerow([_safe_cell(value) for value in row])
+        writer.writerow([safe_spreadsheet_cell(value) for value in row])
     return response
 
 
@@ -357,8 +559,9 @@ def _csv_download(filename, headers, rows):
 def template_download(request, kind, file_format):
     kind = _kind_or_404(kind)
     try:
-        filename = template_filename(kind=kind, file_format=file_format)
-        content = generate_import_template(kind=kind, file_format=file_format)
+        advanced = request.GET.get("variant") == "advanced"
+        filename = template_filename(kind=kind, file_format=file_format, advanced=advanced)
+        content = generate_import_template(kind=kind, file_format=file_format, advanced=advanced)
     except ValueError as exc:
         raise Http404 from exc
     content_type = "text/csv; charset=utf-8"

@@ -1,5 +1,4 @@
 from datetime import timedelta, date, datetime
-from django.contrib.auth import get_user_model
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # DJANGO EXCEPTIONS
@@ -13,6 +12,9 @@ from django.core.exceptions import (
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.audit.services import record
+from apps.notifications.services import Audience, notify_operations, publish
+
 # MODELS IMPORT
 from apps.assignments.models import (
     Assignment, 
@@ -22,7 +24,7 @@ from apps.assignments.models import (
 )
 
 # CORE AND APPLICATION EXCEPTIONS
-from apps.core.db.locking import lock_instance, get_locked_instance
+from apps.core.db.locking import get_locked_instance, lock_instance, lock_rows
 from apps.core.exceptions import (
     ConflictError,
     NotFoundError,
@@ -31,6 +33,7 @@ from apps.core.exceptions import (
 )
 
 # POLICIES
+from apps.core.policies.actor import current_actor
 from apps.core.policies.assignment_policy import AssignmentPolicy
 from apps.assignments.services.housing_validation import (
     require_building_authorization, validate_housing_bed, validate_housing_student,
@@ -63,17 +66,28 @@ def _last_check_in_date(assignment):
     )
 
 
+def notify_resident(event, assignment, *, occurrence=None):
+    publish(event, target=assignment.pk, recipients=[assignment.student.user_id], occurrence=occurrence)
+
+
+def notify_arrival(event, assignment):
+    deadline = assignment.check_in_deadline
+    notify_resident(event, assignment, occurrence=deadline)
+    notify_operations(event, target=assignment.pk, building=assignment.bed.room.floor.building,
+                      audience=Audience.OPERATIONS, occurrence=deadline)
+
+
 class AssignmentService:
     """Manage the reservation lifecycle for allocation-origin assignments."""
 
-    @staticmethod
-    def _get_locked_assignment(assignment_id):
-        """
-        Lock the student, accommodation hierarchy, and assignment in order.
+    @classmethod
+    def _get_locked_assignment(cls, assignment_id):
+        assignment_id = Assignment._meta.pk.to_python(assignment_id)
+        return cls.lock_assignments([assignment_id])[assignment_id]
 
-        The initial read identifies the rows to lock. The second read
-        supplies the current state for authorization and validation.
-        """
+    @staticmethod
+    def lock_assignments(assignment_ids):
+        """Lock all students and accommodation paths by tier before assignment rows."""
         assignments = Assignment.objects.select_related(
             "student",
             "bed__room__floor__building__campus__university",
@@ -97,27 +111,26 @@ class AssignmentService:
             )
 
         try:
-            reference = assignments.get(pk=assignment_id)
-            resources = lock_path(reference)
+            references = assignments.in_bulk(assignment_ids)
+            paths = {pk: lock_path(references[pk]) for pk in assignment_ids}
 
             # The accommodation services take exclusive locks when
-            # changing these resources. Check-in only reads their state.
-            for resource in resources:
-                lock_instance(resource, mode="shared")
-
-            lock_instance(reference, mode="exclusive")
-            assignment = assignments.get(pk=assignment_id)
-        except ObjectDoesNotExist as exc:
+            # changing these resources. Assignment operations only read them.
+            for tier in zip(*paths.values(), strict=True):
+                lock_rows(type(tier[0]), (resource.pk for resource in tier), mode="shared")
+            lock_rows(Assignment, assignment_ids)
+            current = assignments.in_bulk(assignment_ids)
+        except (ObjectDoesNotExist, KeyError) as exc:
             raise NotFoundError(
                 "The assignment or its accommodation could not be found."
             ) from exc
 
-        if lock_path(assignment) != resources:
+        if {pk: lock_path(assignment) for pk, assignment in current.items()} != paths:
             raise ConflictError(
                 "The assignment's student or accommodation changed. Please retry."
             )
 
-        return assignment
+        return current
 
     @staticmethod
     def _require_allocation_reservation(assignment):
@@ -150,6 +163,7 @@ class AssignmentService:
         """Cancel a reservation and record who cancelled it and why."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_cancel_reservation(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to cancel this reservation."
@@ -164,6 +178,8 @@ class AssignmentService:
         assignment.cancelled_at = timezone.now()
         assignment.cancelled_by = actor
         assignment.cancellation_reason = reason.strip()
+        record("assignment.reservation_cancelled", assignment, actor=actor, building=assignment.bed.room.floor.building, context={"reason_recorded": bool(reason)})
+        notify_resident("reservation_cancelled", assignment)
 
         return cls._save_assignment(
             assignment,
@@ -181,27 +197,17 @@ class AssignmentService:
         """Check in a student, recording explicit early approval when needed."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
-        actor = get_user_model().objects.filter(pk=actor.pk).first()
-        if actor is None or not AssignmentPolicy.can_check_in(actor, assignment):
+        actor = current_actor(actor, lock=True)
+        if not AssignmentPolicy.can_check_in(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to check in this student."
             )
 
-        cls._require_allocation_reservation(assignment)
-
-        bed = assignment.bed
-        building = bed.room.floor.building
-        campus = building.campus
-
         # Take the timestamp after locking. A call that waited across
         # midnight must use the new campus-local date.
         now = timezone.now()
-        local_date = _campus_local_date(campus, now)
-
-        if local_date > _last_check_in_date(assignment):
-            raise ConflictError("The check-in deadline and grace period have passed.")
-
-        is_early = local_date < assignment.expected_check_in
+        day = cls.arrival_date(assignment, now=now)
+        is_early = day < assignment.expected_check_in
 
         if is_early:
             if approve_early is not True:
@@ -212,9 +218,35 @@ class AssignmentService:
                     "You do not have permission to approve early check-in."
                 )
 
+        cls.validate_arrival_mapping(assignment, day=day)
+        assignment.status = Assignment.Status.CHECKED_IN
+        assignment.actual_check_in = now
+        assignment.early_check_in_approved_by = actor if is_early else None
+        record("assignment.checked_in", assignment, actor=actor, building=assignment.bed.room.floor.building)
+        notify_resident("checked_in", assignment)
+
+        return cls._save_assignment(
+            assignment,
+            fields=["status", "actual_check_in", "early_check_in_approved_by"],
+        )
+
+    @classmethod
+    def arrival_date(cls, assignment, *, now):
+        """Return the campus-local check-in date for an open ordinary reservation."""
+        cls._require_allocation_reservation(assignment)
+        day = _campus_local_date(assignment.bed.room.floor.building.campus, now)
+        if day > _last_check_in_date(assignment):
+            raise ConflictError("The check-in deadline and grace period have passed.")
+        return day
+
+    @staticmethod
+    def validate_arrival_mapping(assignment, *, day):
+        """Validate the student and the exact reserved bed on the campus-local day."""
+        bed = assignment.bed
+        building = bed.room.floor.building
         student = assignment.student
         validate_housing_student(student, assignment)
-        require_building_authorization(student, building, local_date)
+        require_building_authorization(student, building, day)
         member = assignment.allocation_member
         if (
             member is None or member.student_id != student.pk or member.assigned_bed_id != bed.pk
@@ -222,15 +254,6 @@ class AssignmentService:
         ):
             raise ConflictError("The reservation no longer matches its allocation. Review the allocation before check-in.")
         validate_housing_bed(student, bed, reservation=assignment)
-
-        assignment.status = Assignment.Status.CHECKED_IN
-        assignment.actual_check_in = now
-        assignment.early_check_in_approved_by = actor if is_early else None
-
-        return cls._save_assignment(
-            assignment,
-            fields=["status", "actual_check_in", "early_check_in_approved_by"],
-        )
         
     @classmethod
     @transaction.atomic
@@ -257,6 +280,8 @@ class AssignmentService:
                 assignment,
                 fields=["status", "expired_at"],
             )
+            record("assignment.reservation_expired", assignment, actor=None, building=assignment.bed.room.floor.building)
+            notify_resident("reservation_expired", assignment)
             return "expired"
 
         if (
@@ -265,9 +290,26 @@ class AssignmentService:
         ):
             assignment.overdue_at = now
             cls._save_assignment(assignment, fields=["overdue_at"])
+            notify_arrival("arrival_overdue", assignment)
             return "overdue"
 
+        if 0 <= (assignment.check_in_deadline - local_date).days <= 2:
+            notify_arrival("arrival_due", assignment)
         return None
+
+    @classmethod
+    @transaction.atomic
+    def process_departure_reminder(cls, *, assignment_id):
+        assignment = cls._get_locked_assignment(assignment_id)
+        if assignment.status != Assignment.Status.CHECKED_IN or not assignment.expected_check_out:
+            return
+        building = assignment.bed.room.floor.building
+        local_date = _campus_local_date(building.campus, timezone.now())
+        remaining = (assignment.expected_check_out - local_date).days
+        if remaining <= 2:
+            event = "departure_due" if remaining >= 0 else "departure_overdue"
+            notify_operations(event, target=assignment.pk, building=building, audience=Audience.OPERATIONS,
+                              occurrence=assignment.expected_check_out)
     
     @classmethod
     def _get_extension_local_date(cls, assignment, now):
@@ -315,6 +357,7 @@ class AssignmentService:
         """Request a later check-in deadline for the student's reservation."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_request_extension(actor, assignment):
             raise PermissionDenied(
                 "You can only request an extension for your own assignment."
@@ -341,13 +384,17 @@ class AssignmentService:
         ).exists():
             raise ConflictError("This assignment already has a pending extension.")
 
-        return cls._save_workflow_request(
+        request = cls._save_workflow_request(
             AssignmentExtension(
                 assignment=assignment,
                 requested_check_in_deadline=requested_check_in_deadline,
                 reason=reason.strip(),
             )
         )
+        record("assignment.extension_requested", request, actor=actor, building=assignment.bed.room.floor.building, context={"assignment_id": assignment.pk})
+        notify_operations("extension_review", target=assignment.pk, building=assignment.bed.room.floor.building,
+                          occurrence=request.pk)
+        return request
 
     @classmethod
     @transaction.atomic
@@ -377,6 +424,7 @@ class AssignmentService:
 
         extension.assignment = assignment
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_decide_extension(actor, extension):
             raise PermissionDenied(
                 "You do not have permission to decide this extension."
@@ -420,6 +468,9 @@ class AssignmentService:
         extension.decided_by = actor
         extension.decided_at = now
         extension.decision_note = decision_note.strip()
+        record("assignment.extension_decided", extension, actor=actor, building=assignment.bed.room.floor.building, new={"approved": approve})
+        notify_resident("extension_approved" if approve else "extension_rejected", assignment,
+                        occurrence=extension.pk)
 
         return cls._save_workflow_request(
             extension,
@@ -439,6 +490,7 @@ class AssignmentService:
         """Submit a checkout request for the student's occupied assignment."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_request_checkout(actor, assignment):
             raise PermissionDenied(
                 "You can only request checkout for your own assignment."
@@ -461,13 +513,17 @@ class AssignmentService:
         ).exists():
             raise ConflictError("This assignment already has a pending checkout request.")
 
-        return cls._save_workflow_request(
+        request = cls._save_workflow_request(
             CheckoutRequest(
                 assignment=assignment,
                 requested_checkout_date=requested_checkout_date,
                 reason=reason.strip(),
             )
         )
+        record("assignment.checkout_requested", request, actor=actor, building=assignment.bed.room.floor.building, context={"assignment_id": assignment.pk})
+        notify_operations("checkout_review", target=assignment.pk, building=assignment.bed.room.floor.building,
+                          occurrence=request.pk)
+        return request
 
     @classmethod
     @transaction.atomic
@@ -505,6 +561,7 @@ class AssignmentService:
 
         checkout_request.assignment = assignment
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_resolve_checkout_request(actor, checkout_request):
             raise PermissionDenied(
                 "You do not have permission to resolve this checkout request."
@@ -550,6 +607,9 @@ class AssignmentService:
         checkout_request.decided_by = actor
         checkout_request.decided_at = now
         checkout_request.decision_note = decision_note.strip()
+        record("assignment.checkout_decided", checkout_request, actor=actor, building=assignment.bed.room.floor.building, new={"approved": approve})
+        notify_resident("checkout_approved" if approve else "checkout_rejected", assignment,
+                        occurrence=checkout_request.pk)
 
         return cls._save_workflow_request(
             checkout_request,
@@ -594,6 +654,7 @@ class AssignmentService:
         """Record the decision on an active assignment's pending review."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_review_eligibility(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to decide this eligibility review."
@@ -618,6 +679,8 @@ class AssignmentService:
         )
         assignment.reviewed_by = actor
         assignment.reviewed_at = timezone.now()
+        record("assignment.eligibility_decided", assignment, actor=actor,
+               building=assignment.bed.room.floor.building, new={"approved": approve})
 
         return cls._save_assignment(
             assignment,
@@ -648,6 +711,7 @@ class AssignmentService:
         """Administratively end a checked-in assignment after departure."""
         assignment = cls._get_locked_assignment(assignment.pk)
 
+        actor = current_actor(actor, lock=True)
         if not AssignmentPolicy.can_terminate_assignment(actor, assignment):
             raise PermissionDenied(
                 "You do not have permission to terminate this assignment."
@@ -670,6 +734,8 @@ class AssignmentService:
         assignment.terminated_by = actor
         assignment.terminated_at = timezone.now()
         assignment.termination_reason = reason.strip()
+        record("assignment.ended", assignment, actor=actor, building=assignment.bed.room.floor.building)
+        notify_resident("assignment_ended", assignment)
 
         return cls._save_assignment(
             assignment,

@@ -1,0 +1,117 @@
+{% extends "layouts/workspace.html" %}
+{% load static housing_labels %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block workspace_breadcrumbs %}
+    {% url "assignments:allocation-request-list" as queue_url %}
+    {% include "includes/breadcrumbs.html" with parent_label="Allocations" parent_url=queue_url current_label=title only %}
+{% endblock %}
+
+{% block content %}
+<header class="dms-page-header"><h1 class="dms-page-title">{{ title }}</h1></header>
+<div class="dms-workflow-layout dms-workspace-workflow">
+    {% include "includes/workflow_progress.html" %}
+<form method="post" class="dms-panel dms-workflow-stage" data-allocation-workspace>
+    {% csrf_token %}
+    {% if workspace_destination %}<input type="hidden" name="workspace_destination" value="{{ workspace_destination }}">{% endif %}
+    {% if saved_room and not review.mapping_form %}
+        {% if not review.choose_method or saved_beds %}<input type="hidden" name="selected_room" value="{{ saved_room }}">{% endif %}
+    {% endif %}
+    {% if not review.mapping_form or current_step == 3 %}
+        {% for name, value in saved_beds.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    {% endif %}
+    {% if selected_recommendation %}<input type="hidden" name="saved_recommendation" value="{{ selected_recommendation }}">{% endif %}
+
+    {% if authorization_issue %}
+        {% include "assignments/allocation_authorization.html" %}
+    {% elif current_step == 1 %}
+        {% include "assignments/allocation_students.html" %}
+    {% else %}
+        {% for field in form %}
+            {% if not review.choose_method or field.name != "method" %}{{ field.as_hidden }}{% endif %}
+        {% endfor %}
+        <input type="hidden" name="q" value="{{ candidate_query }}">
+        <input type="hidden" name="roster_page_current" value="{{ candidate_page.number }}">
+        {% if review.choose_method or current_step == 3 %}
+            <input type="hidden" name="inventory_floor" value="{{ inventory_floor }}">
+            <input type="hidden" name="inventory_position" value="{{ inventory_position }}">
+        {% endif %}
+        <section class="dms-form-section">
+            {% include "includes/form_errors.html" with form=form only %}
+            <h2 class="h5">{% if current_step == 3 %}Allocation summary{% else %}Accommodation details{% endif %}</h2>
+            {% include "assignments/allocation_schedule_summary.html" %}
+            {% if form.cleaned_data.allow_partial %}
+                <p>Group agreed to partial allocation. Students without beds remain pending.</p>
+            {% endif %}
+
+            {% if review.choose_method %}
+                <fieldset>
+                    <legend class="h6">How should beds be selected?</legend>
+                    {% if saved_beds or selected_recommendation %}
+                        <p>Your {{ review.method.label|lower }} selection is saved. Clear it here to change methods.</p>
+                        <input type="hidden" name="method" value="{{ review.method.value }}">
+                        <button class="btn btn-outline-secondary mb-2" type="submit" name="action" value="clear_beds" formnovalidate>Clear bed selections</button>
+                    {% else %}
+                        <div class="dms-allocation-methods">
+                            <label><input class="form-check-input" type="radio" name="method" value="AUTOMATIC" {% if review.method.value == "AUTOMATIC" %}checked{% endif %}> <strong>Automatic</strong><span>Let CampusDorm choose suitable beds.</span></label>
+                            <label><input class="form-check-input" type="radio" name="method" value="RECOMMENDED" {% if review.method.value == "RECOMMENDED" %}checked{% endif %}> <strong>Recommended</strong><span>Review and select a suggested arrangement.</span></label>
+                            <label><input class="form-check-input" type="radio" name="method" value="MANUAL" {% if review.method.value == "MANUAL" %}checked{% endif %}> <strong>Manual</strong><span>Choose the exact room and bed yourself.</span></label>
+                        </div>
+                    {% endif %}
+                </fieldset>
+            {% elif current_step == 3 %}
+                {% if review.room %}<input type="hidden" name="selected_room" value="{{ review.room.pk }}">{% endif %}
+                {% if review.exact_snapshot %}<input type="hidden" name="exact_review" value="{{ review.exact_snapshot }}">{% endif %}
+                {% if review.method.value == "AUTOMATIC" %}
+                    <p>CampusDorm will choose suitable beds when you confirm. If beds are unavailable and the group agreed to partial allocation, students without beds will remain pending.</p>
+                {% endif %}
+                <h3 class="h6">Selected students</h3>
+                <ul class="list-group list-group-flush">
+                    {% if review.exact_rows %}
+                        {% for student, bed in review.exact_rows %}
+                            <li class="list-group-item px-0 dms-allocation-summary-row">
+                                <span><strong>{{ student.full_name }}</strong><br><small>{{ student.student_id }}</small></span>
+                                {% if bed %}<span>Floor {{ bed.room.floor.floor_number }} · Room {{ bed.room.room_number }} · Bed {{ bed.position }}</span>
+                                {% else %}<span class="dms-status" data-tone="warning">Remains pending</span>{% endif %}
+                            </li>
+                        {% endfor %}
+                    {% else %}
+                        {% for student in review.students %}
+                            <li class="list-group-item px-0"><strong>{{ student.full_name }}</strong> <small>{{ student.student_id }}</small></li>
+                        {% endfor %}
+                    {% endif %}
+                </ul>
+            {% else %}
+                {% include "assignments/allocation_review.html" %}
+            {% endif %}
+        </section>
+        <div class="dms-form-actions">
+            <button type="submit" formnovalidate name="action" value="edit" class="btn btn-outline-secondary">Edit students and schedule</button>
+            {% if current_step == 3 %}
+                <button type="submit" formnovalidate name="action" value="{% if review.method.value == 'AUTOMATIC' %}accommodation{% else %}configure_method{% endif %}" class="btn btn-outline-secondary">Edit accommodation</button>
+                {% if review.method.value == "AUTOMATIC" %}
+                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-dark">Reserve beds</button>
+                {% elif review.can_finalize %}
+                    <button type="submit" name="action" value="confirm_reserve" class="btn btn-dark">Reserve selected beds</button>
+                {% else %}
+                    <button type="submit" name="action" value="confirm_save" class="btn btn-dark">Submit for approval</button>
+                {% endif %}
+            {% elif review.choose_method %}
+                <button type="submit" name="action" value="configure_method" class="btn btn-dark">Continue</button>
+            {% else %}
+                <button type="submit" formnovalidate name="action" value="accommodation" class="btn btn-outline-secondary">Change method</button>
+                {% if review.page and review.method.value == "RECOMMENDED" or review.retained_recommendation or review.mapping_form %}
+                    <button type="submit" name="action" value="review_selection" formnovalidate class="btn btn-dark">Review allocation</button>
+                {% endif %}
+            {% endif %}
+        </div>
+    {% endif %}
+</form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+    {{ block.super }}
+    <script src="{% static 'js/allocation-workspace.js' %}" defer></script>
+{% endblock %}

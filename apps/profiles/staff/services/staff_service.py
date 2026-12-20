@@ -4,6 +4,7 @@ from django.contrib.admin.models import LogEntry
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
 
+from apps.core.audit.services import record
 from apps.core.db.identity_references import get_identity_references
 from apps.core.db.identity_locks import lock_institutional_identifier
 
@@ -16,6 +17,7 @@ from apps.accommodations.models import Building
 from apps.core.exceptions import ConflictError, NotFoundError, PermissionDenied, ValidationError
 from apps.core.models.gender_model import Gender
 from apps.core.policies import StaffPolicy
+from apps.core.policies.actor import current_actor
 from apps.profiles.staff.models.staff_models import Staff
 
 
@@ -154,7 +156,9 @@ class StaffService:
 
         try:
             with transaction.atomic():
-                return StaffService._save(staff)
+                staff = StaffService._save(staff)
+                record("staff.provisioned", staff, actor=actor, building=staff.building)
+                return staff
         except IntegrityError:
             StaffService._check_duplicate_profile(user, staff_id)
             raise
@@ -200,7 +204,7 @@ class StaffService:
         staff.last_name = last_name.strip()
         staff.gender = gender
 
-        return StaffService._save(
+        staff = StaffService._save(
             staff,
             (
                 "first_name",
@@ -209,6 +213,8 @@ class StaffService:
                 "gender",
             ),
         )
+        record("staff.profile_updated", staff, actor=actor, building=staff.building)
+        return staff
         
     @staticmethod
     def assign_staff_to_building(
@@ -262,6 +268,7 @@ class StaffService:
         caller explicitly requests a different role.
         """
 
+        actor = current_actor(actor, lock=True)
         if not StaffPolicy.can_transfer_staff(
             actor,
             staff,
@@ -282,12 +289,14 @@ class StaffService:
             expected_building_id=expected_building_id,
         )
 
-        return StaffService._set_placement(
+        staff = StaffService._set_placement(
             actor,
             staff,
             new_building,
             new_role,
         )
+        record("staff.placement_changed", staff, actor=actor, building=staff.building, new={"staff_role": staff.role, "building_id": staff.building_id})
+        return staff
         
     @staticmethod
     @transaction.atomic
@@ -301,6 +310,7 @@ class StaffService:
     ) -> Staff:
         """Change operational authority without modifying account access."""
 
+        actor = current_actor(actor, lock=True)
         if not StaffPolicy.can_change_staff_role(actor, staff):
             raise PermissionDenied(
                 "You do not have permission to change staff roles."
@@ -332,7 +342,9 @@ class StaffService:
 
         staff.role = role
 
-        return StaffService._save(staff, ("role",))
+        staff = StaffService._save(staff, ("role",))
+        record("staff.role_changed", staff, actor=actor, building=staff.building, new={"staff_role": staff.role})
+        return staff
     
     @staticmethod
     def activate_staff(
@@ -442,6 +454,9 @@ class StaffService:
         # Global administrators do not have a building staff profile.
         # Preserve the existing administrator locking path.
         if StaffPolicy.is_global_admin(actor):
+            actor = current_actor(actor, lock=True)
+            if not StaffPolicy.is_global_admin(actor):
+                raise PermissionDenied("Your staff management authority has changed.")
             target = (
                 StaffService._lock_staff_for_management(
                     actor=actor,
@@ -617,10 +632,12 @@ class StaffService:
         user.is_active = (
             account_status == User.AccountStatus.ACTIVE
         )
+        if not user.is_active:
+            user.session_version += 1
 
         try:
             user.save(
-                update_fields=("accountStatus", "is_active"),
+                update_fields=("accountStatus", "is_active", "session_version"),
             )
 
         except DjangoValidationError as exc:
@@ -853,12 +870,14 @@ class StaffService:
             target_status
         ]
 
-        return cls._set_status(
+        staff = cls._set_status(
             staff,
             user=account,
             profile_status=target_status,
             account_status=account_status,
         )
+        record("staff.status_changed", staff, actor=actor, building=staff.building, new={"account_status": account_status})
+        return staff
 
 
     @staticmethod
@@ -1010,6 +1029,7 @@ class StaffService:
                         "The associated staff account no longer exists."
                     ) from exc
 
+                actor = current_actor(actor, lock=True)
                 if not StaffPolicy.can_delete_staff(actor, staff):
                     raise PermissionDenied(
                         "You do not have permission "

@@ -1,0 +1,18 @@
+{% if room.inventory_beds %}
+    <ul class="dms-inventory-beds list-unstyled mb-0">
+        {% for bed in room.inventory_beds %}
+            <li>
+                <a class="dms-inventory-bed dms-status" data-tone="{{ bed.state_tone }}"
+                   data-record-drawer="bed" href="{% url 'accommodation:bed-detail' bed.pk %}">
+                    <span class="visually-hidden">Room {{ room.full_code }} bed </span>
+                    <strong>{{ bed.position }}</strong>
+                    <i class="bi {{ bed.state_icon }}" aria-hidden="true"></i>
+                    <span class="{% if not show_state %}visually-hidden{% endif %}">{{ bed.state_label }}</span>
+                    <span class="visually-hidden">. Condition {{ bed.get_status_display }}</span>
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+{% else %}
+    <p class="small text-muted mb-0">No bed records.</p>
+{% endif %}

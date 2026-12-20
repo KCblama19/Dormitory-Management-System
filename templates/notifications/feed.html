@@ -1,0 +1,61 @@
+{% extends "layouts/workspace.html" %}
+{% load i18n %}
+{% block title %}{% translate "Notifications" %} · CampusDorm{% endblock %}
+{% block workspace_breadcrumbs %}{% translate "Notifications" as heading %}{% include "includes/breadcrumbs.html" with current_label=heading only %}{% endblock %}
+{% block content %}
+<section class="dms-notification-feed" aria-labelledby="notifications-title">
+    <div class="d-flex justify-content-between flex-wrap align-items-start gap-3 mb-3">
+        <div>
+            <h1 id="notifications-title">{% translate "Notifications" %}</h1>
+            <p class="text-body-secondary mb-0">{% translate "Review your CampusDorm updates and requests that need attention." %}</p>
+        </div>
+        {% if notification_preview.unread %}
+        <form method="post" action="{% url 'notifications:mark-all-read' %}">
+            {% csrf_token %}
+            {% if unread_view %}<input type="hidden" name="view" value="unread">{% endif %}
+            <button class="btn dms-notification-primary" type="submit">{% translate "Mark all read" %}</button>
+        </form>
+        {% endif %}
+    </div>
+    <div class="dms-notification-surface">
+        <nav class="nav nav-underline dms-notification-filters" aria-label="{% translate 'Notification filters' %}">
+            <a class="nav-link{% if not unread_view %} active{% endif %}" href="{% url 'notifications:feed' %}"{% if not unread_view %} aria-current="page"{% endif %}>{% translate "All" %}</a>
+            <a class="nav-link{% if unread_view %} active{% endif %}" href="{% url 'notifications:feed' %}?view=unread"{% if unread_view %} aria-current="page"{% endif %}>{% translate "Unread" %} <span class="dms-notification-count">{{ notification_preview.unread }}</span></a>
+        </nav>
+        <ul class="list-unstyled mb-0">
+            {% for item in page %}
+                <li class="dms-notification-row{% if not item.read_at %} dms-notification-unread{% endif %}">
+                    <div>
+                        {% include "notifications/item.html" %}
+                        <p class="mb-0 mt-1">{{ item.content.description }}</p>
+                    </div>
+                    {% if not item.read_at %}
+                    <form method="post" action="{% url 'notifications:mark-read' item.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="page" value="{{ page.number }}">
+                        {% if unread_view %}<input type="hidden" name="view" value="unread">{% endif %}
+                        <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="{% blocktranslate with title=item.content.title %}Mark {{ title }} as read{% endblocktranslate %}">{% translate "Mark as read" %}</button>
+                    </form>
+                    {% endif %}
+                </li>
+            {% empty %}
+                <li class="dms-notification-row text-body-secondary">
+                    {% if unread_view %}{% translate "You’re all caught up. You have no unread notifications." %}
+                    {% else %}{% translate "You have no notifications yet." %}{% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+        {% if page.has_other_pages %}
+        <nav class="dms-notification-pagination" aria-label="{% translate 'Notification pages' %}">
+            {% if page.has_previous %}
+            <a class="btn btn-sm btn-outline-secondary" href="?page={{ page.previous_page_number }}{% if unread_view %}&amp;view=unread{% endif %}">{% translate "Previous" %}</a>
+            {% endif %}
+            <span>{% blocktranslate with current=page.number total=page.paginator.num_pages %}Page {{ current }} of {{ total }}{% endblocktranslate %}</span>
+            {% if page.has_next %}
+            <a class="btn btn-sm btn-outline-secondary" href="?page={{ page.next_page_number }}{% if unread_view %}&amp;view=unread{% endif %}">{% translate "Next" %}</a>
+            {% endif %}
+        </nav>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

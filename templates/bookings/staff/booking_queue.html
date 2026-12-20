@@ -18,42 +18,62 @@
         </div>
     </header>
     {% include "bookings/includes/tabs.html" with filter_label="Booking review views" %}
-    <section class="dms-panel" aria-label="Building bookings">
-        <form method="get" class="dms-form-section booking-filter" aria-label="Filter bookings">
+    <nav class="booking-mode d-flex flex-wrap gap-2 mb-2" aria-label="Booking type">
+        {% for value, label in booking_kinds %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% querystring kind=value page=None %}"{% if kind == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </nav>
+    <section class="dms-panel" aria-label="Building bookings" data-booking-queue>
+        <form method="get" class="dms-form-section booking-filter" aria-label="Filter bookings" data-directory-filters>
             <input type="hidden" name="section" value="{{ section }}">
+            <input type="hidden" name="kind" value="{{ kind }}">
             {% for field in filters %}
-                <div data-enhanced-select>{% include "includes/form_field.html" with field=field only %}</div>
+                {% if field.name != "kind" %}<div>
+                    {% if field.name == "q" %}{% include "includes/form_field.html" with field=field search=True only %}
+                    {% else %}{% include "includes/form_field.html" with field=field only %}{% endif %}
+                </div>{% endif %}
             {% endfor %}
             <button type="submit" class="btn btn-primary">Apply filters</button>
-            <a class="btn btn-outline-secondary" href="?section={{ section }}">Clear filters</a>
+            {% if request.GET.q or request.GET.period %}
+                <a class="btn btn-outline-secondary" href="{% querystring q=None period=None page=None %}" data-filter-link>Clear filters</a>
+            {% endif %}
         </form>
         <div class="table-responsive">
             <table class="table dms-table" aria-label="Building bookings">
                 <thead>
                     <tr>
-                        <th scope="col">Applicant</th>
+                        <th scope="col">{% if kind == "group" %}Organizer{% else %}Applicant{% endif %}</th>
                         <th scope="col">Room</th>
-                        <th scope="col">Group consent</th>
                         <th scope="col">Status</th>
                         <th scope="col">Planned check-in</th>
                         <th scope="col">{% if section == "history" %}Closed{% elif section == "consent" %}Response deadline{% else %}Hold deadline{% endif %}</th>
+                        <th scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for booking in bookings %}
-                        <tr>
+                        {% url 'bookings:staff_booking_detail' building.pk booking.pk as booking_url %}
+                        <tr data-record-row>
                             <th scope="row">
-                                <a data-record-drawer href="{% url 'bookings:staff_booking_detail' building.pk booking.pk %}">{{ booking.applicant.full_name }}</a>
-                                <div class="small text-muted">{{ booking.applicant.student_id }} · {% if booking.roommate_group_id %}Group{% else %}Individual{% endif %}</div>
+                                <a data-record-link data-record-drawer href="{{ booking_url }}">{{ booking.applicant.full_name }}</a>
+                                {% if booking.roommate_group_id %}
+                                    <div class="small text-muted fw-normal">{{ booking.roommate_group.name }} · {{ booking.participant_total }} participants</div>
+                                    {% if section == "consent" %}<div class="small text-muted fw-normal">{{ booking.consent_accepted }} of {{ booking.participant_total }} accepted</div>{% endif %}
+                                {% else %}
+                                    <div class="small text-muted fw-normal">{{ booking.applicant.student_id }}</div>
+                                {% endif %}
                             </th>
-                            <td>{{ booking.room.full_code }}<div class="small text-muted">{{ booking.period.name }}</div></td>
-                            <td>{% if booking.roommate_group_id %}{{ booking.consent_accepted }} of {{ booking.participant_total }} accepted{% else %}—{% endif %}</td>
+                            <td>{{ booking.room.full_code }}
+                                {% if not booking.roommate_group_id and booking.requested_bed_position %}<div class="small text-muted">Bed {{ booking.requested_bed_position }}</div>{% endif %}
+                                <div class="small text-muted">{{ booking.period.name }}</div>
+                            </td>
                             <td>{% include "bookings/includes/status.html" %}</td>
                             <td>{{ booking.planned_check_in }}</td>
                             <td>{% if booking.closed_at %}{% format_campus_arrival booking.closed_at building.campus %}{% else %}{% format_campus_arrival booking.expires_at building.campus %}{% endif %}</td>
+                            <td><a data-record-drawer href="{{ booking_url }}" class="btn btn-sm btn-outline-secondary text-nowrap">View details<span class="visually-hidden"> for {{ booking.applicant.full_name }}</span></a></td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="6">No bookings match this view.</td></tr>
+                        <tr><td colspan="6" class="dms-empty-state">No bookings match this view.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
