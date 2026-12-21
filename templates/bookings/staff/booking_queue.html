@@ -29,8 +29,8 @@
             <input type="hidden" name="kind" value="{{ kind }}">
             {% for field in filters %}
                 {% if field.name != "kind" %}<div>
-                    {% if field.name == "q" %}{% include "includes/form_field.html" with field=field search=True only %}
-                    {% else %}{% include "includes/form_field.html" with field=field only %}{% endif %}
+                    {% if field.name == "q" %}{% include "includes/form_field.html" with field=field search=True quiet_label=True only %}
+                    {% else %}{% include "includes/form_field.html" with field=field quiet_label=True only %}{% endif %}
                 </div>{% endif %}
             {% endfor %}
             <button type="submit" class="btn btn-primary">Apply filters</button>

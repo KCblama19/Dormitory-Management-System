@@ -59,7 +59,7 @@
             {% if filter_form.errors %}
                 <div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>
             {% endif %}
-            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True quiet_label=True only %}
             {% include "includes/form_field.html" with field=filter_form.admission_status quiet_label=True only %}
             {% include "includes/form_field.html" with field=filter_form.eligibility_status quiet_label=True only %}
             {% include "includes/form_field.html" with field=filter_form.account_status quiet_label=True only %}
@@ -90,11 +90,12 @@
 
                     <thead>
                         <tr>
-                            <th scope="col">Student</th>
-                            <th scope="col">Campus and building</th>
-                            <th scope="col">Admission</th>
-                            <th scope="col">Housing eligibility</th>
-                            <th scope="col">Account</th>
+                            <th scope="col">STUDENT</th>
+                            <th scope="col">ID</th>
+                            <th scope="col">CAMPUS / BUILDING</th>
+                            <th scope="col">ADMISSION</th>
+                            <th scope="col">HOUSING ELIGIBILITY</th>
+                            <th scope="col">ACCOUNT</th>
                             <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -106,8 +107,6 @@
                             <tr data-record-row>
 
                                 <th scope="row">
-
-
                                     <a
                                         href="{% url 'profiles:student-detail' student.pk %}"
                                         data-record-link
@@ -116,18 +115,19 @@
                                         {{ student.full_name }}
                                     </a>
 
-                                    <span class="dms-table-secondary">
-                                        {{ student.student_id }}
-                                    </span>
                                     {% if student.user.email %}
-                                        <span class="dms-table-secondary">{{ student.user.email }}</span>
+                                        <span class="dms-table-secondary">
+                                            {{ student.user.email }}
+                                        </span>
                                     {% endif %}
 
                                 </th>
 
+                                <td class="dms-table-identifier">
+                                    {{ student.student_id }}
+                                </td>
 
                                 <td>
-
                                     {% comment %}
                                         These are prefetched lists, not model
                                         properties that execute a query per row.
@@ -146,7 +146,6 @@
 
                                 </td>
 
-
                                 <td>
                                     {% include "profiles/students/includes/status_fields.html" with student=student kind="admission" only %}
                                 </td>
@@ -156,7 +155,7 @@
                                 </td>
 
                                 <td>
-                                    {% include "profiles/students/includes/status_fields.html" with student=student kind="account" only %}
+                                    {% include "includes/account_status.html" with account=student.user only %}
                                 </td>
 
 

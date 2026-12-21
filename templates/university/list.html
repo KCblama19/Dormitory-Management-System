@@ -88,28 +88,19 @@
                         {% for university in universities %}
 
                             <tr>
-
                                 <!-- Institutional identity -->
-
                                 <th scope="row">
-
                                     <span class="dms-table-primary">
                                         {{ university.name }}
                                     </span>
-
                                     <span class="dms-table-secondary">
                                         {{ university.code }}
                                     </span>
-
                                 </th>
 
-
                                 <!-- University website -->
-
                                 <td>
-
                                     {% if university.website %}
-
                                         <a
                                             href="{{ university.website }}"
                                             class="text-break"
@@ -125,9 +116,7 @@
                                         </span>
 
                                     {% endif %}
-
                                 </td>
-
 
                                 <!-- Campus statistics -->
 

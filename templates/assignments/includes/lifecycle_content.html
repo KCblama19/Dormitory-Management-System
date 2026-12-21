@@ -5,7 +5,7 @@
         <form method="get" class="dms-panel dms-filter-bar mb-3" data-enhanced-select aria-label="Filter compatible destinations">
             {% if queue_return %}<input type="hidden" name="queue" value="{{ queue_return }}">{% endif %}
             {% for filter in destination_filters %}
-                <div class="dms-form-field">
+                <div class="dms-form-field dms-filter-quiet-label">
                     <label for="filter-{{ filter.name }}">{{ filter.label }}</label>
                     <select class="form-select" name="{{ filter.name }}" id="filter-{{ filter.name }}">
                         <option value="">Any {{ filter.label|lower }}</option>
@@ -15,7 +15,7 @@
                     </select>
                 </div>
             {% endfor %}
-            <div class="dms-form-field">
+            <div class="dms-form-field dms-filter-quiet-label">
                 <label for="transfer-inventory-date">Check availability for date</label>
                 <input id="transfer-inventory-date" class="form-control" type="date" name="requested_move_date" value="{{ destination_date|date:'Y-m-d' }}">
             </div>

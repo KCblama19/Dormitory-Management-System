@@ -26,9 +26,9 @@
         {% if show_history %}<input type="hidden" name="scope" value="all">{% endif %}
         {% for field in filters %}
             {% if field.name == "q" %}
-                {% include "includes/form_field.html" with field=field search=True only %}
+                {% include "includes/form_field.html" with field=field search=True quiet_label=True only %}
             {% else %}
-                {% include "includes/form_field.html" with field=field only %}
+                {% include "includes/form_field.html" with field=field quiet_label=True only %}
             {% endif %}
         {% endfor %}
         {% include "assignments/includes/filter_actions.html" with show_building_filter=True %}

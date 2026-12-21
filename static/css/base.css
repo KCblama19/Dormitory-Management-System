@@ -32,7 +32,7 @@
 
     /* Borders */
     --dms-border: #e2e8f0;
-    --dms-control-border: #7d8998;
+    --dms-control-border: #e2e5e9;
 
     /* Semantic colors */
     --dms-success: #166534;
@@ -104,6 +104,17 @@
     /* Interaction */
     --dms-transition: 150ms ease;
     --dms-focus-ring: 0 0 0 3px rgba(22, 101, 52, 0.15);
+
+    /* Sidebar offset */
+    --sidebar-offset: 90px;
+
+    /* Shared button appearance */
+    --dms-button-height: 32px;
+    --dms-button-padding-x: 12px;
+    --dms-button-padding-y: 4px;
+    --dms-button-radius: 7px;
+    --dms-button-border: #e2e5e9;
+    --dms-button-shadow: 0 1px 2px rgb(15 23 42 / 5%);
 
     /* Primary actions and interactive surfaces */
     --dms-action-primary: #0f172a;

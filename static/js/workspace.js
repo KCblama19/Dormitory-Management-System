@@ -1,6 +1,8 @@
 const sidebar = document.querySelector("#workspaceSidebar");
 const toggles = [...sidebar.querySelectorAll("[data-sidebar-toggle]")];
-const navLinks = [...sidebar.querySelectorAll(".dms-sidebar-navigation a[href]")];
+const navigation = sidebar.querySelector(".dms-sidebar-navigation");
+const navLinks = [...navigation.querySelectorAll("a[href]")];
+const activeLink = navLinks.find(link => link.hasAttribute("aria-current"));
 const root = document.documentElement;
 const desktop = matchMedia("(min-width: 992px)");
 
@@ -25,6 +27,13 @@ function syncSidebar() {
             link.removeAttribute("title");
         }
     }
+    if (desktop.matches && activeLink) {
+        const viewport = navigation.getBoundingClientRect();
+        const active = activeLink.getBoundingClientRect();
+        // Reveal the current page within navigation without moving the document.
+        if (active.top < viewport.top) navigation.scrollTop += active.top - viewport.top;
+        else if (active.bottom > viewport.bottom) navigation.scrollTop += active.bottom - viewport.bottom;
+    }
 }
 
 for (const toggle of toggles) {
@@ -33,13 +42,11 @@ for (const toggle of toggles) {
         const collapsed = root.classList.toggle("dms-sidebar-collapsed");
         try { localStorage.setItem("dms-sidebar-collapsed", String(collapsed)); } catch {}
         syncSidebar();
-        toggles[collapsed ? 1 : 0].focus();
+        toggles[collapsed ? 1 : 0].focus({preventScroll: true});
     });
 }
 desktop.addEventListener("change", syncSidebar);
 syncSidebar();
-const activeLink = navLinks.find(link => link.hasAttribute("aria-current"));
-if (desktop.matches && activeLink) activeLink.scrollIntoView({block: "nearest"});
 
 const jump = document.querySelector(".dms-workspace-jump");
 const search = jump.querySelector("input");

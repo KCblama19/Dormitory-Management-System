@@ -20,7 +20,7 @@
     <form method="get" class="dms-panel dms-form-section mb-3">
         <div class="booking-filter">
             {% for field in discovery %}
-                <div data-enhanced-select>{% include "includes/form_field.html" with field=field only %}</div>
+                <div data-enhanced-select>{% include "includes/form_field.html" with field=field quiet_label=True only %}</div>
             {% endfor %}
             <button class="btn btn-primary" type="submit" name="stage" value="select">Find rooms</button>
             <button class="btn btn-outline-secondary" type="submit" name="stage" value="discover">Browse buildings</button>

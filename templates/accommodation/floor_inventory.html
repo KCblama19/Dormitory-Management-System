@@ -18,7 +18,7 @@
     </div>
     <form method="get" class="dms-filter-bar dms-inventory-filters" aria-label="Filter floor inventory" data-directory-filters>
         <input type="hidden" name="view" value="{{ children.view }}">
-        <div>
+        <div class="dms-form-field dms-filter-quiet-label">
             <label for="inventory-match" class="form-label">Match search against</label>
             <select id="inventory-match" name="match" class="form-select{% if children.match == 'room' %} is-filter-applied{% endif %}" data-filter-default="bed">
                 <option value="bed"{% if children.match == "bed" %} selected{% endif %}>Bed positions</option>
@@ -26,7 +26,7 @@
             </select>
         </div>
         {% for field in children.filters %}
-            {% include "includes/form_field.html" with field=field only %}
+            {% include "includes/form_field.html" with field=field quiet_label=True only %}
         {% endfor %}
         <div class="dms-filter-actions">
             <button type="submit" class="btn btn-outline-primary">Apply</button>

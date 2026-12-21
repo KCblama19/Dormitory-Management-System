@@ -281,6 +281,7 @@ a.dms-metric:focus-visible {
     pointer-events: none;
 }
 .dms-search-field > input { padding-inline-start: 34px; }
+
 @media (max-width: 575.98px) {
     .dms-filter-bar > .dms-directory-search { flex-basis: 100%; }
     .dms-filter-bar > .dms-form-field:not(.dms-directory-search, .dms-filter-quiet-label) { flex-basis: 150px; }
@@ -337,6 +338,12 @@ a.dms-metric:focus-visible {
 
 .dms-table tbody tr:last-child > * {
     border-bottom: 0;
+}
+
+.dms-table-identifier {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
 }
 
 .dms-table-primary {
@@ -779,6 +786,9 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 .dms-record-dialog .dms-form-section + .dms-record-reference { margin: 0; }
 
 .dms-profile-navigation {
+    position: sticky;
+    top: var(--sidebar-offset, 24px);
+    z-index: 1010;
     min-width: 0;
     align-self: start;
 }
@@ -815,6 +825,7 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     .dms-profile-navigation .nav { justify-content: flex-start; }
 
     .dms-profile-navigation .nav-link {
+        position: static;
         display: flex;
         align-items: center;
         gap: 0.5rem;
@@ -962,9 +973,19 @@ a.dms-table-primary:is(:hover, :focus-visible) {
         font-size: var(--dms-text-xs);
     }
 }
+/* Shared compact button foundation */
 .btn {
+    --bs-btn-padding-x: var(--dms-button-padding-x);
+    --bs-btn-padding-y: var(--dms-button-padding-y);
+    --bs-btn-font-size: 14px;
     --bs-btn-font-weight: var(--dms-weight-medium);
-    --bs-btn-border-radius: var(--dms-control-radius);
+    --bs-btn-border-radius: var(--dms-button-radius);
+    --bs-btn-line-height: 1.5;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
 
     transition:
         background-color var(--dms-transition),
@@ -974,27 +995,40 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 }
 
 .btn:not(.btn-sm) {
-    min-height: var(--dms-control-height);
+    min-height: var(--dms-button-height);
 }
 
-.btn-primary, .btn-dark {
-    --bs-btn-color: #ffffff;
-    --bs-btn-bg: var(--dms-text);
-    --bs-btn-border-color: var(--dms-text);
+.btn.btn-sm {
+    --bs-btn-padding-x: 10px;
+    --bs-btn-padding-y: 3px;
+    --bs-btn-font-size: 13px;
 
-    --bs-btn-hover-color: #ffffff;
-    --bs-btn-hover-bg: #334155;
-    --bs-btn-hover-border-color: #334155;
+    min-height: 28px;
+    gap: 6px;
+}
 
-    --bs-btn-active-color: #ffffff;
-    --bs-btn-active-bg: #334155;
-    --bs-btn-active-border-color: #334155;
+/* Charcoal primary actions, independent of branding. */
+.btn-primary,
+.btn-dark {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--dms-action-primary);
+    --bs-btn-border-color: var(--dms-action-primary);
 
-    --bs-btn-disabled-color: #ffffff;
-    --bs-btn-disabled-bg: var(--dms-text);
-    --bs-btn-disabled-border-color: var(--dms-text);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--dms-action-primary-hover);
+    --bs-btn-hover-border-color: var(--dms-action-primary-hover);
 
-    --bs-btn-focus-shadow-rgb: 22, 101, 52;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--dms-action-primary-hover);
+    --bs-btn-active-border-color: var(--dms-action-primary-hover);
+
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--dms-action-primary);
+    --bs-btn-disabled-border-color: var(--dms-action-primary);
+
+    --bs-btn-focus-shadow-rgb: 15, 23, 42;
+
+    box-shadow: var(--dms-button-shadow);
 }
 
 .btn-outline-primary {
@@ -1014,15 +1048,29 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 
     --bs-btn-focus-shadow-rgb: 22, 101, 52;
 }
+/* Lightweight secondary actions with a neutral hover. */
 .btn-outline-secondary {
     --bs-btn-color: var(--dms-text);
-    --bs-btn-bg: var(--dms-surface);
-    --bs-btn-border-color: var(--dms-control-border);
+    --bs-btn-bg: #fff;
+    --bs-btn-border-color: var(--dms-button-border);
+
     --bs-btn-hover-color: var(--dms-text);
-    --bs-btn-hover-bg: var(--dms-neutral-soft);
-    --bs-btn-hover-border-color: var(--dms-control-border);
+    --bs-btn-hover-bg: var(--dms-interactive-hover);
+    --bs-btn-hover-border-color: var(--dms-button-border);
+
+    --bs-btn-active-color: var(--dms-text);
+    --bs-btn-active-bg: #e2e8f0;
+    --bs-btn-active-border-color: var(--dms-button-border);
+
+    --bs-btn-disabled-color: var(--dms-text-muted);
+    --bs-btn-disabled-border-color: var(--dms-button-border);
+
+    --bs-btn-focus-shadow-rgb: 100, 116, 139;
+
+    box-shadow: var(--dms-button-shadow);
 }
 .btn-danger { --bs-btn-bg: #dc2626; --bs-btn-border-color: #dc2626; }
+/* Borderless actions with a neutral hover surface. */
 .btn-ghost {
     --bs-btn-color: var(--dms-text-muted);
     --bs-btn-bg: transparent;
@@ -1062,7 +1110,6 @@ a.dms-table-primary:is(:hover, :focus-visible) {
 .dms-metric[data-tone="danger"] { --dms-metric-color: #dc2626; }
 .dms-metric[data-tone="neutral"] { --dms-metric-color: #64748b; }
 .dms-metric[data-tone] .dms-metric-label i { color: var(--dms-metric-color); }
-.dms-kpis-three .dms-metric:first-child { border-color: #2563eb; background: var(--dms-canvas); }
 .dms-kpis-three .dms-metric-label i { position: absolute; inset-inline-end: 12px; top: 12px; padding: 7px; border-radius: 6px; background: var(--dms-neutral-soft); }
 .dms-kpis-three .dms-metric { position: relative; }
 .dms-kpis-three .dms-metric-label { padding-inline-end: 26px; }
@@ -1146,6 +1193,7 @@ a.dms-table-primary:is(:hover, :focus-visible) {
     line-height: 1.4;
     box-shadow: var(--dms-control-shadow);
 }
+
 /* Use server-rendered selections for both native and enhanced filter controls. */
 :is(.dms-filter-bar, .dms-admin-floor-controls) :where(
     select.is-filter-applied,

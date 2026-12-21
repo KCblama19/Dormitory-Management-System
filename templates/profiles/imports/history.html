@@ -18,7 +18,7 @@
 {% block import_content %}
     <form method="get" class="dms-filter-bar mb-3" aria-label="Filter import history">
         {% for field in form %}
-            {% include "includes/form_field.html" with field=field only %}
+            {% include "includes/form_field.html" with field=field quiet_label=True only %}
         {% endfor %}
         <div class="dms-filter-actions">
             <button type="submit" class="btn btn-outline-secondary">Apply filters</button>

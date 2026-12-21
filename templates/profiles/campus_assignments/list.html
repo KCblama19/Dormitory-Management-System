@@ -91,10 +91,10 @@
             aria-label="Filter campus placement directory"
         >
             {% if filter_form.errors %}<div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>{% endif %}
-            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
-            {% include "includes/form_field.html" with field=filter_form.academic_year only %}
-            {% include "includes/form_field.html" with field=filter_form.campus only %}
-            {% include "includes/form_field.html" with field=filter_form.status only %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.academic_year quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.campus quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.status quiet_label=True only %}
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">
 

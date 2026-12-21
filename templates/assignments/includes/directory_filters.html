@@ -6,13 +6,13 @@
     {% if request.GET.student and show_building_filter %}<input type="hidden" name="student" value="{{ request.GET.student }}">{% endif %}
     {% for field in filters %}
         {% if field.name == "q" %}
-            {% include "includes/form_field.html" with field=field search=True only %}
+            {% include "includes/form_field.html" with field=field search=True quiet_label=True only %}
         {% else %}
-            {% include "includes/form_field.html" with field=field only %}
+            {% include "includes/form_field.html" with field=field quiet_label=True only %}
         {% endif %}
     {% endfor %}
     {% if work_options and not show_history %}
-        <div class="dms-form-field">
+        <div class="dms-form-field dms-filter-quiet-label">
             <label for="assignment-work">Lifecycle work</label>
             <select class="form-select" name="work" id="assignment-work" data-filter-scope>
                 <option value="">All lifecycle work</option>

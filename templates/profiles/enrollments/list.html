@@ -91,11 +91,11 @@
             aria-label="Filter enrollment directory"
         >
             {% if filter_form.errors %}<div class="dms-filter-errors">{% include "includes/form_errors.html" with form=filter_form only %}</div>{% endif %}
-            {% include "includes/form_field.html" with field=filter_form.q search=True only %}
-            {% include "includes/form_field.html" with field=filter_form.academic_year only %}
-            {% include "includes/form_field.html" with field=filter_form.program only %}
-            {% include "includes/form_field.html" with field=filter_form.enrollment_status only %}
-            {% include "includes/form_field.html" with field=filter_form.primary only %}
+            {% include "includes/form_field.html" with field=filter_form.q search=True quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.academic_year quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.program quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.enrollment_status quiet_label=True only %}
+            {% include "includes/form_field.html" with field=filter_form.primary quiet_label=True only %}
             <div class="dms-filter-actions">
                 <button type="submit" class="btn btn-primary">
 

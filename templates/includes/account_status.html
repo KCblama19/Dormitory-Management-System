@@ -1,0 +1,36 @@
+{% comment %}
+    Present a concise account access status for directory tables.
+
+    Administrative restrictions take precedence over activation.
+    These labels describe account state, not operational permissions.
+{% endcomment %}
+
+{% if account.accountStatus == "LOCKED" %}
+
+    {% include "includes/status.html" with label="Locked" tone="danger" only %}
+
+{% elif account.accountStatus == "SUSPENDED" %}
+
+    {% include "includes/status.html" with label="Suspended" tone="danger" only %}
+
+{% elif account.accountStatus == "ACTIVE" %}
+
+    {% if not account.is_active %}
+
+        {% include "includes/status.html" with label="Disabled" tone="danger" only %}
+
+    {% elif not account.is_claimed %}
+
+        {% include "includes/status.html" with label="Not activated" tone="neutral" only %}
+
+    {% else %}
+
+        {% include "includes/status.html" with label="Activated" tone="success" only %}
+
+    {% endif %}
+
+{% else %}
+
+    {% include "includes/status.html" with label="Unavailable" tone="neutral" only %}
+
+{% endif %}

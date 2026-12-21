@@ -101,11 +101,12 @@
                 >
                     <thead>
                         <tr>
-                            <th scope="col">Staff member</th>
-                            <th scope="col">Building / Campus</th>
-                            <th scope="col">Role</th>
-                            <th scope="col">Profile status</th>
-                            <th scope="col">Account</th>
+                            <th scope="col">STAFF</th>
+                            <th scope="col">ID</th>
+                            <th scope="col">BUILDING / CAMPUS</th>
+                            <th scope="col">ROLE</th>
+                            <th scope="col">STAFF STATUS</th>
+                            <th scope="col">ACCOUNT ACCESS</th>
                             <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -121,13 +122,16 @@
                                     >
                                         {{ staff_member.full_name }}
                                     </a>
-                                    <span class="dms-table-secondary">
-                                        {{ staff_member.staff_id }}
-                                    </span>
                                     {% if staff_member.user.email %}
                                         <span class="dms-table-secondary">{{ staff_member.user.email }}</span>
                                     {% endif %}
                                 </th>
+
+                                <td>
+                                    <span class="dms-table-identifier">
+                                        {{ staff_member.staff_id }}
+                                    </span>
+                                </td>
 
                                 <td>
                                     <span class="dms-table-primary">
@@ -157,7 +161,7 @@
                                 </td>
 
                                 <td>
-                                    {% include "profiles/staff/includes/status_fields.html" with staff_member=staff_member kind="account" only %}
+                                    {% include "includes/account_status.html" with account=staff_member.user only %}
                                 </td>
 
                                 <td>

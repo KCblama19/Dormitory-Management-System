@@ -40,7 +40,7 @@
         {% if filters.fields %}
             <form method="get" class="dms-filter-bar" data-directory-filters aria-label="Filter {{ title|lower }}">
                 {% if filters.q %}
-                    {% include "includes/form_field.html" with field=filters.q search=True only %}
+                    {% include "includes/form_field.html" with field=filters.q search=True quiet_label=True only %}
                 {% endif %}
                 {% for field in filters %}
                     {% if field.name != "q" %}

@@ -9,7 +9,7 @@
         </div>
     </header>
     <form method="get" class="dms-panel dms-form-section booking-filter" aria-label="Find a building">
-        <div data-enhanced-select>{% include "includes/form_field.html" with field=form.building_id only %}</div>
+        <div data-enhanced-select>{% include "includes/form_field.html" with field=form.building_id quiet_label=True only %}</div>
         <button type="submit" class="btn btn-primary">Open booking queue</button>
     </form>
 {% endblock %}
