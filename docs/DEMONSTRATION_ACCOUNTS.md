@@ -1,6 +1,6 @@
 # Demonstration accounts
 
-These identities and passwords are fictional and strictly for the local demonstration dataset.
+The provision_demo command creates these fictional identities for a dedicated local demo database:
 
 | Role | Login identifier |
 | --- | --- |
@@ -10,4 +10,4 @@ These identities and passwords are fictional and strictly for the local demonstr
 | Cedar Hall manager | DEMO-HILL |
 | Students | DEMO001 through DEMO006 |
 
-All listed accounts in the rebuilt and isolated browser datasets use `CedarDemo!2026`. They are already activated. Do not reuse this password for real accounts or deployed environments.
+Use the fictional password chosen through DMS_DEMO_PASSWORD at provisioning. Existing demonstration databases retain their original password. See [demo provisioning](DEMONSTRATION_DATA.md).
