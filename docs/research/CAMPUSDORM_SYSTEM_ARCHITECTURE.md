@@ -25,3 +25,5 @@ Transfers preserve the source assignment while preparing or reserving the reques
 ## Background processing
 
 Profile imports can enter a persisted queue after preview and confirmation. The implemented Django process_profile_imports management command drains queued or interrupted batches, rechecks confirmer authority and resumes using saved row state. Cleanup and booking and assignment deadline processing also have management commands. External scheduling can invoke these commands. The evidence for this checkpoint covers the synchronous identity import service and targeted lifecycle tests. It does not establish a worker deployment or scheduling reliability.
+
+For the current implementation reference, including later reporting, audit and operational reliability work, see [current system architecture](../SYSTEM_ARCHITECTURE.md). This narrative retains its original historical research context.

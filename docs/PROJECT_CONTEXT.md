@@ -1,5 +1,7 @@
 # Dorm System Project Context
 
+> Historical handoff at b04fd0e. Some source paths and architectural descriptions were superseded. See [current system architecture](SYSTEM_ARCHITECTURE.md).
+
 This document is a source-grounded handoff for another AI developer continuing work on this repository. It describes the architecture that exists in the workspace, distinguishes implemented code from planned or incomplete code, and records important relationships between models, QuerySets, services, forms, views, URLs, policies, and tests.
 
 No functionality should be inferred beyond the code and design documents described here.
@@ -197,7 +199,7 @@ Path: [`config/`](../config/)
 These are not in `INSTALLED_APPS`:
 
 - [`apps/bookings/`](../apps/bookings/)
-- [`apps/roomates/`](../apps/roomates/)
+- `apps/roomates/` (historical path: `../apps/roomates/`)
 - [`admin_panel/`](../admin_panel/)
 
 Their current models/views/tests are placeholders or scaffolding.
@@ -279,7 +281,7 @@ Responsibilities:
 
 ## `apps.accommodation`
 
-Path: [`apps/accommodation/`](../apps/accommodation/)
+Path: `apps/accommodation/` (historical path: `../apps/accommodation/`)
 
 Responsibilities:
 
@@ -293,10 +295,10 @@ Responsibilities:
 
 Important subdirectories:
 
-- [`apps/accommodation/models/`](../apps/accommodation/models/)
-- [`apps/accommodation/models/managers/`](../apps/accommodation/models/managers/)
-- [`apps/accommodation/services/`](../apps/accommodation/services/)
-- [`apps/accommodation/forms/`](../apps/accommodation/forms/)
+- `apps/accommodation/models/` (historical path: `../apps/accommodation/models/`)
+- `apps/accommodation/models/managers/` (historical path: `../apps/accommodation/models/managers/`)
+- `apps/accommodation/services/` (historical path: `../apps/accommodation/services/`)
+- `apps/accommodation/forms/` (historical path: `../apps/accommodation/forms/`)
 
 ---
 
@@ -499,7 +501,7 @@ Stores university code, name, website, and active state.
 
 ### `Campus`
 
-File: [`apps/accommodation/models/campus/campus_model.py`](../apps/accommodation/models/campus/campus_model.py)  
+File: `apps/accommodation/models/campus/campus_model.py` (historical path: `../apps/accommodation/models/campus/campus_model.py`)
 Class: `Campus`
 
 Belongs to a `University`.
@@ -513,7 +515,7 @@ Stores:
 
 ### `Building`
 
-File: [`apps/accommodation/models/building/building_model.py`](../apps/accommodation/models/building/building_model.py)  
+File: `apps/accommodation/models/building/building_model.py` (historical path: `../apps/accommodation/models/building/building_model.py`)
 Class: `Building`
 
 Belongs to a `Campus`.
@@ -529,7 +531,7 @@ Stores:
 
 ### `Floor`
 
-File: [`apps/accommodation/models/floor/floor_model.py`](../apps/accommodation/models/floor/floor_model.py)  
+File: `apps/accommodation/models/floor/floor_model.py` (historical path: `../apps/accommodation/models/floor/floor_model.py`)
 Class: `Floor`
 
 Belongs to a `Building`.
@@ -545,7 +547,7 @@ Stores:
 
 ### `Room`
 
-File: [`apps/accommodation/models/room/room_model.py`](../apps/accommodation/models/room/room_model.py)  
+File: `apps/accommodation/models/room/room_model.py` (historical path: `../apps/accommodation/models/room/room_model.py`)
 Class: `Room`
 
 Belongs to a `Floor`.
@@ -564,7 +566,7 @@ Derives:
 
 ### `BedConfiguration`
 
-File: [`apps/accommodation/models/bed/bed_configuration.py`](../apps/accommodation/models/bed/bed_configuration.py)  
+File: `apps/accommodation/models/bed/bed_configuration.py` (historical path: `../apps/accommodation/models/bed/bed_configuration.py`)
 Class: `BedConfiguration`
 
 Reusable intended bed count and configuration metadata.
@@ -579,7 +581,7 @@ Room override
 
 ### `Bed`
 
-File: [`apps/accommodation/models/bed/bed_model.py`](../apps/accommodation/models/bed/bed_model.py)  
+File: `apps/accommodation/models/bed/bed_model.py` (historical path: `../apps/accommodation/models/bed/bed_model.py`)
 Class: `Bed`
 
 Belongs to a `Room`.
@@ -602,36 +604,36 @@ The model intentionally does not store a student directly. `is_occupied` expects
 
 ```text
 User
-├── 1:1 Student
-└── 1:1 Staff
+â”œâ”€â”€ 1:1 Student
+â””â”€â”€ 1:1 Staff
 
 University
-└── 1:N Campus
-    └── 1:N Building
-        ├── 1:N Staff
-        └── 1:N Floor
-            └── 1:N Room
-                └── 1:N Bed
+â””â”€â”€ 1:N Campus
+    â””â”€â”€ 1:N Building
+        â”œâ”€â”€ 1:N Staff
+        â””â”€â”€ 1:N Floor
+            â””â”€â”€ 1:N Room
+                â””â”€â”€ 1:N Bed
 
 Building
-└── N:1 default BedConfiguration
+â””â”€â”€ N:1 default BedConfiguration
 
 Floor
-└── N:1 optional BedConfiguration override
+â””â”€â”€ N:1 optional BedConfiguration override
 
 Room
-└── N:1 optional BedConfiguration override
+â””â”€â”€ N:1 optional BedConfiguration override
 
 Student
-├── 1:N StudentEnrollment
-│   ├── N:1 Program
-│   │   ├── N:1 Degree
-│   │   └── N:1 Major
-│   │       └── N:1 Department
-│   └── N:1 AcademicYear
-└── 1:N StudentAssignCampus
-    ├── N:1 Campus
-    └── N:1 AcademicYear
+â”œâ”€â”€ 1:N StudentEnrollment
+â”‚   â”œâ”€â”€ N:1 Program
+â”‚   â”‚   â”œâ”€â”€ N:1 Degree
+â”‚   â”‚   â””â”€â”€ N:1 Major
+â”‚   â”‚       â””â”€â”€ N:1 Department
+â”‚   â””â”€â”€ N:1 AcademicYear
+â””â”€â”€ 1:N StudentAssignCampus
+    â”œâ”€â”€ N:1 Campus
+    â””â”€â”€ N:1 AcademicYear
 ```
 
 ## Relationship behavior
@@ -669,7 +671,7 @@ QuerySets do not intentionally perform business mutations.
 
 ## Student QuerySet
 
-File: [`apps/profiles/student/models/managers/manager.py`](../apps/profiles/student/models/managers/manager.py)  
+File: `apps/profiles/student/models/managers/manager.py` (historical path: `../apps/profiles/student/models/managers/manager.py`)
 Class: `StudentQueryset`
 
 Methods:
@@ -797,7 +799,7 @@ These QuerySets are used by [`StaffService`](../apps/profiles/staff/services/sta
 
 ### `CampusQuerySet`
 
-File: [`apps/accommodation/models/managers/campusQuerySet.py`](../apps/accommodation/models/managers/campusQuerySet.py)
+File: `apps/accommodation/models/managers/campusQuerySet.py` (historical path: `../apps/accommodation/models/managers/campusQuerySet.py`)
 
 - `active()`
 - `inactive()`
@@ -807,7 +809,7 @@ File: [`apps/accommodation/models/managers/campusQuerySet.py`](../apps/accommoda
 
 ### `BuildingQuerySet`
 
-File: [`apps/accommodation/models/managers/buildingQuerySet.py`](../apps/accommodation/models/managers/buildingQuerySet.py)
+File: `apps/accommodation/models/managers/buildingQuerySet.py` (historical path: `../apps/accommodation/models/managers/buildingQuerySet.py`)
 
 - `with_campus()`
 - `with_configuration()`
@@ -821,7 +823,7 @@ File: [`apps/accommodation/models/managers/buildingQuerySet.py`](../apps/accommo
 
 ### `FloorQuerySet`
 
-File: [`apps/accommodation/models/managers/floorQuerySet.py`](../apps/accommodation/models/managers/floorQuerySet.py)
+File: `apps/accommodation/models/managers/floorQuerySet.py` (historical path: `../apps/accommodation/models/managers/floorQuerySet.py`)
 
 - `active()`
 - `inactive()`
@@ -837,7 +839,7 @@ File: [`apps/accommodation/models/managers/floorQuerySet.py`](../apps/accommodat
 
 ### `RoomQuerySet`
 
-File: [`apps/accommodation/models/managers/roomQuerySet.py`](../apps/accommodation/models/managers/roomQuerySet.py)
+File: `apps/accommodation/models/managers/roomQuerySet.py` (historical path: `../apps/accommodation/models/managers/roomQuerySet.py`)
 
 - `for_floor()`
 - `for_building()`
@@ -848,7 +850,7 @@ File: [`apps/accommodation/models/managers/roomQuerySet.py`](../apps/accommodati
 
 ### `BedQuerySet`
 
-File: [`apps/accommodation/models/managers/bedQuerySet.py`](../apps/accommodation/models/managers/bedQuerySet.py)
+File: `apps/accommodation/models/managers/bedQuerySet.py` (historical path: `../apps/accommodation/models/managers/bedQuerySet.py`)
 
 - `available()`
 - `maintenance()`
@@ -862,7 +864,7 @@ File: [`apps/accommodation/models/managers/bedQuerySet.py`](../apps/accommodatio
 
 ### `BedConfigurationQuerySet`
 
-File: [`apps/accommodation/models/managers/bedConfigQuerySet.py`](../apps/accommodation/models/managers/bedConfigQuerySet.py)
+File: `apps/accommodation/models/managers/bedConfigQuerySet.py` (historical path: `../apps/accommodation/models/managers/bedConfigQuerySet.py`)
 
 - `active()`
 - `inactive()`
@@ -999,7 +1001,7 @@ Responsibilities:
 
 ### `CampusService`
 
-File: [`apps/accommodation/services/campus_service.py`](../apps/accommodation/services/campus_service.py)  
+File: `apps/accommodation/services/campus_service.py` (historical path: `../apps/accommodation/services/campus_service.py`)
 Class: `CampusService`
 
 Responsibilities:
@@ -1012,7 +1014,7 @@ Responsibilities:
 
 ### `BuildingService`
 
-File: [`apps/accommodation/services/building_service.py`](../apps/accommodation/services/building_service.py)  
+File: `apps/accommodation/services/building_service.py` (historical path: `../apps/accommodation/services/building_service.py`)
 Class: `BuildingService`
 
 Responsibilities:
@@ -1027,7 +1029,7 @@ It prevents invalid capacity/policy changes and inactive configuration reference
 
 ### `FloorService`
 
-File: [`apps/accommodation/services/floor_service.py`](../apps/accommodation/services/floor_service.py)  
+File: `apps/accommodation/services/floor_service.py` (historical path: `../apps/accommodation/services/floor_service.py`)
 Class: `FloorService`
 
 Responsibilities:
@@ -1043,7 +1045,7 @@ Responsibilities:
 
 ### `RoomService`
 
-File: [`apps/accommodation/services/room_service.py`](../apps/accommodation/services/room_service.py)  
+File: `apps/accommodation/services/room_service.py` (historical path: `../apps/accommodation/services/room_service.py`)
 Class: `RoomService`
 
 Responsibilities:
@@ -1055,7 +1057,7 @@ Responsibilities:
 
 ### `BedService`
 
-File: [`apps/accommodation/services/bed_service.py`](../apps/accommodation/services/bed_service.py)  
+File: `apps/accommodation/services/bed_service.py` (historical path: `../apps/accommodation/services/bed_service.py`)
 Class: `BedService`
 
 Responsibilities:
@@ -1069,7 +1071,7 @@ An occupied bed cannot be placed out of service.
 
 ### `BedConfigurationService`
 
-File: [`apps/accommodation/services/bed_config_service.py`](../apps/accommodation/services/bed_config_service.py)  
+File: `apps/accommodation/services/bed_config_service.py` (historical path: `../apps/accommodation/services/bed_config_service.py`)
 Class: `BedConfigurationService`
 
 Responsibilities:
@@ -1081,7 +1083,7 @@ It prevents deactivation while the configuration is referenced by a building def
 
 ### `AccommodationMigrationService`
 
-File: [`apps/accommodation/services/acommodation_migration_service.py`](../apps/accommodation/services/acommodation_migration_service.py)  
+File: `apps/accommodation/services/acommodation_migration_service.py` (historical path: `../apps/accommodation/services/acommodation_migration_service.py`)
 Class: `AccommodationMigrationService`
 
 Responsibilities:
@@ -1136,7 +1138,7 @@ Implemented or intended in code:
 - Room positions are unique within floors.
 - Bed positions are unique within rooms.
 - Bed positions cannot exceed effective room configuration.
-- Configuration inheritance is room → floor → building.
+- Configuration inheritance is room â†’ floor â†’ building.
 - Room/floor/building structural changes are separated from operational status changes.
 - A building cannot be deactivated while it has active floors.
 - A floor cannot be deactivated while available beds remain, according to the intended service rule.
@@ -1446,7 +1448,7 @@ File: [`apps/profiles/staff/forms/staff_forms.py`](../apps/profiles/staff/forms/
 Files:
 
 - [`apps/university/forms.py`](../apps/university/forms.py)
-- [`apps/accommodation/forms/`](../apps/accommodation/forms/)
+- `apps/accommodation/forms/` (historical path: `../apps/accommodation/forms/`)
 
 They cover university, campus, building, floor, room, bed, bed configuration, and room reconfiguration operations.
 
@@ -1498,12 +1500,12 @@ Completes claim through `ClaimService.update_user_password()` and clears session
 
 The following view modules contain only placeholder functions/imports and are not exposed in `config/urls.py`:
 
-- [`apps/profiles/views.py`](../apps/profiles/views.py)
+- `apps/profiles/views.py` (historical path: `../apps/profiles/views.py`)
 - [`apps/university/views.py`](../apps/university/views.py)
-- [`apps/accommodation/views.py`](../apps/accommodation/views.py)
+- `apps/accommodation/views.py` (historical path: `../apps/accommodation/views.py`)
 - [`apps/core/views.py`](../apps/core/views.py)
 - [`apps/bookings/views.py`](../apps/bookings/views.py)
-- [`apps/roomates/views.py`](../apps/roomates/views.py)
+- `apps/roomates/views.py` (historical path: `../apps/roomates/views.py`)
 - [`admin_panel/views.py`](../admin_panel/views.py)
 
 ---
@@ -1666,13 +1668,13 @@ This is **PLANNED**. No active booking model/service implementing that invariant
 
 The repository has test modules, but they currently contain only generated placeholders:
 
-- [`apps/accounts/tests.py`](../apps/accounts/tests.py)
-- [`apps/profiles/tests.py`](../apps/profiles/tests.py)
-- [`apps/accommodation/tests.py`](../apps/accommodation/tests.py)
-- [`apps/core/tests.py`](../apps/core/tests.py)
+- `apps/accounts/tests.py` (historical path: `../apps/accounts/tests.py`)
+- `apps/profiles/tests.py` (historical path: `../apps/profiles/tests.py`)
+- `apps/accommodation/tests.py` (historical path: `../apps/accommodation/tests.py`)
+- `apps/core/tests.py` (historical path: `../apps/core/tests.py`)
 - [`apps/university/tests.py`](../apps/university/tests.py)
 - [`apps/bookings/tests.py`](../apps/bookings/tests.py)
-- [`apps/roomates/tests.py`](../apps/roomates/tests.py)
+- `apps/roomates/tests.py` (historical path: `../apps/roomates/tests.py`)
 - [`admin_panel/tests.py`](../admin_panel/tests.py)
 
 No substantive tests were found for:
@@ -1906,10 +1908,10 @@ The architecture was derived from the following categories of files:
   - [`apps/university/service.py`](../apps/university/service.py)
   - [`apps/university/forms.py`](../apps/university/forms.py)
 - Accommodation:
-  - Model files under [`apps/accommodation/models/`](../apps/accommodation/models/)
-  - QuerySets under [`apps/accommodation/models/managers/`](../apps/accommodation/models/managers/)
-  - Services under [`apps/accommodation/services/`](../apps/accommodation/services/)
-  - Forms under [`apps/accommodation/forms/`](../apps/accommodation/forms/)
+  - Model files under `apps/accommodation/models/` (historical path: `../apps/accommodation/models/`)
+  - QuerySets under `apps/accommodation/models/managers/` (historical path: `../apps/accommodation/models/managers/`)
+  - Services under `apps/accommodation/services/` (historical path: `../apps/accommodation/services/`)
+  - Forms under `apps/accommodation/forms/` (historical path: `../apps/accommodation/forms/`)
 - Core:
   - [`apps/core/abstract_models/timestamp_models.py`](../apps/core/abstract_models/timestamp_models.py)
   - [`apps/core/models/gender_model.py`](../apps/core/models/gender_model.py)

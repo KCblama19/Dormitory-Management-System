@@ -27,3 +27,7 @@ The owner should approve the representative role workflows on the presentation m
 | Full Chinese interface and broader copy, long-value and export coverage | Deferred enhancement or partial verification | Scope and verify for the institution's actual language and presentation needs. |
 
 Owner sign-off is pending. The final engineering checkpoint concludes with local evidence and owner review.
+
+## Publication checkpoint update
+
+At implementation revision 01c16af88a3382940ed84e48e3c50f42d23407fd, the D11.10 acceptance report records 1,562 tests executed, 1,560 passing, one error and one failure; a focused rerun passed 32 tests after correcting the dashboard fixture. A later clean full regression is unverified. The local demonstration recommendation remains subject to owner rehearsal and the institutional production hold remains in effect. See [publication reconciliation](PUBLICATION_RECONCILIATION.md).

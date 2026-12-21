@@ -1,203 +1,137 @@
-# Dormitory Management System
+# CampusDorm
 
-A Django-based housing management application for universities. It supports multi-campus accommodation, institutional student and staff accounts, room and bed inventory, approval-based bookings, and the lifecycle of accommodation assignments.
+CampusDorm is a university housing management system developed as an undergraduate engineering project. It coordinates institutional student and staff records, housing eligibility, bed inventory and the different decisions involved in reserving and occupying university accommodation.
 
-The project is designed around a practical university housing process: administrators configure accommodation and provision accounts, students claim their accounts and request housing, and authorized housing staff allocate beds and manage occupancy.
+The application supports multi-campus institutions with scoped housing operations, exact-bed booking, administrative allocation and an auditable housing lifecycle.
 
-> **Project status:** CampusDorm has reached its final engineering acceptance checkpoint. The local thesis demonstration and institutional production have separate release decisions. See the [release decision](docs/RELEASE_READINESS_DECISION.md) for the current disposition and remaining verification.
+## Capabilities
 
-## Features
+- Institution-provisioned accounts and identity claiming.
+- University, campus, building, floor, room and bed inventory, including reusable bed configurations.
+- Student admission, optional academic records, continuous campus placement and building authorization.
+- Individual and roommate-group bookings with explicit bed selection, consent, holds and approval.
+- Automatic, Recommended and Manual administrative allocation.
+- Reservations, reception, check-in, checkout, extensions, cancellation, transfers and eligibility review.
+- CSV and Excel roster import with preview, confirmation, background execution and protected credential delivery.
+- Role-specific dashboards, notifications, audit records, operational reports and exports.
 
-The following summarizes the implemented scope. The [requirements trace](docs/PRODUCT_REQUIREMENTS_TRACEABILITY.md) records verification and remaining limitations.
+## Institutional roles
 
-| Area | Capabilities |
+| Role | Scope and responsibilities |
 | --- | --- |
-| Accounts | Institution-provisioned accounts, login, logout, and multi-stage account claiming with temporary credentials and date-of-birth verification |
-| Student and staff profiles | Institutional identifiers, personal profiles, academic records, campus placement, staff roles, and roster import services |
-| Accommodation | Campuses, buildings, floors, rooms, beds, reusable bed configurations, and operational restrictions |
-| Allocation | Automatic, recommended, and manual allocation; individual and group allocation requests |
-| Assignments | Reservations, check-in, checkout, deadline extensions, transfers, eligibility reviews, and termination |
-| Bookings | Booking periods, individual and group requests, invitations, temporary holds, and approval workflows |
-| Roommate coordination | Roommate groups and shared housing requests |
+| Global administrator | Institution-wide configuration, identity provisioning, campus/building authorization and authorized housing decisions. |
+| Building manager | Operational decisions and approval of human-selected allocations within assigned building scope. |
+| Building staff | Authorized building operations, automatic allocation and preparation of human-selected proposals. |
+| Student | Own housing discovery, bookings, roommate participation and permitted lifecycle requests. |
 
-## User roles
+Accounts must be active and appropriately claimed. Domain policies enforce role and object scope independently of Django's administrative flag.
 
-- **Global administrator:** System-wide institutional configuration and authorized administration.
-- **Building manager:** Management and operations within the assigned building.
-- **Building staff:** Authorized day-to-day housing operations within the assigned building.
-- **Student:** Personal housing requests, roommate coordination, and permitted assignment operations.
+## Architecture and engineering
 
-Actual access is determined by the domain authorization policies, account status, profile status, and resource scope. Public self-registration is not supported.
+CampusDorm is a modular, server-rendered Django monolith.
 
-## Technology stack
+~~~mermaid
+flowchart TD
+    Browser --> Views
+    Views --> Forms
+    Views --> Policies
+    Views --> Selectors
+    Views --> Services
+    Services --> Policies
+    Services --> ORM
+    Selectors --> ORM
+    ORM --> PostgreSQL[(PostgreSQL)]
+    Views --> Templates
+    Templates --> Browser
+    Worker[Import worker and scheduled commands] --> Services
+~~~
+
+The physical hierarchy is University → Campus → Building → Floor → Room → Bed. Institutional identifiers belong to student and staff profiles. Academic references, campus placement, building authorization and physical housing commitments have independent lifecycles.
+
+PostgreSQL transactions, row locks, advisory locks and database constraints protect competing booking, transfer, allocation and import operations. Services revalidate authority and bed availability at the decision boundary. A booking approval consumes exact holds and creates reservations atomically. Physical arrival is a separate operation.
 
 | Layer | Technology |
 | --- | --- |
 | Backend | Python, Django 5.2 |
 | Database | PostgreSQL, Psycopg 3 |
-| Frontend | Django templates, HTML5, CSS, Bootstrap 5.3, Bootstrap Icons; vanilla JavaScript for progressive enhancement |
-| Configuration | python-dotenv |
-| Profile imports | CSV and Excel (openpyxl) |
-| Testing | Django test framework, Python unittest |
+| UI | Django templates, HTML5, CSS, Bootstrap 5.3, Bootstrap Icons, vanilla JavaScript |
+| Imports and security | openpyxl, defusedxml, cryptography |
+| Testing | Django test framework, unittest |
+| Deployment package | Gunicorn, Nginx, systemd |
 
-## Architecture
-
-The system is a modular Django monolith, using server-rendered pages rather than a separate SPA or REST API frontend.
-
-```mermaid
-flowchart TD
-    U[Browser] --> V[Django URLs and views]
-    V --> F[Forms and input validation]
-    V --> P[Authorization policies]
-    V --> S[Domain services]
-    F --> S
-    S --> P
-    S --> M[Django ORM and models]
-    M --> DB[(PostgreSQL)]
-    V --> T[Django templates]
-    T --> U
-```
-
-The service layer owns domain operations and transactional business logic. Policies define who can perform operations, and models and database constraints protect data integrity. PostgreSQL row locking is used to coordinate conflicting accommodation operations; SQLite is not an equivalent backend for these workflows.
-
-Authentication identities are stored in the `User` model. Student and staff institutional identifiers belong to their respective profile models, not to the authentication account.
-
-The accommodation hierarchy is **University → Campus → Building → Floor → Room → Bed**. Academic campus placement is separate from physical bed assignment.
-
-## Project structure
-
-```text
-.
-├── apps/
-│   ├── accounts/          # Authentication and account claiming
-│   ├── accommodations/    # Physical housing inventory
-│   ├── assignments/       # Allocation and assignment lifecycle
-│   ├── bookings/          # Booking and roommate workflows
-│   ├── core/              # Policies, locking, shared models and utilities
-│   ├── profiles/          # Students, staff and academic records
-│   └── university/        # Institutional configuration
-├── config/                # Django settings, root URLs and entry points
-├── docs/                  # Architecture and development documentation
-├── static/                # Stylesheets and frontend assets
-├── templates/             # Server-rendered HTML templates
-├── manage.py
-├── requirements.txt
-└── README.md
-```
+See the [current system architecture](docs/SYSTEM_ARCHITECTURE.md) for module boundaries, data model, authorization and transaction design.
 
 ## Getting started
 
-### Prerequisites
+Install Python 3.10 or later, Git and PostgreSQL. Clone the repository and create an isolated Python environment:
 
-- Python 3.10 or newer (the development environment has used Python 3.10).
-- PostgreSQL installed and running.
-- Git.
-
-### 1. Clone the repository and create a virtual environment
-
-Clone this repository using its GitHub clone URL, then open the project root in a terminal.
-
-**Windows (PowerShell)**
-
-```powershell
+~~~bash
 python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-**Linux/macOS**
-
-```bash
-python3 -m venv venv
+# Linux/macOS
 source venv/bin/activate
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-```
+~~~
 
-### 2. Configure PostgreSQL
+Create a dedicated local PostgreSQL database and login role, using a unique name and password:
 
-Using an administrative PostgreSQL connection, create a dedicated local database and login role. For a new installation, the following is an example; replace the password before executing it. If the role or database already exists, reuse or configure it instead of recreating it.
+~~~sql
+CREATE ROLE campusdorm_dev LOGIN PASSWORD 'replace-with-your-local-password';
+CREATE DATABASE campusdorm_demo OWNER campusdorm_dev;
+~~~
 
-```sql
-CREATE ROLE dms_user WITH LOGIN PASSWORD 'replace-with-a-strong-local-password';
-CREATE DATABASE dorm_system OWNER dms_user;
+Copy [.env.example](.env.example) to .env. Configure the database name, user, password, loopback host and port to match your dedicated database. Set DJANGO_DEBUG and allowed hosts for local development. Generate independent application and import encryption keys:
 
--- Local development only: Django creates a separate database during testing.
-ALTER ROLE dms_user CREATEDB;
-```
-
-Do not grant the application role superuser permissions. Use a separate development database and appropriate restricted credentials in production.
-
-### 3. Configure environment variables
-
-Create a `.env` file in the project root:
-
-```dotenv
-DJANGO_SECRET_KEY=replace-with-a-generated-secret-key
-DB_NAME=dorm_system
-DB_USER=dms_user
-DB_PASSWORD=replace-with-your-local-database-password
-DB_HOST=127.0.0.1
-DB_PORT=5432
-```
-
-Generate a Django secret key with:
-
-```bash
+~~~bash
 python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
-```
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+~~~
 
-Use the generated value in `.env`. Match the database name and credentials to your local PostgreSQL configuration. Never commit `.env`, passwords, private roster files, or database dumps.
+Save those values as DJANGO_SECRET_KEY and PROFILE_IMPORT_CREDENTIAL_KEY respectively. Keep .env and actual credentials private.
 
-### 4. Initialize the database
-
-```bash
+~~~bash
 python manage.py migrate
 python manage.py check
 python manage.py createsuperuser
-```
+python manage.py runserver 127.0.0.1:8000
+~~~
 
-Follow the prompts to create a global administrator. Administrator accounts require an email address and password; the custom user model also requests date of birth through the interactive command.
+Open [the local application](http://127.0.0.1:8000/). For fictional demonstration data instead of manually configuring the institution, follow the [demo provisioning guide](docs/DEMONSTRATION_DATA.md) on a fresh database. The [presentation walkthrough](docs/DEMONSTRATION_GUIDE.md) also provides a separate research-fixture path.
 
-### 5. Start the development server
+To process confirmed bulk imports, run this command in a separate terminal using the same environment:
 
-```bash
-python manage.py runserver
-```
+~~~bash
+python manage.py process_profile_imports --continuous
+~~~
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Django administration is available at [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/).
+## Testing and research
 
-Use the [production configuration guide](docs/P13_1_SECURITY_CONFIGURATION_ACCEPTANCE.md#production-configuration) for deployment settings and the [Phase 13 roadmap](docs/PHASE_13_PRODUCTION_READINESS.md) for release gates.
+The regression suite targets PostgreSQL. Create a dedicated isolated cluster as described in the [test setup](docs/DEMONSTRATION_DATA.md#isolated-test-cluster), then run:
 
-## Testing and verification
-
-Run the full test suite:
-
-```bash
-python manage.py test
-```
-
-Run Django checks and verify migration consistency:
-
-```bash
+~~~bash
+python manage.py test --settings=config.isolated_test_settings --noinput
 python manage.py check
 python manage.py makemigrations --check --dry-run
-python manage.py migrate --plan
-```
+~~~
 
-Run tests against PostgreSQL so database constraints and locking behavior are exercised on the intended database engine. A successful existing suite is not a substitute for dedicated concurrency and end-to-end workflow tests.
+The latest retained full regression evidence covers 1,562 tests, with 1,560 passing, one error and one failure. After a dashboard fixture correction, 32 focused tests passed. A subsequent clean full regression has not been verified. See the [verification reconciliation](docs/PUBLICATION_RECONCILIATION.md).
 
-## Development approach
+Historical research packages provide reproducible synthetic PostgreSQL measurements, executed query plans, concurrency experiments, injected worker failures and backup/restore observations. Results are associated with their original revisions and environments. They provide empirical evidence under controlled conditions, with explicit limitations.
 
-- Keep authorization in policies and business operations in services; avoid implementing domain rules solely in templates or browser scripts.
-- Preserve transactional integrity for allocations, bookings, holds, and assignment changes.
-- Integrate complete workflows, including validation, permission errors, status transitions, and empty states.
-- Use real application data in operational screens rather than placeholder metrics.
-- Add regression tests for bug fixes and critical business workflows.
+- [Research evidence index](docs/research/CAMPUSDORM_RESEARCH_EVIDENCE_INDEX.md)
+- [Performance benchmark scripts, raw data and figures](benchmarks/p13_3/README.md)
+- [Operational reliability study](docs/research/CAMPUSDORM_OPERATIONAL_RELIABILITY_EVALUATION.md)
+- [Recovery evaluation and reproduction](benchmarks/p13_5/README.md)
 
-## Operation and evidence
+## Documentation and status
 
-- For a synthetic thesis or portfolio walkthrough, follow the [demonstration guide](docs/DEMONSTRATION_GUIDE.md). It uses a dedicated PostgreSQL instance and the checked-in recovery fixture.
-- Confirmed bulk imports need the database-backed worker. In the same application environment, run `python manage.py process_profile_imports --continuous`. The [operations runbook](docs/OPERATIONS_RUNBOOK.md) covers worker supervision, health and scheduled maintenance.
-- Use the [deployment guide](docs/DEPLOYMENT_GUIDE.md) and [backup and restore runbook](docs/BACKUP_AND_RESTORE_RUNBOOK.md) for supervised operation and isolated recovery.
-- See [architecture decisions](docs/ARCHITECTURE_ALIGNMENT_INVENTORY.md), the [Phase 13 roadmap](docs/PHASE_13_PRODUCTION_READINESS.md), the [final acceptance report](docs/P13_6_FINAL_ACCEPTANCE.md) and the [research evidence index](docs/research/CAMPUSDORM_RESEARCH_EVIDENCE_INDEX.md).
-- For reusable interaction patterns and acceptance criteria, see the [product frontend design standard](docs/PRODUCT_FRONTEND_DESIGN_STANDARD.md).
+- [Documentation home](docs/README.md)
+- [Operating and deployment instructions](docs/OPERATIONS_RUNBOOK.md)
+- [Backup and recovery](docs/BACKUP_AND_RESTORE_RUNBOOK.md)
+- [Release readiness and outstanding limitations](docs/RELEASE_READINESS_DECISION.md)
+
+CampusDorm is intended for local demonstration, technical review and research reproduction. Institutional production readiness remains conditional on host-specific verification, operational and privacy policies, accessibility checks and the outstanding regression evidence. Representative application screenshots are pending selection and publication from a verified fictional demonstration.
+
+## License
+
+CampusDorm is released under the [MIT License](LICENSE). Vendored frontend dependencies retain their own license notices.
