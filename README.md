@@ -19,7 +19,7 @@ The application supports multi-campus institutions with scoped housing operation
 
 | Role | Scope and responsibilities |
 | --- | --- |
-| Global administrator | Institution-wide configuration, identity provisioning, campus/building authorization and authorized housing decisions. |
+| Global administrator | System-wide configuration, identity provisioning, campus/building authorization and authorized housing decisions. |
 | Building manager | Operational decisions and approval of human-selected allocations within assigned building scope. |
 | Building staff | Authorized building operations, automatic allocation and preparation of human-selected proposals. |
 | Student | Own housing discovery, bookings, roommate participation and permitted lifecycle requests. |
@@ -96,7 +96,7 @@ python manage.py createsuperuser
 python manage.py runserver 127.0.0.1:8000
 ~~~
 
-Open [the local application](http://127.0.0.1:8000/). For fictional demonstration data instead of manually configuring the institution, follow the [demo provisioning guide](docs/DEMONSTRATION_DATA.md) on a fresh database. The [presentation walkthrough](docs/DEMONSTRATION_GUIDE.md) also provides a separate research-fixture path.
+Open [the local application](http://127.0.0.1:8000/). For fictional demonstration data instead of manually configuring the institution, follow the [demo provisioning guide](docs/DEMONSTRATION_GUIDE.md#provision-the-general-demo) on a fresh database. The same guide documents a separate research-fixture path.
 
 To process confirmed bulk imports, run this command in a separate terminal using the same environment:
 
@@ -106,7 +106,7 @@ python manage.py process_profile_imports --continuous
 
 ## Testing and research
 
-The regression suite targets PostgreSQL. Create a dedicated isolated cluster as described in the [test setup](docs/DEMONSTRATION_DATA.md#isolated-test-cluster), then run:
+The regression suite targets PostgreSQL. Create a dedicated isolated cluster as described in the [test setup](docs/TESTING.md#isolated-postgresql-test-cluster), then run:
 
 ~~~bash
 python manage.py test --settings=config.isolated_test_settings --noinput
@@ -114,7 +114,7 @@ python manage.py check
 python manage.py makemigrations --check --dry-run
 ~~~
 
-The latest retained full regression evidence covers 1,562 tests, with 1,560 passing, one error and one failure. After a dashboard fixture correction, 32 focused tests passed. A subsequent clean full regression has not been verified. See the [verification reconciliation](docs/PUBLICATION_RECONCILIATION.md).
+At the D11.10 development checkpoint, an isolated PostgreSQL regression executed 1,562 tests, with one error and one failure. A subsequent focused run passed 32 tests after the dashboard fixture correction. [Testing and verification](docs/TESTING.md) records the revision, environment, test strategy and outstanding evidence.
 
 Historical research packages provide reproducible synthetic PostgreSQL measurements, executed query plans, concurrency experiments, injected worker failures and backup/restore observations. Results are associated with their original revisions and environments. They provide empirical evidence under controlled conditions, with explicit limitations.
 
@@ -126,11 +126,11 @@ Historical research packages provide reproducible synthetic PostgreSQL measureme
 ## Documentation and status
 
 - [Documentation home](docs/README.md)
-- [Operating and deployment instructions](docs/OPERATIONS_RUNBOOK.md)
+- [Operations](docs/OPERATIONS_RUNBOOK.md) and [deployment](docs/DEPLOYMENT_GUIDE.md)
 - [Backup and recovery](docs/BACKUP_AND_RESTORE_RUNBOOK.md)
 - [Release readiness and outstanding limitations](docs/RELEASE_READINESS_DECISION.md)
 
-CampusDorm is intended for local demonstration, technical review and research reproduction. Institutional production readiness remains conditional on host-specific verification, operational and privacy policies, accessibility checks and the outstanding regression evidence. Representative application screenshots are pending selection and publication from a verified fictional demonstration.
+CampusDorm is intended for local demonstration, technical review and research reproduction. Institutional production readiness remains conditional on host-specific verification, operational and privacy policies, accessibility checks and the outstanding regression evidence. The demonstration guide provides repeatable fictional scenarios for evaluating each role.
 
 ## License
 

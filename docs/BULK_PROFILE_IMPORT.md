@@ -2,13 +2,7 @@
 
 ## Setup
 
-Use the project Python environment and PostgreSQL. Install the project requirements and apply its migrations to the intended development or deployment database.
-
-```powershell
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe manage.py migrate
-.\venv\Scripts\python.exe manage.py check
-```
+Use the configured Python environment and PostgreSQL described in [installation](../README.md#getting-started).
 
 Generate a dedicated Fernet key and store it privately as `PROFILE_IMPORT_CREDENTIAL_KEY`. The application and worker need the same key. For local development, the project reads the ignored `.env` file. Keep the key out of Git, logs, command arguments, and shared terminal transcripts. The following puts a new key in the environment for child processes of this PowerShell session.
 
@@ -23,7 +17,7 @@ Use HTTPS and Django production security settings for deployment. Set `DJANGO_DE
 ## Administrator workflow
 
 1. Sign in as an active global administrator. Open **People > Bulk imports**, or use **Bulk import** from the Students or Staff directory.
-2. Choose the import kind and operation, set any creation-only defaults, and select the accommodation readiness target date for student readiness imports. This readiness assessment covers academic prerequisites.
+2. Choose the import kind and operation, set any creation-only defaults, and select the accommodation readiness target date for student readiness imports. Readiness checks accepted admission, housing eligibility, supported gender, nationality, effective campus/building placement and compatibility for the target date. Optional academic references and enrollment are managed separately. Availability of rooms, actual bed commitments and booking periods are evaluated by housing services.
 3. Use the built-in CSV or XLSX template. Upload a UTF-8 CSV (with or without BOM) or XLSX file. Select the worksheet in Excel files, then review the column mapping. Format institutional IDs as text before entering them in Excel.
 4. Review row actions, readiness, and errors. Confirm the displayed revision. When invalid rows exist, explicitly approve processing the valid rows. To change source data or mapping after preview, cancel the preview and upload a corrected roster in a new import.
 5. Run the worker or wait for the scheduled run. Refresh the results page. Use the summary and correction CSVs to fix and resubmit failed or invalid rows. Import CSV identifier columns as text in spreadsheet software. Formula-like text is escaped in downloadable files, so review those values before resubmitting.
@@ -38,7 +32,7 @@ Use the downloadable templates for the supported column list and preferred refer
 .\venv\Scripts\python.exe manage.py cleanup_profile_imports
 ```
 
-Run the worker command as a single scheduled process, for example once per minute, and run cleanup regularly, for example hourly. Keep the commands' exit status and safe operator output visible. The worker processes available queued and interrupted batches once, then exits. Check the page and the worker's output when a batch is stuck.
+The one-shot worker drains queued and interrupted batches and exits. Run the supervised worker with `--continuous` for regular operation, or schedule one-shot runs. Schedule private-artifact cleanup separately. See [operations](OPERATIONS_RUNBOOK.md) for supervision and retry behavior.
 
 The worker locks the confirmer, batch, row, institutional identifier, and relevant identity and catalog records. It recomputes the row under those locks and checks it against the stored plan. PostgreSQL constraints and the existing domain services remain authoritative. Each committed row includes its profile and academic effects, any encrypted credential, the outcome, and counters. Restarting after interruption resumes valid rows. A changed row is recorded as failed and can be resubmitted independently. A database or configuration interruption preserves recovery data. Fix the reported condition before rerunning the worker. If the confirmer loses administrative authority, that batch pauses while other authorized batches can continue. Resume the paused batch only after the same confirmer legitimately regains authority.
 
@@ -57,7 +51,7 @@ The original upload is held privately in PostgreSQL between upload and mapping a
 
 Only the owner can act on a batch, see private rows, or retrieve its reports or credentials. Other active global administrators can see status, counts, and timestamps in history. The existing legacy import commands and individual provisioning entry points remain available.
 
-## Acceptance checks
+## Verification coverage
 
 | Area | Coverage |
 | --- | --- |
@@ -67,4 +61,4 @@ Only the owner can act on a batch, see private rows, or retrieve its reports or 
 | Administrator workflow | CSV student and multi-worksheet XLSX staff journeys, building defaults, results, account claim and ordinary login |
 | Lifecycle and reporting | Upload boundary, safe CSV cells, privacy, terminal cleanup, queued input retention, bulk academic additions preserving housing |
 
-Measured against local PostgreSQL using fictional student data and the existing password hasher. Parse, stage, and validation took 2.22 seconds for 100 rows, 21.68 seconds for 1,000 rows, and 108.04 seconds for 5,000 rows. Confirming and creating 100 new student accounts took 237.55 seconds while other verification jobs were running. Execution at 1,000 and 5,000 rows was not measured.
+Historical import observations used local PostgreSQL, fictional student data and the existing password hasher. Parse, stage, and validation took 2.22 seconds for 100 rows, 21.68 seconds for 1,000 rows, and 108.04 seconds for 5,000 rows. Confirming and creating 100 new student accounts took 237.55 seconds while other verification jobs were running. Execution at 1,000 and 5,000 rows was not measured.

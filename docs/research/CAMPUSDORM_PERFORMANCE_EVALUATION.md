@@ -2,6 +2,8 @@
 
 The roster selector change reduced median PostgreSQL first-page execution from **141.6 ms to 15.1 ms** at 900 eligible students. At one client, median authenticated request latency fell from **345.5 ms to 134.8 ms**. The number of SQL statements stayed at eight. Mixed tail and throughput results at four clients limit the capacity conclusion.
 
+The comparison used baseline 9781582 and the selector change published in 4593557.
+
 ## Main comparison
 
 Values below use measured samples from the ordinary planner configuration. Each SQL median has three executed plans. Each single-client request median has 15 requests.
@@ -23,6 +25,8 @@ The synthetic benchmark reproduced ordinary-planner overhead and severe misestim
 | 4 | 7.86 → 8.84 | 785.64 → 646.03 | 443.46 → 480.46 |
 
 There were 405 measured requests per version and no failed requests in the reported request rounds. The CSV includes means, p99, sample standard deviations, SQL client time and all first-page, last-page and exact-ID cases. PostgreSQL plan execution time covers one SELECT. Django request time includes query planning, multiple SQL calls and application processing. At four clients, the optimized version's throughput did not continue increasing from the two-client value. Closed-loop, shared-host contention is one possible explanation. Attribution would require additional profiling and longer, randomized runs.
+
+Additional 900-student single-client observations include median last-page authenticated request latency of 332.37 → 147.96 ms and exact-ID authenticated request latency of 176.22 → 84.51 ms. Across representative authenticated detail and directory routes the campus, building, floor and room details issued 7–11 statements, staff directory six, assignment directory five and administrator dashboard 24. These observations used fixed profile and accommodation counts while varying campus history, and do not establish query growth for larger populated dashboards. No cache, new index, migration or production planner setting was introduced.
 
 ## Allocation, imports and directory history
 

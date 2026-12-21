@@ -21,4 +21,4 @@ The worktree was based on `95eba4d` and published in `7815107`. Two snapshots us
 
 These are engineering observations from isolated synthetic single-host workloads. Use their stated scope when discussing capacity, recovery or research relevance.
 
-Publication reconciliation: these packages retain their original experiment revisions and measurements. The current implementation reference and outstanding regression verification are documented in [the publication reconciliation](../PUBLICATION_RECONCILIATION.md).
+The study revisions identified above are historical. The [testing reference](../TESTING.md) describes independent verification of the application and the qualified later regression result.
