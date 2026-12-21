@@ -1,6 +1,34 @@
 # CampusDorm demonstration guide
 
-## Prepare a repeatable local session
+## Provision the general demo
+
+Use a dedicated, empty PostgreSQL development database and configure the loopback connection (`127.0.0.1`) as described in the [installation guide](../README.md#getting-started). Apply migrations and confirm the database identity. Choose a fictional password and provision the fixture:
+
+```powershell
+$env:DMS_DEMO_PASSWORD = '<chosen fictional password>'
+python manage.py provision_demo --database-name campusdorm_demo
+Remove-Item Env:DMS_DEMO_PASSWORD
+```
+
+On Linux/macOS, export and unset the same environment variable in the shell. Replace `campusdorm_demo` with the actual configured name. The command refuses production settings and checks the connected host, port and database. The D11DEMO university marker makes repeat invocation a no-op. Existing fixture dates remain unchanged.
+
+The general demo contains two campuses, two halls, four floors, sixteen rooms, twenty-eight beds, a global administrator, three building operators, six students, campus/building authorizations, reservations, occupancy, a booking hold, allocation proposal, checkout and transfer requests, notices and audit records.
+
+| Role | Fictional sign-in identifier |
+| --- | --- |
+| Global administrator | demo.admin@example.test |
+| Birch Hall manager | DEMO-MGR |
+| Birch Hall staff | DEMO-STAFF |
+| Cedar Hall manager | DEMO-HILL |
+| Student | DEMO001 through DEMO006 |
+
+Start the web server and use the password selected at provisioning. Use separate browser sessions to compare scope. Reception dates reflect the provisioning day in each campus timezone. Create a new isolated demo database for a clean replay.
+
+For manual fixture preparation, create an active university, campus and compatible building configuration, generate inventory, assign operators to the building, and provision students with accepted admission, housing eligibility and effective building authorization. Enrollment can be demonstrated separately. Use the account claim path with fictional temporary credentials, institutional ID and date of birth. For deadline demonstrations run the booking and assignment deadline commands against the fictional database and observe the persisted outcomes.
+
+## Prepare the research recovery fixture
+
+The P13.5 recovery fixture serves the fault-recovery and research presentation scenarios below. Its institutions, identifiers and data differ from the general demo.
 
 Use the checked-in recovery fixture. It seeds a fictional institution, one configured campus and building, three twin rooms, scoped staff, eligible students, a consented booking with two holds, an approved solo reservation, occupancy and a pending physical transfer. The eight-student fixture includes a confirmed import with one of two rows committed. For a live allocation or booking write, confirm that there is an eligible uncommitted student and compatible free bed. Add a small room through the inventory workspace if needed. A second campus can be added live or before the presentation to illustrate institutional scope.
 
@@ -8,7 +36,7 @@ Use the checked-in recovery fixture. It seeds a fictional institution, one confi
 2. Follow the environment and migration steps in the [fixture guide](../benchmarks/p13_5/README.md). Set the connection fields explicitly, generate the Django and import keys, use a single `.example.test` allowed host for fixture preparation, and run `python -m benchmarks.p13_5.evaluate seed --size 8` after migration. Confirm fixture state with `python -m benchmarks.p13_5.evaluate verify` before allowing the worker to consume the staged batch. Keep the keys in the presenter environment.
 3. For loopback HTTP set `DJANGO_ENVIRONMENT=development`, `DJANGO_DEBUG=false` and `DJANGO_ALLOWED_HOSTS=127.0.0.1`. Keep the same database connection and keys. Run `python manage.py runserver 127.0.0.1:8000 --insecure --noreload`. Visit `/health/live/` and `/health/ready/`, then sign into separate browser profiles as administrator `lifecycle@example.test`, manager `LIFEMGR`, staff `LIFEWORK` and student `DR0000`. Retrieve the public **fixture-only** password from the fixture's verification function. Keep claim receipts and password entry off the shared screen.
 4. If showing worker recovery or claim, leave the staged batch intact until that segment. Start `python manage.py process_profile_imports --continuous` in a second terminal with the same environment, then use the administrator's import detail to see the final two row outcomes. For an automated preflight on a separate seed, use `python -m benchmarks.p13_5.evaluate worker-proof` with the original production fixture settings.
-5. Stop the web process and the worker with Ctrl+C, allowing the worker to finish its atomic row, then stop only the named demo PostgreSQL instance with `pg_ctl -D <demo-data-directory> stop -m fast`. For a replay, create a fresh uniquely named database and seed again. This avoids destructive reset entirely. Any later deletion requires explicit approval and a verified cluster, database name and role. For a private remote presentation, screen-share the loopback app.
+5. Stop the web process and the worker with Ctrl+C, allowing the worker to finish its atomic row, then stop only the named demo PostgreSQL instance with `pg_ctl -D <demo-data-directory> stop -m fast`. For a replay, create a fresh uniquely named database and seed again. This avoids destructive reset entirely. Keep the previous fixture isolated until its retention decision is made. For a private remote presentation, screen-share the loopback app.
 
 The fixture uses dates relative to seed time. Seed on presentation day, check the booking window and arrival deadlines in the campus timezone, and verify the routes in each signed-in profile before sharing the screen. See the [deployment guide](DEPLOYMENT_GUIDE.md#on-demand-demonstration) for setup details.
 
@@ -21,7 +49,7 @@ The fixture uses dates relative to seed time. Seed on presentation day, check th
 | 2:30–4:10 · Student and manager | Open Bookings and show the group's detail and the manager's review queue. Compare with the approved solo reservation. | Explain invitations, unanimous consent, holds and the single atomic approval that creates exact reservations. Capture the chosen bed on both the booking and assignment. |
 | 4:10–5:00 · Presenter | Open the roster performance figure and the research index. | Describe the measured 900-student SQL median of 141.56 → 15.10 ms, the four-client median tradeoff and the contention outcomes. Tie the evidence to testable questions about transactions and query plans. |
 
-If interrupted, switch to the prepared group and approved-solo pages. Use the saved figure and the exact-bed review screenshot if the web app needs a restart.
+If interrupted, switch to the prepared group and approved-solo pages. Keep the relevant pages and research figures available for an interrupted presentation.
 
 ## Ten- to fifteen-minute thesis defense
 

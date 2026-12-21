@@ -1,6 +1,6 @@
 # CampusDorm operational reliability evaluation
 
-This evaluation supplements the [P13.3 performance study](CAMPUSDORM_PERFORMANCE_EVALUATION.md). It used PostgreSQL 18.6 on Windows with ordinary JIT and nested-loop settings, the pinned Python requirements, the benchmark's 15-second statement timeout and its test-only password hasher. Every account, roster row, reservation and credential envelope was synthetic.
+Published in 95eba4d, this evaluation supplements the [P13.3 performance study](CAMPUSDORM_PERFORMANCE_EVALUATION.md). It used PostgreSQL 18.6 on Windows with ordinary JIT and nested-loop settings, the pinned Python requirements, the benchmark's 15-second statement timeout and its test-only password hasher. Every account, roster row, reservation and credential envelope was synthetic.
 
 ## Worker faults and recovery
 
@@ -13,6 +13,10 @@ An independent worker subprocess processed each two-row job. The experiment paus
 | PostgreSQL session termination during the second row | 1 | 3 | 172 ms | 204 ms | 2 each |
 
 Contending workers committed zero additional rows while the first worker held the lock. All three jobs completed after restart, with zero observed duplicate student records, lost jobs or inconsistent row, account and envelope counts. The uncommitted second row disappeared after interruption. The first row survived. There is no separate broker acknowledgement after commit. A restart selects remaining valid rows from the same transactionally recorded state, including when the process exits before emitting its operational progress log.
+
+In an additional synthetic run, the continuous worker received SIGTERM after the first row's protected writes, committed that row and stopped. A targeted restart completed the second row. Authenticated Chrome also observed a reviewed import transition to Queued, one created row after separate worker execution, a stale-processing fixture showing its last committed progress, and successful readiness on the disposable database. These observations complement the controlled interruption timings.
+
+The worker's default quantum is 25 rows. Session advisory locks prevent concurrent managed claims for a batch quantum, while row transactions verify the original confirmer, stored configuration digest, revision and row plan. Expected validation/conflict errors become failed rows; authority loss pauses work, transient database errors back off, and unexpected or configuration failures stop for review. The durable PostgreSQL queue avoids a second broker acknowledgment. Shared authentication budgets require two small indexed writes to eligible POSTs and a reachable database.
 
 ## Scheduled work, artifact safety and probes
 

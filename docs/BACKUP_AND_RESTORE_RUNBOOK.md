@@ -49,21 +49,57 @@ See the PostgreSQL client documentation for custom archives and the lock implica
 For the fictional development database, choose a protected directory with sufficient space and keep a small custom-format dump rather than a full cluster copy. Verify host, port, database and role before running these commands. PostgreSQL prompts for the password. The following example uses PowerShell and the installed PostgreSQL 18 binaries.
 
 ```powershell
-$pg = 'C:\Program Files\PostgreSQL\18\bin'
-& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_rebuild -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
-& "$pg\pg_dump.exe" -h 127.0.0.1 -p 5432 -U dms_user -Fc -Z 6 -f dorm_system_rebuild.dump dorm_system_rebuild
-& "$pg\pg_restore.exe" --list dorm_system_rebuild.dump
-Get-FileHash dorm_system_rebuild.dump -Algorithm SHA256
+$pg = Split-Path (Get-Command pg_dump).Source
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev -d campusdorm_demo -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
+& "$pg\pg_dump.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev -Fc -Z 6 -f campusdorm_demo.dump campusdorm_demo
+& "$pg\pg_restore.exe" --list campusdorm_demo.dump
+Get-FileHash campusdorm_demo.dump -Algorithm SHA256
 ```
 
-For a recovery rehearsal, obtain explicit owner authorization and create a fresh named restore database after checking the server and available storage. Inspect the archive identity, date and checksum first. Connect to that new target with `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges` and explicit host, port, user and database arguments. Validate the restored records and migrations before any cutover. Do not use `--clean` or invoke Django test teardown to manage application databases. See the production procedure above for protected institutional data.
+For a recovery rehearsal, authorize a fresh named restore database after checking the server and available storage. Inspect the archive identity, date and checksum first. Connect to that new target with `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges` and explicit host, port, user and database arguments. Validate the restored records and migrations before any cutover. Do not use `--clean` or invoke Django test teardown to manage application databases. See the production procedure above for protected institutional data.
 
-Example restore rehearsal after authorization, where the explicit destination is newly provisioned and empty:
+Example restore rehearsal with an explicit new empty destination:
 
 ```powershell
-& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'dorm_system_restore_review'"
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'campusdorm_demo_restore'"
 # Continue only if no row is returned and this exact new target is approved.
-& "$pg\createdb.exe" -h 127.0.0.1 -p 5432 -U dms_user dorm_system_restore_review
-& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_restore_review -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
-& "$pg\pg_restore.exe" -h 127.0.0.1 -p 5432 -U dms_user -d dorm_system_restore_review --exit-on-error --single-transaction --no-owner --no-privileges dorm_system_rebuild.dump
+& "$pg\createdb.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev campusdorm_demo_restore
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev -d campusdorm_demo_restore -c "SELECT current_database(), inet_server_addr(), inet_server_port(), current_user"
+& "$pg\pg_restore.exe" -h 127.0.0.1 -p 5432 -U campusdorm_dev -d campusdorm_demo_restore --exit-on-error --single-transaction --no-owner --no-privileges campusdorm_demo.dump
 ```
+
+
+## Recovery decision criteria
+
+The operator isolates the incident, preserves logs and storage, and verifies the recovery target and grants. The institution selects the recovery point and authorizes reconciliation and cutover.
+
+| Incident | Detection and response |
+| --- | --- |
+| Missing or insecure settings | WSGI and management command startup reject invalid production settings. Inspect the named setting, correct the protected configuration, rerun deployment checks and restart. |
+| PostgreSQL unavailable or credentials rejected | Readiness returns 503 with a generic body. Verify identity, network, credentials, privileges and TLS through private operator diagnostics. The worker logs connectivity delays or stops on fatal configuration. |
+| Migration failure | Keep ingress and writers closed, inspect the applied-migration ledger and schema. Correct reversible operational issues and rerun. For incompatible data or partial changes, restore separately and reconcile before cutover. |
+| Application startup failure | Use service exit and startup logs. If the schema remains compatible, switch web code and matching collected static to the last verified release. Verify readiness and representative workflows. |
+| Worker startup failure | Examine service status and classified worker output. Repair configuration, then inspect queue state and choose a targeted retry under the original reviewed authority. Preserve completed row outcomes. |
+| Missed maintenance | Inspect timer history and latest service exit. Run the required one-off maintenance commands under a supervised identity. Review elapsed deadlines and outcomes before reopening writes. |
+| Missing static files | Asset gate or HTTP smoke detects missing files. Repeat collection into a new release-specific tree, verify manifest and SRI, then switch to it. |
+| Missing, incomplete or corrupted archive | Verification or manifest fails. Quarantine the damaged copy and fetch the last independently verified archive. Recalculate the loss window. |
+| Interrupted restore | Stop cutover, confirm target state and isolate it. Retry into a new target after diagnosing the failure. Review any uncertain commit with the database operator. |
+| Key loss or suspected exposure | Protect remaining evidence, recover keys through custodians, and verify restored credential access. If the encryption key is unavailable, reconcile and reissue through institutional authorization. Rotate exposed credentials and review active sessions through approved procedures. |
+
+Application-only rollback switches the matching code/static release after verifying schema and worker compatibility. A database-compatible rollback may also require specific reviewed, reversible migration operations. Backup-based recovery builds a separate target and may lose changes since its snapshot. Ambiguous operations, lost encryption keys, incompatible schema and cross-environment data require manual reconciliation. Record the selected recovery point and communicate its effect before returning service.
+
+
+## Proposed retention and recovery policy
+
+The following values are planning proposals for institutional approval. The application does not activate a deletion schedule or establish recovery objectives.
+
+| Item | Proposed starting point |
+| --- | --- |
+| Frequency | Daily when handling institutional data, immediately before a release, and after major operator-authorized changes. For synthetic demos, keep a reproducible fixture and a snapshot of any curated demonstration state. |
+| Retention | Candidate schedule of 7 daily and 4 weekly copies, plus pre-release archives until release review. No deletion schedule is activated. |
+| Off-site storage | One encrypted copy independent of the application host, preferably in a separate account or physical location, with versioning and restricted deletion. |
+| Access | Named operator roles with distinct backup and restore privileges. Restrict encryption and application keys to institutional custodians. Record access and rehearse secret escrow recovery. |
+| Verification | Verify every archive immediately and after transfer. Restore from off-host storage quarterly and before a major release using a fresh target. |
+| RPO and RTO | Propose an RPO of up to 24 hours when daily and off-site copies succeed. Propose an initial 4-hour RTO for a single-host institutional deployment. Validate both on the actual host and align with the institution. |
+
+The current logical archive design has no continuous WAL archiving or point-in-time recovery. Recovery starts at the selected dump snapshot and may lose every change after it, including changes already shown to students. An unavailable or stale off-host copy can extend the loss window. End-to-end recovery includes detection, provisioning, archive download, key recovery, restore, validation, deadline handling and cutover.
